@@ -15,6 +15,8 @@
   import FileManager from '#lib/components/FileManager.svelte';
   import ConfigTab from '#lib/components/ConfigTab.svelte';
   import CodeOfConduct from '#lib/components/CodeOfConduct.svelte';
+  import SleepSettings from '#lib/components/SleepSettings.svelte';
+  import CopyText from '#lib/components/CopyText.svelte';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
@@ -127,6 +129,8 @@
         <Status state={info.status} label={info.label} />
         <span>{server.software} {server.mc_version}{server.build ? ` · build ${server.build}` : ''}</span>
         {#if server.started_at}<span>· up since {ago(server.started_at)}</span>{/if}
+        {#if server.players >= 0 && isUp(server.state)}<span>· {server.players} {server.players === 1 ? 'player' : 'players'}</span>{/if}
+        {#if server.sleep}<span class="sleep-tag"><Icon name="moon" size={12} /> sleeps when idle</span>{/if}
       </p>
     </div>
     <PowerButtons {server} onchange={(s) => (server = s)} onerror={(m) => (error = m)} />
@@ -220,6 +224,10 @@
           </div>
         </form>
 
+        {#if server.kind !== 'proxy'}
+          <SleepSettings {server} onsaved={(s) => (server = s)} />
+        {/if}
+
         <section class="card danger">
           <h2>Danger zone</h2>
           <div class="row">
@@ -247,7 +255,13 @@
       <h3>Details</h3>
       <dl>
         <dt>Address</dt>
-        <dd>{server.hostname || 'no hostname yet'}</dd>
+        <dd>
+          {#if server.address}<CopyText text={server.address} />{:else if server.hostname}{server.hostname}{:else}no hostname yet{/if}
+        </dd>
+        {#if server.players >= 0}
+          <dt>Players</dt>
+          <dd>{isUp(server.state) ? server.players : '–'}</dd>
+        {/if}
         <dt>Node</dt>
         <dd>{server.node_name}</dd>
         <dt>Software</dt>
@@ -414,6 +428,11 @@
     font-family: var(--crt-font-mono);
     font-size: var(--crt-type-code-size);
     overflow-wrap: anywhere;
+  }
+  .sleep-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
   .danger {
     border-color: color-mix(in srgb, var(--crt-status-error) 50%, var(--crt-border));

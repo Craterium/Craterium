@@ -1,0 +1,177 @@
+<script lang="ts">
+  import { patch, message, type Server, type WakeMode } from '#lib/api.ts';
+  import Icon from '#lib/components/Icon.svelte';
+  import Status from '#lib/components/Status.svelte';
+  import MotdPreview from '#lib/components/MotdPreview.svelte';
+
+  let { server, onsaved }: { server: Server; onsaved: (s: Server) => void } = $props();
+
+  // a form copy, filled once: the page reloads the server every 5 s
+  let sleep = $state(false);
+  let wake = $state<WakeMode>('limbo');
+  let idle = $state(30);
+  let motd = $state('');
+  let busy = $state(false);
+  let saved = $state(false);
+  let error = $state('');
+  let loadedFor = '';
+  $effect.pre(() => {
+    if (loadedFor === server.id) return;
+    loadedFor = server.id;
+    sleep = server.sleep;
+    wake = server.wake_mode;
+    idle = server.idle_minutes;
+    motd = server.offline_motd;
+  });
+
+  const proxyOff = $derived(server.players < 0);
+  const dirty = $derived(sleep !== server.sleep || wake !== server.wake_mode || idle !== server.idle_minutes || motd !== server.offline_motd);
+  const defaultMotd = $derived(sleep ? `&7${server.name} is sleeping.\n&aJoin to wake it up.` : `&c${server.name} is offline.`);
+
+  const modes: { id: WakeMode; label: string; text: string }[] = [
+    {
+      id: 'limbo',
+      label: 'Limbo world',
+      text: 'Players wait in an empty world with the start-up progress on screen and move to the server once it is up. Needs Minecraft 1.20.5 or newer; older clients wait like Hold.',
+    },
+    { id: 'hold', label: 'Hold', text: 'The client shows "Joining world…" until the server is up. Simple, but the client gives up after about 30 seconds.' },
+    { id: 'kick', label: 'Kick', text: 'Players are disconnected with "starting, join again in a moment" and rejoin by hand.' },
+  ];
+
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    busy = true;
+    error = '';
+    try {
+      const s = await patch<Server>('/servers/' + server.id, { sleep, wake_mode: wake, idle_minutes: idle, offline_motd: motd });
+      onsaved(s);
+      saved = true;
+      setTimeout(() => (saved = false), 2000);
+    } catch (err) {
+      error = message(err);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<form class="card" onsubmit={save}>
+  <h2><Icon name="moon" /> Sleep</h2>
+  {#if proxyOff}
+    <p class="note small"><Icon name="info" /> The built-in proxy is off (<code>[proxy] enabled</code> in the panel config). Sleep needs it.</p>
+  {/if}
+
+  <label class="toggle">
+    <input type="checkbox" role="switch" bind:checked={sleep} />
+    <span>
+      <strong>Stop when nobody plays, start when someone joins</strong>
+      <span class="hint block">Saves memory and CPU for servers that are empty most of the time.</span>
+    </span>
+  </label>
+
+  <fieldset disabled={!sleep}>
+    <label class="field">
+      <span>Stop after</span>
+      <div class="row">
+        <input type="number" bind:value={idle} min="1" max="1440" required class="mins" />
+        <span class="muted">minutes without players</span>
+      </div>
+    </label>
+
+    <div class="field" role="radiogroup" aria-label="When a player joins a sleeping server">
+      <span>When a player joins</span>
+      {#each modes as m (m.id)}
+        <label class="mode" class:on={wake === m.id}>
+          <input type="radio" name="wake" value={m.id} bind:group={wake} />
+          <span>
+            <strong>{m.label}</strong>{#if m.id === 'limbo'} <span class="tag">Default</span>{/if}
+            <span class="hint block">{m.text}</span>
+          </span>
+        </label>
+      {/each}
+    </div>
+  </fieldset>
+
+  <label class="field">
+    <span>Server list message while stopped</span>
+    <textarea rows="2" maxlength="256" spellcheck="false" bind:value={motd} placeholder={defaultMotd}></textarea>
+    <span class="hint">Two lines at most. Use &amp; codes for colors (&amp;a green, &amp;7 gray). Leave empty for the default.</span>
+  </label>
+  <MotdPreview text={motd || defaultMotd} name={server.address || server.name} />
+
+  {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
+  <div class="row">
+    <button class="btn btn--primary" disabled={busy || !dirty}>Save</button>
+    {#if saved}<Status state="running" label="Saved" />{/if}
+  </div>
+</form>
+
+<style>
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  form {
+    display: grid;
+    gap: var(--crt-space-4);
+  }
+  fieldset {
+    display: grid;
+    gap: var(--crt-space-4);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  fieldset:disabled {
+    opacity: 0.5;
+  }
+  .block {
+    display: block;
+  }
+  .mins {
+    width: 96px;
+  }
+  .mode {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border: 2px solid var(--crt-border);
+    border-radius: var(--crt-radius-md);
+    cursor: pointer;
+  }
+  .mode.on {
+    border-color: var(--crt-accent);
+  }
+  .mode input {
+    flex: none;
+    margin: 3px 0 0;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--crt-accent);
+  }
+  fieldset:disabled .mode {
+    cursor: default;
+  }
+  .tag {
+    font-size: var(--crt-type-label-size);
+    padding: 0 6px;
+    margin-left: 4px;
+    border: 2px solid var(--crt-border);
+    color: var(--crt-text-2);
+  }
+  .note {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0;
+    padding: 8px 12px;
+    border: 2px solid var(--crt-status-warning);
+  }
+  textarea {
+    font-family: var(--crt-font-mono);
+  }
+</style>

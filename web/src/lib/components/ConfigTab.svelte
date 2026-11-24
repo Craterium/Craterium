@@ -2,7 +2,8 @@
   import { message } from '#lib/api.ts';
   import { untrack } from 'svelte';
   import { files, type ConfigDoc, type ConfigField, type ConfigListed } from '#lib/files.ts';
-  import { ampToSection, parseCodes, sectionToAmp } from '#lib/mctext.ts';
+  import { ampToSection, sectionToAmp } from '#lib/mctext.ts';
+  import MotdPreview from '#lib/components/MotdPreview.svelte';
   import Icon from './Icon.svelte';
   import Status from './Status.svelte';
 
@@ -144,25 +145,7 @@
         </div>
       {:else if f.widget === 'motd'}
         <textarea {id} rows="2" maxlength="512" spellcheck="false" disabled={locked} bind:value={values[f.key]}></textarea>
-        <div class="motd" aria-label="Preview">
-          <span class="motd-icon" aria-hidden="true"></span>
-          <div>
-            <strong class="motd-name">Minecraft Server</strong>
-            {#each String(ampToSection(String(values[f.key] ?? ''))).split('\n').slice(0, 2) as line}
-              <div class="motd-line">
-                {#each parseCodes(line) as seg}
-                  <span
-                    style:color={seg.color}
-                    class:b={seg.bold}
-                    class:i={seg.italic}
-                    class:u={seg.underline}
-                    class:s={seg.strike}>{seg.obfuscated ? seg.text.replace(/\S/g, '▒') : seg.text}</span
-                  >
-                {/each}
-              </div>
-            {/each}
-          </div>
-        </div>
+        <MotdPreview text={String(values[f.key] ?? '')} />
       {:else if f.widget === 'secret'}
         <div class="secret">
           <input {id} type={reveal[f.key] ? 'text' : 'password'} autocomplete="off" spellcheck="false" bind:value={values[f.key]} disabled={locked} />
@@ -475,93 +458,10 @@
     border: 2px solid var(--crt-bg);
     border-radius: 0;
   }
-  .toggle {
-    display: flex;
-    align-items: center;
-    gap: var(--crt-space-3);
-    cursor: pointer;
-  }
-  .toggle input {
-    appearance: none;
-    flex: none;
-    width: 40px;
-    height: 22px;
-    margin: 0;
-    background: var(--crt-surface-3);
-    border: 2px solid var(--crt-border-strong);
-    border-radius: 0;
-    position: relative;
-    cursor: inherit;
-  }
-  .toggle input::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 14px;
-    height: 14px;
-    background: var(--crt-text-2);
-    transition: transform var(--crt-duration-fast) steps(2, end);
-  }
-  .toggle input:checked {
-    background: var(--crt-accent);
-    border-color: var(--crt-accent);
-  }
-  .toggle input:checked::after {
-    background: var(--crt-on-accent);
-    transform: translateX(18px);
-  }
-  .toggle input:focus-visible {
-    outline: 2px solid var(--crt-focus);
-    outline-offset: 2px;
-  }
   .secret {
     display: flex;
     gap: var(--crt-space-2);
     max-width: 520px;
-  }
-  .motd {
-    display: flex;
-    gap: 10px;
-    max-width: 520px;
-    padding: 8px;
-    background: #000;
-    border: 2px solid var(--crt-border-strong);
-    font-family: 'Monocraft', var(--crt-font-mono);
-    font-variant-ligatures: none;
-    font-size: 13px;
-    line-height: 18px;
-  }
-  .motd-icon {
-    flex: none;
-    width: 40px;
-    height: 40px;
-    background: var(--crt-palette-moss);
-    border: 2px solid #333;
-  }
-  .motd-name {
-    color: #fff;
-    font-weight: 400;
-  }
-  .motd-line {
-    white-space: pre;
-    overflow: hidden;
-    color: #aaa;
-  }
-  .b {
-    font-weight: 700;
-  }
-  .i {
-    font-style: italic;
-  }
-  .u {
-    text-decoration: underline;
-  }
-  .s {
-    text-decoration: line-through;
-  }
-  .u.s {
-    text-decoration: underline line-through;
   }
   .actions {
     position: sticky;

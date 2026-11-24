@@ -156,6 +156,27 @@ export interface Server {
   state: ServerState;
   started_at: string | null;
   created_at: string;
+  // sleep: the built-in proxy stops the server when idle and starts it when someone joins
+  sleep: boolean;
+  wake_mode: WakeMode;
+  idle_minutes: number;
+  offline_motd: string;
+  /** what players type in the client; "" without a hostname or with the proxy off */
+  address: string;
+  /** players connected through the built-in proxy; -1 when the proxy is off */
+  players: number;
+}
+
+export type WakeMode = 'limbo' | 'hold' | 'kick';
+
+export interface IPBan {
+  id: string;
+  server_id: string;
+  cidr: string;
+  reason: string;
+  expires_at: string | null;
+  created_by: string;
+  created_at: string;
 }
 
 export interface Version {
