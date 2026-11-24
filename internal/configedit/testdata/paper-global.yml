@@ -1,0 +1,52 @@
+# This is the global configuration file for Paper.
+# As you can see, there's a lot to configure. Some options may impact gameplay, so use
+# with caution, and make sure you know what each option does before configuring.
+#
+# The world configuration options have been moved inside
+# their respective world folder. The files are named paper-world.yml
+_version: 29
+block-updates:
+  disable-chorus-plant-updates: false
+  disable-noteblock-updates: false
+chunk-loading-basic:
+  player-max-chunk-generate-rate: -1.0
+  player-max-chunk-load-rate: 100.0
+messages:
+  kick:
+    authentication-servers-down: <lang:multiplayer.disconnect.authservers_down>
+    connection-throttle: Connection throttled! Please wait before reconnecting.
+  no-permission: <red>I'm sorry, but you do not have permission to perform this command. Please contact the server administrators if you believe that this is in error.
+  use-display-name-in-quit-message: false
+proxies:
+  bungee-cord:
+    online-mode: true
+  proxy-protocol: false
+  velocity:
+    enabled: false
+    online-mode: true
+    secret: ''
+unsupported-settings:
+  allow-headless-pistons: false
+  compression-format: ZLIB
+watchdog:
+  early-warning-delay: 10000
+  early-warning-every: 5000
+packet-limiter:
+  all-packets:
+    action: KICK
+    interval: 7.0
+    max-packet-rate: 500.0
+  kick-message: <red><lang:disconnect.exceeded_packet_rate>
+timings:
+  hidden-config-entries:
+  - database
+  - proxies.velocity.secret
+  url: https://timings.aikar.co/
+anticheat:
+  obfuscation:
+    items:
+      all-models:
+        also-obfuscate: []
+        dont-obfuscate:
+        - minecraft:lodestone_tracker
+        sanitize-count: true

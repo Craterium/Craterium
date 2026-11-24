@@ -1,0 +1,58 @@
+############################################################
+# +------------------------------------------------------+ #
+# |                       Notes                          | #
+# +------------------------------------------------------+ #
+############################################################
+
+# This is the config file for EssentialsX.
+
+# Set this to true to override the default /nick.
+ops-name-color: '4'
+
+# The character(s) to prefix all nicknames.
+nickname-prefix: '~'
+
+# The maximum length allowed in nicknames.
+max-nick-length: 15
+
+# A list of phrases that cannot be used in nicknames.
+nick-blacklist:
+#- Notch
+#- '^Dinnerbone'
+
+teleport-cooldown: 0 # seconds
+teleport-delay: 0
+
+heal-cooldown: 60
+
+# Kits
+kits:
+  tools:
+    delay: 10
+    items:
+      - stone_sword 1
+      - stone_pickaxe 1
+
+chat:
+  # Chat radius
+  radius: 0
+
+  format: '<{DISPLAYNAME}> {MESSAGE}'
+  group-formats:
+  #  default: '{WORLDNAME} {DISPLAYNAME}&7:&r {MESSAGE}'
+    admins: "{WORLDNAME} &c[{GROUP}]&r {DISPLAYNAME}&7:&c {MESSAGE}"
+
+motd: "Welcome, {PLAYER}!\nType /help"
+folded: >
+  this is
+  folded text
+inline: {x: 1, y: two}
+long-plain: first part
+  continues here
+anchors:
+  base: &b
+    x: 1
+  copy: *b
+  tagged: !!str 5
+  own: &v 7
+  ref: *v
