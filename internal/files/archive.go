@@ -260,7 +260,7 @@ func Compress(root *os.Root, paths []string, dest string) error {
 	if _, err := root.Lstat(dest); err == nil {
 		return ErrExists
 	}
-	tmp := dest + ".craterium-tmp"
+	tmp := tempName(dest)
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
 	if err != nil {
 		return mapErr(err)

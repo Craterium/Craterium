@@ -5,6 +5,8 @@ package files
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -158,7 +160,7 @@ func WriteText(root *os.Root, p, content string) error {
 	if err := root.MkdirAll(path.Dir(p), 0o750); err != nil {
 		return mapErr(err)
 	}
-	tmp := p + ".craterium-tmp"
+	tmp := tempName(p)
 	if err := root.WriteFile(tmp, []byte(content), mode); err != nil {
 		return mapErr(err)
 	}
@@ -178,7 +180,7 @@ func Upload(root *os.Root, p string, r io.Reader, max int64) (int64, error) {
 	if err := root.MkdirAll(path.Dir(p), 0o750); err != nil {
 		return 0, mapErr(err)
 	}
-	tmp := p + ".craterium-upload"
+	tmp := tempName(p)
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
 	if err != nil {
 		return 0, mapErr(err)
@@ -199,6 +201,14 @@ func Upload(root *os.Root, p string, r io.Reader, max int64) (int64, error) {
 		return 0, mapErr(err)
 	}
 	return n, nil
+}
+
+// tempName returns a unique sibling of p for write-then-rename, so concurrent
+// writes to the same file never share a temp file.
+func tempName(p string) string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return p + ".craterium-" + hex.EncodeToString(b[:]) + ".tmp"
 }
 
 func Mkdir(root *os.Root, p string) error {
