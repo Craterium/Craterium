@@ -1,0 +1,95 @@
+# Design decisions
+
+Decisions made with the maintainer on 2026-11-11. "v1" means the first usable release.
+
+## Architecture
+
+- **The panel host is a node by default** (`local_node.enabled = true`). It runs in-process with no agent and reports host info and CPU, RAM and disk metrics.
+- **Panel + node agents.** The panel (this repo, Go + chi, AGPL-3.0) holds the UI, API, database and the game proxy. Each machine runs an agent ([Craterium/Agent](https://github.com/Craterium/Agent), separate repo) that dials out to the panel over a TLS WebSocket with a node token. Nodes need no open ports.
+- **Runtimes:** Docker or native Java, chosen per server.
+  - Docker uses our own minimal images, `ghcr.io/craterium/java:<distro>-<major>`. Admins may set a custom image per server.
+  - Native Java: the distribution (Temurin, Zulu, GraalVM, Corretto) can be picked per server. Downloads are checksum-verified.
+- **Database:** SQLite now (pure Go, `modernc.org/sqlite`), PostgreSQL later. Migrations use goose and the SQL is kept portable.
+- **Frontend:** SvelteKit (static SPA) embedded in the Go binary. No CDNs; fonts, icons and logos are bundled.
+- **Server software:** comes from the [Craterium API](https://github.com/Craterium/API). The public instance is the default and the URL can be changed. Manual JAR upload is also supported.
+
+## Servers
+
+- **Creating a server is a step-by-step wizard:** software, then version, resources (node, runtime, RAM slider with recommendations), network (name, hostname), then review.
+- **EULA:** a checkbox per server. Accepting is stored with the user and time and written to `eula.txt`.
+- **Files** live in `<data dir>/servers/<server id>`.
+- **Internal ports** are picked automatically from 30000–39999 per node. Players only see the hostname.
+- Every download is checksum-verified when the Craterium API provides a hash. Forge and NeoForge installers run automatically.
+- Java is chosen per server: the smallest installed version that the Minecraft version supports.
+- **Servers outlive the panel.** If the panel crashes, restarts or updates, servers keep running and the panel reconnects on start.
+  - Console output goes to `.craterium/console.log`.
+  - Commands go through a FIFO on Linux and macOS. On Windows, reconnected servers can be stopped but cannot receive commands until they restart.
+  - A pidfile, checked against the process start time, makes sure a recycled PID is never taken for a server.
+  - `local_node.keep_servers_running = false` stops servers together with the panel instead.
+- While a server installs, a step-by-step progress screen shows lookup, Java, download (with progress), checksum, installer and configure. After a fresh install, a "ready" card offers a Start button.
+
+## Networking: built-in proxy (no Velocity needed)
+
+- The panel runs a Minecraft **Java proxy** on `:25565` that routes by the handshake hostname. **Hostnames are free-form per server**, so there is no wildcard requirement.
+- **Path to the server is chosen per node.** It is direct (`node-ip:port`) when the node is reachable from the panel, otherwise it goes through an agent data tunnel (outbound, multiplexed, separate from the control WebSocket).
+- **PROXY protocol v2** to backends carries the real player IP. It is enabled automatically in the server config where the software supports it.
+- **UDP** (Geyser/Floodgate for Bedrock, Simple Voice Chat): ports come from a configurable pool on the main server and are relayed to the node over the same direct-or-tunnel path. Plugin configs are written for you.
+- **Plugin web UIs** (BlueMap, Dynmap, Plan, …) get **one port per app** from a pool on the main server. An external reverse proxy (e.g. Nginx Proxy Manager) maps hostnames to those ports. Craterium ships no nginx and does no TLS.
+- **Panel TLS:** none built in. Run it behind an external reverse proxy and set `trusted_proxies`.
+- **Sleeping:** chosen per server: always on (the default), wake-on-join with auto-stop after N idle minutes, or an offline MOTD.
+- **IP bans** are enforced at the proxy, network-wide or per server, with an optional expiry and reason.
+
+## Files and databases
+
+- **SFTP is built into the panel**: one port, log in as `user.server` with a password or SSH key, panel permissions apply, files are streamed from the node. No plain FTP.
+- **MariaDB:** one container per node, with a database and user per server on demand.
+  - Remote access is toggled per database (port pool and IP allowlist).
+  - There is no DB web UI; the panel shows credentials, reset-password and download-dump.
+
+## Config and editor
+
+- **Config tab:** choose a config file or plugin and get a form.
+  - Parsing and saving happen in Go on the agent, using comment-preserving node APIs that change only the edited keys.
+  - Forms come from curated JSON schemas (`schemas/`) where they exist, with a generic form generated from the file structure as the fallback.
+  - Plugins with custom widgets (e.g. BlueMap) are tagged **Enhanced**.
+- **Raw file editor:** Monaco. **Console:** xterm.js.
+- **Code of Conduct** (Minecraft 1.21.9+): a dedicated, polished editor with multiple languages and a preview.
+
+## Stats
+
+- uPlot for charts, styled flat to the brand: no glow, no gradients.
+- Collected:
+  - Server resources: CPU, RAM, disk, network.
+  - Node host stats.
+  - Game metrics, via **Spark** for now (a Craterium companion plugin comes later).
+- Storage: the panel DB with rollups (10 s for 24 h, 1 min for 7 d, 1 h for 1 y), plus an optional `/metrics` endpoint.
+- **RAM slider** with recommendations per software and modpack, and an overview showing how RAM is distributed across servers per node. The same for storage.
+
+## v1 features
+
+- Servers: console, files and config.
+- Backups and schedules. Backups go to the node disk, optionally to S3-compatible storage.
+- Players: whitelist, ops, bans, online list.
+- Plugin and mod installer: Modrinth and Hangar.
+- Modpacks: Modrinth `.mrpack` and CurseForge server zips (uploaded).
+- Permissions: per-server permission sets, with presets and individual rights.
+- Notifications: in-panel, Discord webhook, generic webhook / ntfy.
+
+After v1: MCP server, companion plugin/mod, CurseForge API.
+
+## Privacy (GDPR)
+
+- **No player IPs are stored**, only salted hashes. IP bans are the exception: they hold exactly what an admin enters (an IP or CIDR), or a keyed hash when banning "this player's IP".
+- Panel login sessions keep a truncated IP (/24, /48).
+- Retention settings with automatic purging, player data export (Art. 15) and erasure (Art. 17), and imprint and privacy links.
+
+## Design
+
+- **Pixel-brutalist and Minecraft-like**, from the Craterium brand: flat surfaces, chunky 2px borders, hard offset shadows, pixel icons, stepped animations. No hairlines, glows, gradients, blur or glassmorphism.
+- Light and dark mode follow the system, with a manual toggle.
+- Icons: [Craterium/icons](https://github.com/Craterium/icons) as a git submodule at `web/icons`.
+
+## Development
+
+- `make dev` / `make craterium` start with a seeded admin, `dev` / `craterium-dev`, with onboarding skipped and a `local` node. This only happens with `-dev`, and the panel refuses to start that way when `public_url` is not localhost.
+- `make dev-fresh` starts from an empty database to test onboarding.
