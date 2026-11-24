@@ -6,9 +6,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -78,37 +76,4 @@ func dockerInfo(ctx context.Context) protocol.DockerInfo {
 		return protocol.DockerInfo{}
 	}
 	return protocol.DockerInfo{Available: true, Version: strings.TrimSpace(string(out))}
-}
-
-var javaVersionRe = regexp.MustCompile(`version "([^"]+)"`)
-
-func javaRuntimes(ctx context.Context) []protocol.JavaRuntime {
-	path, err := exec.LookPath("java")
-	if err != nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	// java -version writes to stderr
-	out, err := exec.CommandContext(ctx, path, "-version").CombinedOutput()
-	if err != nil {
-		return nil
-	}
-	m := javaVersionRe.FindSubmatch(out)
-	if m == nil {
-		return nil
-	}
-	v := string(m[1])
-	major := v
-	if strings.HasPrefix(v, "1.") {
-		major = strings.SplitN(v, ".", 3)[1] // 1.8.0_402 -> 8
-	} else if i := strings.IndexAny(v, ".+-"); i > 0 {
-		major = v[:i]
-	}
-	n, _ := strconv.Atoi(major)
-	vendor := ""
-	if line, _, ok := strings.Cut(string(out), "\n"); ok {
-		vendor = strings.TrimSpace(line)
-	}
-	return []protocol.JavaRuntime{{Path: path, Version: v, Major: n, Vendor: vendor}}
 }
