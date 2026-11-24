@@ -1,0 +1,442 @@
+package gameproxy
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/netip"
+	"sync"
+	"time"
+)
+
+// Server states as the runtime reports them.
+const (
+	StateRunning  = "running"
+	StateStarting = "starting"
+	StateStopping = "stopping"
+)
+
+// Target is a server the proxy can route to.
+type Target struct {
+	ServerID      string
+	Name          string
+	Addr          string // backend address, e.g. 127.0.0.1:30001
+	State         string // running, starting, stopped, ...
+	Installed     bool
+	ProxyProtocol bool // the backend expects a PROXY v2 header
+	Sleep         bool
+	WakeMode      string // limbo, hold, kick
+	IdleMinutes   int
+	OfflineMOTD   string
+}
+
+// Directory resolves hostnames and controls servers. The panel implements it
+// with the store and the local runtime.
+type Directory interface {
+	Lookup(host string) (Target, bool)
+	Get(serverID string) (Target, bool)
+	Targets() []Target
+	Start(serverID string) error
+	Stop(serverID string) error
+}
+
+// Bans reports whether ip may not connect to serverID ("" = network-wide).
+type Bans interface {
+	Banned(ip netip.Addr, serverID string) (reason string, banned bool)
+}
+
+// LimboFunc holds a player in limbo until the server is up, then transfers them.
+// It owns the connection; br holds bytes already read after the handshake.
+type LimboFunc func(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, ready <-chan error)
+
+const (
+	handshakeTimeout = 10 * time.Second
+	dialTimeout      = 5 * time.Second
+	// holdTimeout stays below the client's 30 s login timeout.
+	holdTimeout = 25 * time.Second
+	// startTimeout bounds how long a waking server may take before players are told.
+	startTimeout = 3 * time.Minute
+	maxPerIP     = 16
+)
+
+type Proxy struct {
+	dir   Directory
+	bans  Bans
+	log   *slog.Logger
+	Limbo LimboFunc
+
+	mu       sync.Mutex
+	perIP    map[netip.Addr]int
+	players  map[string]int       // forwarded logins per server
+	idleFrom map[string]time.Time // when a running server last had no players
+
+	now func() time.Time
+}
+
+func New(dir Directory, bans Bans, log *slog.Logger) *Proxy {
+	return &Proxy{
+		dir: dir, bans: bans, log: log,
+		perIP: map[netip.Addr]int{}, players: map[string]int{}, idleFrom: map[string]time.Time{},
+		now: time.Now,
+	}
+}
+
+// Serve accepts players until ctx ends.
+func (p *Proxy) Serve(ctx context.Context, ln net.Listener) error {
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	go p.idleLoop(ctx)
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				time.Sleep(50 * time.Millisecond)
+				continue
+			}
+			return err
+		}
+		go p.handle(ctx, c)
+	}
+}
+
+// Players returns how many players the proxy currently routes to serverID.
+func (p *Proxy) Players(serverID string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.players[serverID]
+}
+
+func addrOf(a net.Addr) netip.AddrPort {
+	if ta, ok := a.(*net.TCPAddr); ok {
+		return ta.AddrPort()
+	}
+	ap, _ := netip.ParseAddrPort(a.String())
+	return ap
+}
+
+func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
+	defer conn.Close()
+	client := addrOf(conn.RemoteAddr())
+	ip := client.Addr().Unmap()
+
+	p.mu.Lock()
+	if p.perIP[ip] >= maxPerIP {
+		p.mu.Unlock()
+		return
+	}
+	p.perIP[ip]++
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		if p.perIP[ip]--; p.perIP[ip] <= 0 {
+			delete(p.perIP, ip)
+		}
+		p.mu.Unlock()
+	}()
+
+	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
+	br := bufio.NewReaderSize(conn, 4096)
+	hs, err := ReadHandshake(br)
+	if err != nil {
+		return // garbage, port scanners, legacy pings
+	}
+	host := RouteHost(hs.Host)
+	login := hs.Intent != IntentStatus
+
+	if reason, banned := p.bans.Banned(ip, ""); banned {
+		if login {
+			conn.Write(LoginDisconnect(banMessage("this network", reason)))
+		}
+		return
+	}
+	t, ok := p.dir.Lookup(host)
+	if !ok {
+		if login {
+			conn.Write(LoginDisconnect("There is no server at " + host + "."))
+		} else {
+			p.answerStatus(conn, br, hs, "§cNo server at §f"+host)
+		}
+		return
+	}
+	if reason, banned := p.bans.Banned(ip, t.ServerID); banned {
+		if login {
+			conn.Write(LoginDisconnect(banMessage(t.Name, reason)))
+		}
+		return
+	}
+
+	switch {
+	case t.State == StateRunning:
+		p.forward(conn, br, hs, t, client)
+	case !login:
+		p.answerStatus(conn, br, hs, statusMOTD(t))
+	case !t.Installed:
+		conn.Write(LoginDisconnect(t.Name + " is not installed yet."))
+	case !t.Sleep && t.State != StateStarting:
+		conn.Write(LoginDisconnect(t.Name + " is offline."))
+	default:
+		p.wake(ctx, conn, br, hs, t, client)
+	}
+}
+
+func banMessage(where, reason string) string {
+	msg := "You are banned from " + where + "."
+	if reason != "" {
+		msg += "\n\n" + reason
+	}
+	return msg
+}
+
+func statusMOTD(t Target) string {
+	switch {
+	case t.OfflineMOTD != "":
+		return t.OfflineMOTD
+	case t.State == StateStarting:
+		return "§e" + t.Name + " is starting…"
+	case t.Sleep:
+		return "§7" + t.Name + " is sleeping.\n§aJoin to wake it up."
+	default:
+		return "§c" + t.Name + " is offline."
+	}
+}
+
+// answerStatus replies to a server list ping for a server that is not running.
+func (p *Proxy) answerStatus(conn net.Conn, br *bufio.Reader, hs Handshake, motd string) {
+	req, err := ReadPacket(br, 64)
+	if err != nil || req.ID != 0x00 {
+		return
+	}
+	if _, err := conn.Write(StatusResponse(hs.Protocol, motd, 0, 0)); err != nil {
+		return
+	}
+	ping, err := ReadPacket(br, 64)
+	if err != nil || ping.ID != 0x01 || len(ping.Data) != 8 {
+		return
+	}
+	conn.Write(Frame(0x01, ping.Data))
+}
+
+// forward connects the player to the backend and copies bytes both ways.
+func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort) {
+	backend, err := net.DialTimeout("tcp", t.Addr, dialTimeout)
+	if err != nil {
+		if hs.Intent != IntentStatus {
+			conn.Write(LoginDisconnect(t.Name + " is not reachable right now. Try again in a moment."))
+		}
+		p.log.Warn("backend unreachable", "server", t.ServerID, "err", err)
+		return
+	}
+	defer backend.Close()
+
+	var head []byte
+	if t.ProxyProtocol {
+		head = ProxyHeaderV2(client, addrOf(conn.LocalAddr()))
+	}
+	// the proxy did the transfer, so the backend sees a normal login and does not
+	// need accepts-transfers=true
+	if hs.Intent == IntentTransfer {
+		hs.Intent = IntentLogin
+	}
+	head = append(head, hs.Encode()...)
+	if n := br.Buffered(); n > 0 {
+		b, _ := br.Peek(n)
+		head = append(head, b...)
+	}
+	if _, err := backend.Write(head); err != nil {
+		return
+	}
+	_ = conn.SetDeadline(time.Time{})
+
+	if hs.Intent == IntentLogin {
+		p.playerJoined(t.ServerID)
+		defer p.playerLeft(t.ServerID)
+	}
+	done := make(chan struct{}, 2)
+	go func() { io.Copy(backend, conn); closeWrite(backend); done <- struct{}{} }()
+	go func() { io.Copy(conn, backend); closeWrite(conn); done <- struct{}{} }()
+	<-done
+	// give the other direction a moment to flush a disconnect message
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+	}
+}
+
+func closeWrite(c net.Conn) {
+	if tc, ok := c.(*net.TCPConn); ok {
+		tc.CloseWrite()
+	} else {
+		c.Close()
+	}
+}
+
+func (p *Proxy) playerJoined(id string) {
+	p.mu.Lock()
+	p.players[id]++
+	delete(p.idleFrom, id)
+	p.mu.Unlock()
+}
+
+func (p *Proxy) playerLeft(id string) {
+	p.mu.Lock()
+	if p.players[id]--; p.players[id] <= 0 {
+		delete(p.players, id)
+		p.idleFrom[id] = p.now()
+	}
+	p.mu.Unlock()
+}
+
+// ---- waking ----
+
+// startServer starts t once and returns a channel that gets nil when the server
+// accepts connections, or an error. Several players joining at once share it.
+func (p *Proxy) startServer(ctx context.Context, t Target) <-chan error {
+	out := make(chan error, 1)
+	if t.State != StateStarting && t.State != StateRunning {
+		if err := p.dir.Start(t.ServerID); err != nil {
+			// already starting (another player, or someone in the panel) is fine
+			if cur, ok := p.dir.Get(t.ServerID); !ok || (cur.State != StateStarting && cur.State != StateRunning) {
+				out <- err
+				return out
+			}
+		}
+		p.log.Info("waking server", "server", t.ServerID)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(ctx, startTimeout)
+		defer cancel()
+		tick := time.NewTicker(500 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			cur, ok := p.dir.Get(t.ServerID)
+			switch {
+			case !ok:
+				out <- errors.New("the server was deleted")
+				return
+			case cur.State == StateRunning:
+				// "running" means the server logged "Done (…)!", which it only
+				// does after binding its port; no probe connection needed (it
+				// would show up as a dropped player in the server log)
+				out <- nil
+				return
+			case cur.State != StateStarting:
+				out <- fmt.Errorf("the server stopped while starting (%s)", cur.State)
+				return
+			}
+			select {
+			case <-ctx.Done():
+				out <- errors.New("the server did not start in time")
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	return out
+}
+
+func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort) {
+	ready := p.startServer(ctx, t)
+	mode := t.WakeMode
+	if mode == "limbo" && (p.Limbo == nil || hs.Protocol < MinTransferProtocol) {
+		mode = "hold" // no Transfer packet before 1.20.5
+	}
+	switch mode {
+	case "kick":
+		select {
+		case err := <-ready:
+			if err != nil {
+				conn.Write(LoginDisconnect(t.Name + " could not start: " + err.Error()))
+				return
+			}
+			p.forwardFresh(conn, br, hs, t, client)
+		default:
+			conn.Write(LoginDisconnect(t.Name + " is starting up.\nJoin again in about 30 seconds."))
+		}
+	case "limbo":
+		_ = conn.SetDeadline(time.Time{})
+		p.Limbo(ctx, conn, br, hs, t, ready)
+	default: // hold
+		_ = conn.SetDeadline(time.Now().Add(holdTimeout + 5*time.Second))
+		select {
+		case err := <-ready:
+			if err != nil {
+				conn.Write(LoginDisconnect(t.Name + " could not start: " + err.Error()))
+				return
+			}
+			p.forwardFresh(conn, br, hs, t, client)
+		case <-time.After(holdTimeout):
+			conn.Write(LoginDisconnect(t.Name + " is still starting.\nJoin again in a few seconds."))
+		case <-ctx.Done():
+		}
+	}
+}
+
+// forwardFresh re-reads the target (its address and PROXY setting may have
+// changed on start) and forwards.
+func (p *Proxy) forwardFresh(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort) {
+	if cur, ok := p.dir.Get(t.ServerID); ok {
+		t = cur
+	}
+	p.forward(conn, br, hs, t, client)
+}
+
+// MinTransferProtocol is 1.20.5, the first version with the Transfer packet.
+const MinTransferProtocol = 766
+
+// ---- idle stop ----
+
+func (p *Proxy) idleLoop(ctx context.Context) {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			p.stopIdle()
+		}
+	}
+}
+
+// stopIdle stops sleeping servers that had no players for their idle time.
+func (p *Proxy) stopIdle() {
+	now := p.now()
+	for _, t := range p.dir.Targets() {
+		p.mu.Lock()
+		if t.State != StateRunning || !t.Sleep {
+			delete(p.idleFrom, t.ServerID)
+			p.mu.Unlock()
+			continue
+		}
+		if p.players[t.ServerID] > 0 {
+			p.mu.Unlock()
+			continue
+		}
+		since, ok := p.idleFrom[t.ServerID]
+		if !ok {
+			p.idleFrom[t.ServerID] = now
+			p.mu.Unlock()
+			continue
+		}
+		p.mu.Unlock()
+		if now.Sub(since) >= time.Duration(max(t.IdleMinutes, 1))*time.Minute {
+			p.log.Info("stopping idle server", "server", t.ServerID, "idle_minutes", t.IdleMinutes)
+			if err := p.dir.Stop(t.ServerID); err != nil {
+				p.log.Warn("idle stop failed", "server", t.ServerID, "err", err)
+			}
+			p.mu.Lock()
+			delete(p.idleFrom, t.ServerID)
+			p.mu.Unlock()
+		}
+	}
+}
