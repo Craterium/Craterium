@@ -1,0 +1,6 @@
+/bin/
+/.dev/
+/data/
+/config.toml
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep

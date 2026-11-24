@@ -1,0 +1,20 @@
+services:
+  craterium:
+    image: ghcr.io/craterium/craterium:latest   # pin a version for deliberate updates
+    container_name: craterium
+    restart: unless-stopped
+    ports:
+      - "8420:8420"
+    volumes:
+      - ./data:/data
+      # lets the built-in "local" node run servers in Docker on this host
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      # the URL people open; put a reverse proxy (Nginx Proxy Manager, Caddy, ...) in front for TLS
+      CRATERIUM_SERVER_PUBLIC_URL: "https://panel.example.com"
+      # CRATERIUM_SERVER_TRUSTED_PROXIES: "172.16.0.0/12"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

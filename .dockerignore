@@ -1,0 +1,13 @@
+bin
+.dev
+data
+config.toml
+docs
+web/node_modules
+web/build
+web/.svelte-kit
+web/icons/png
+web/icons/banner
+internal/webui/dist
+*.md
+!README.md
