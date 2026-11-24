@@ -1,0 +1,338 @@
+// Package httpapi is the panel's HTTP API (/api/v1), the agent endpoint and the
+// embedded web UI, routed with chi.
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/Craterium/Craterium/internal/agentlink"
+	"github.com/Craterium/Craterium/internal/auth"
+	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/craterapi"
+	"github.com/Craterium/Craterium/internal/serverrt"
+	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/internal/webui"
+	"github.com/Craterium/Craterium/pkg/protocol"
+)
+
+type Server struct {
+	cfg     config.Config
+	store   *store.Store
+	hub     *agentlink.Hub
+	api     *craterapi.Client
+	log     *slog.Logger
+	version string
+	ips     *clientIPs
+
+	loginLimit *auth.Limiter
+	setupLimit *auth.Limiter
+
+	mu        sync.Mutex
+	setupCode string
+
+	ceremonies *ceremonyStore
+	totpSetup  *pendingTOTP
+
+	// Dev enables GET /api/v1/dev/login (one-click sign-in as the seeded dev user).
+	Dev bool
+
+	rt        *serverrt.Manager
+	localNode string
+}
+
+func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
+	ips, err := newClientIPs(cfg.Server.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{
+		cfg: cfg, store: st, hub: hub, log: log, version: version, ips: ips,
+		api:        craterapi.New(version),
+		loginLimit: auth.NewLimiter(10, 30*time.Second),
+		setupLimit: auth.NewLimiter(5, time.Minute),
+		ceremonies: newCeremonyStore(),
+		totpSetup:  &pendingTOTP{m: map[string]pendingSecret{}},
+	}, nil
+}
+
+// SetupCode creates the one-time code needed to create the first admin. It is
+// printed to the log, so only someone with access to the host can claim a fresh
+// instance. Returns "" when setup is already done.
+func (s *Server) SetupCode(ctx context.Context) (string, error) {
+	n, err := s.store.CountUsers(ctx)
+	if err != nil || n > 0 {
+		return "", err
+	}
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	b := make([]byte, 12)
+	rand.Read(b)
+	var sb strings.Builder
+	for i, c := range b {
+		if i > 0 && i%4 == 0 {
+			sb.WriteByte('-')
+		}
+		sb.WriteByte(alphabet[int(c)%len(alphabet)])
+	}
+	s.mu.Lock()
+	s.setupCode = sb.String()
+	s.mu.Unlock()
+	return s.setupCode, nil
+}
+
+func (s *Server) Handler() http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(s.realIP)
+	r.Use(s.accessLog)
+	r.Use(s.recoverer)
+	r.Use(securityHeaders)
+
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
+	r.Get("/readyz", s.readyz)
+
+	// agents authenticate with their node token, not cookies
+	r.Handle(protocol.ConnectPath, s.hub)
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Use(noStore)
+		r.Use(s.checkOrigin)
+		r.Use(middleware.AllowContentType("application/json"))
+		r.Use(s.loadSession)
+
+		r.Get("/instance", s.instance)
+		if s.Dev {
+			r.Get("/dev/login", s.devLogin)
+		}
+
+		r.Get("/setup", s.setupStatus)
+		r.Post("/setup/verify", s.setupVerify)
+		r.Post("/setup", s.setupCreateAdmin)
+
+		r.Route("/auth", func(r chi.Router) {
+			r.Post("/login", s.login)
+			r.Post("/login/totp", s.loginTOTP)
+			r.Post("/passkey/begin", s.passkeyLoginBegin)
+			r.Post("/passkey/finish", s.passkeyLoginFinish)
+			r.Post("/logout", s.logout)
+			r.With(s.requireUser).Get("/me", s.me)
+		})
+
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireUser)
+
+			r.Route("/account", func(r chi.Router) {
+				r.Post("/password", s.changePassword)
+				r.Get("/passkeys", s.listPasskeys)
+				r.Post("/passkeys/begin", s.passkeyRegisterBegin)
+				r.Post("/passkeys/finish", s.passkeyRegisterFinish)
+				r.Delete("/passkeys/{id}", s.deletePasskey)
+				r.Post("/totp/begin", s.totpBegin)
+				r.Post("/totp/enable", s.totpEnable)
+				r.Post("/totp/disable", s.totpDisable)
+			})
+
+			r.Get("/software", s.software)
+			r.Get("/catalog/*", s.catalog)
+			r.Get("/servers", s.listServers)
+			r.Get("/servers/{id}", s.getServer)
+			r.Get("/servers/{id}/console", s.console)
+			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Post("/servers/{id}/power", s.powerServer)
+			r.Get("/nodes", s.listNodes)
+			r.Get("/nodes/{id}", s.getNode)
+			r.Get("/nodes/{id}/metrics", s.nodeMetrics)
+
+			r.Group(func(r chi.Router) {
+				r.Use(requireRole(store.RoleAdmin))
+				r.Post("/onboarding/complete", s.onboardingComplete)
+				r.Get("/settings", s.getSettings)
+				r.Put("/settings", s.putSettings)
+				r.Post("/settings/craterium-api/test", s.testCrateriumAPI)
+
+				r.Post("/servers", s.createServer)
+				r.Patch("/servers/{id}", s.updateServer)
+				r.Delete("/servers/{id}", s.deleteServer)
+				r.Post("/servers/{id}/reinstall", s.reinstallServer)
+
+				r.Post("/nodes", s.createNode)
+				r.Patch("/nodes/{id}", s.renameNode)
+				r.Post("/nodes/{id}/token", s.rotateNodeToken)
+				r.Delete("/nodes/{id}", s.deleteNode)
+
+				r.Get("/users", s.listUsers)
+				r.Post("/users", s.createUser)
+				r.Patch("/users/{id}", s.updateUser)
+				r.Delete("/users/{id}", s.deleteUser)
+			})
+		})
+
+		r.NotFound(func(w http.ResponseWriter, r *http.Request) { problem(w, http.StatusNotFound, "No such endpoint.") })
+	})
+
+	r.Handle("/*", webui.Handler())
+	return r
+}
+
+// API returns the Craterium API client, shared with the server runtime.
+func (s *Server) API() *craterapi.Client { return s.api }
+
+// CrateriumAPIURL returns the Craterium API the admin configured.
+func (s *Server) CrateriumAPIURL(ctx context.Context) string {
+	if e, err := s.settings(ctx); err == nil && e.CrateriumAPI != "" {
+		return e.CrateriumAPI
+	}
+	return s.cfg.CrateriumAPI.URL
+}
+
+func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.store.Ping(ctx); err != nil {
+		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Write([]byte("ok\n"))
+}
+
+// ---- effective settings: config wins over values saved in the panel ----
+
+type effective struct {
+	InstanceName   string
+	PublicURL      string
+	CrateriumAPI   string
+	OnboardingDone bool
+	Locked         map[string]bool
+}
+
+func (s *Server) settings(ctx context.Context) (effective, error) {
+	kv, err := s.store.Settings(ctx)
+	if err != nil {
+		return effective{}, err
+	}
+	e := effective{
+		InstanceName:   kv[store.SettingInstanceName],
+		PublicURL:      kv[store.SettingPublicURL],
+		CrateriumAPI:   kv[store.SettingCrateriumAPI],
+		OnboardingDone: kv[store.SettingOnboardingDone] == "true",
+		Locked:         map[string]bool{},
+	}
+	if e.InstanceName == "" {
+		e.InstanceName = "Craterium"
+	}
+	if s.cfg.Server.PublicURL != "" {
+		e.PublicURL = s.cfg.Server.PublicURL
+		e.Locked["public_url"] = true
+	}
+	if e.CrateriumAPI == "" {
+		e.CrateriumAPI = s.cfg.CrateriumAPI.URL
+	}
+	return e, nil
+}
+
+// publicURL falls back to the URL of the current request before onboarding saved one.
+func (s *Server) publicURL(r *http.Request) string {
+	if e, err := s.settings(r.Context()); err == nil && e.PublicURL != "" {
+		return e.PublicURL
+	}
+	return requestOrigin(r)
+}
+
+func requestOrigin(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+// allowedOrigins are the browser origins that may call the API and use passkeys.
+func (s *Server) allowedOrigins(r *http.Request) []string {
+	out := []string{originOf(s.publicURL(r))}
+	for _, o := range s.cfg.Auth.ExtraOrigins {
+		out = append(out, originOf(o))
+	}
+	return out
+}
+
+func originOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func (s *Server) instance(w http.ResponseWriter, r *http.Request) {
+	e, err := s.settings(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	n, err := s.store.CountUsers(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name":            e.InstanceName,
+		"version":         s.version,
+		"setup_needed":    n == 0,
+		"onboarding_done": e.OnboardingDone,
+		"dev":             s.Dev,
+		"license":         "AGPL-3.0-only",
+		"source":          "https://github.com/Craterium/Craterium",
+	})
+}
+
+func (s *Server) internal(w http.ResponseWriter, r *http.Request, err error) {
+	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err, "request_id", middleware.GetReqID(r.Context()))
+	problem(w, http.StatusInternalServerError, fmt.Sprintf("Something went wrong (request %s). Check the panel log.", middleware.GetReqID(r.Context())))
+}
+
+// devLogin signs in as the seeded dev admin. Only routed in -dev mode.
+func (s *Server) devLogin(w http.ResponseWriter, r *http.Request) {
+	u, err := s.store.UserByUsername(r.Context(), "dev")
+	if err != nil {
+		problem(w, http.StatusNotFound, "No dev user. Start with an empty data dir and -dev.")
+		return
+	}
+	if err := s.startSession(w, r, u.ID, false); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	next := r.URL.Query().Get("next")
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+		next = "/"
+	}
+	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// recoverer turns panics into a logged 500 with a JSON problem (API) or HTML page (UI).
+func (s *Server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				s.log.Error("panic", "value", v, "path", r.URL.Path, "request_id", middleware.GetReqID(r.Context()))
+				if strings.HasPrefix(r.URL.Path, "/api/") {
+					problem(w, http.StatusInternalServerError, "The panel hit an error. Check the panel log.")
+				} else {
+					webui.ErrorPage(w, http.StatusInternalServerError, "Something broke", "The panel hit an error. Check the panel log.")
+				}
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}

@@ -1,0 +1,249 @@
+// Package serverrt runs Minecraft servers as native Java processes on the panel host
+// (the "local" node). The agent will reuse the same logic on remote nodes.
+//
+// Servers outlive the panel: output goes to <server>/.craterium/console.log, commands
+// go through a FIFO (Unix), and a pidfile lets a restarted panel reconnect.
+package serverrt
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"context"
+	"github.com/Craterium/Craterium/internal/craterapi"
+	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/protocol"
+)
+
+type State string
+
+const (
+	StateInstalling State = "installing"
+	StateFailed     State = "install_failed"
+	StateStopped    State = "stopped"
+	StateStarting   State = "starting"
+	StateRunning    State = "running"
+	StateStopping   State = "stopping"
+	StateCrashed    State = "crashed"
+)
+
+// Event is pushed to console subscribers.
+type Event struct {
+	Type    string        `json:"type"` // line, state, install
+	Line    string        `json:"line,omitempty"`
+	State   State         `json:"state,omitempty"`
+	Install []InstallStep `json:"install,omitempty"`
+}
+
+// InstallStep is one row of the install progress screen.
+type InstallStep struct {
+	ID       string  `json:"id"`
+	Label    string  `json:"label"`
+	Status   string  `json:"status"` // pending, active, done, failed, skipped
+	Detail   string  `json:"detail,omitempty"`
+	Progress float64 `json:"progress"` // 0-1 while active with known size, else -1
+}
+
+// Snapshot is what a new console subscriber gets first.
+type Snapshot struct {
+	History []string
+	State   State
+	Install []InstallStep
+}
+
+const (
+	historyLines = 2000
+	stopTimeout  = 60 * time.Second
+)
+
+var (
+	ErrRunning    = errors.New("the server is already running")
+	ErrNotRunning = errors.New("the server is not running")
+	ErrBusy       = errors.New("the server is busy installing or stopping, try again in a moment")
+)
+
+type Manager struct {
+	st     *store.Store
+	api    *craterapi.Client
+	log    *slog.Logger
+	dir    string // base folder: <data>/servers
+	javas  []protocol.JavaRuntime
+	apiURL func(context.Context) string
+
+	mu    sync.Mutex
+	insts map[string]*instance
+}
+
+type instance struct {
+	mu        sync.Mutex
+	state     State
+	startedAt time.Time
+	history   []string
+	subs      map[chan Event]struct{}
+	install   []InstallStep
+
+	stdin    io.WriteCloser // nil when commands cannot be sent
+	proc     *os.Process
+	pid      int
+	done     chan struct{} // closed when the process exits
+	stopping bool
+	stopCmd  string // "stop" for game servers, "end" for proxies
+	adopted  bool   // started by an earlier panel process
+}
+
+// New creates a manager. apiURL returns the Craterium API currently configured.
+func New(st *store.Store, api *craterapi.Client, log *slog.Logger, dataDir string, javas []protocol.JavaRuntime, apiURL func(context.Context) string) *Manager {
+	return &Manager{
+		st: st, api: api, log: log, dir: filepath.Join(dataDir, "servers"), javas: javas, apiURL: apiURL,
+		insts: map[string]*instance{},
+	}
+}
+
+// Dir is the folder holding a server's files.
+func (m *Manager) Dir(id string) string { return filepath.Join(m.dir, id) }
+
+// meta is Craterium's own folder inside a server: console log, pidfile, stdin FIFO.
+func (m *Manager) meta(id string) string { return filepath.Join(m.Dir(id), ".craterium") }
+
+func (m *Manager) inst(id string) *instance {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i, ok := m.insts[id]
+	if !ok {
+		i = &instance{state: StateStopped, subs: map[chan Event]struct{}{}}
+		m.insts[id] = i
+	}
+	return i
+}
+
+// Status returns the current state and when the process started.
+func (m *Manager) Status(id string) (State, time.Time) {
+	i := m.inst(id)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.state, i.startedAt
+}
+
+// Subscribe returns the current snapshot and a channel of new events. Call cancel when done.
+func (m *Manager) Subscribe(id string) (snap Snapshot, ch <-chan Event, cancel func()) {
+	i := m.inst(id)
+	c := make(chan Event, 512)
+	i.mu.Lock()
+	snap = Snapshot{History: append([]string(nil), i.history...), State: i.state, Install: append([]InstallStep(nil), i.install...)}
+	i.subs[c] = struct{}{}
+	i.mu.Unlock()
+	return snap, c, func() {
+		i.mu.Lock()
+		delete(i.subs, c)
+		i.mu.Unlock()
+	}
+}
+
+// emit must be called with i.mu held.
+func (i *instance) emit(ev Event) {
+	if ev.Type == "line" {
+		i.history = append(i.history, ev.Line)
+		if len(i.history) > historyLines {
+			i.history = i.history[len(i.history)-historyLines:]
+		}
+	}
+	for c := range i.subs {
+		select {
+		case c <- ev:
+		default: // slow subscriber: drop rather than block the server
+		}
+	}
+}
+
+func (i *instance) line(s string) {
+	i.mu.Lock()
+	i.emit(Event{Type: "line", Line: s})
+	i.mu.Unlock()
+}
+
+// note prints a panel message into the console, colored so it stands out.
+func (i *instance) note(format string, a ...any) {
+	i.line("\x1b[38;2;155;209;75m[craterium]\x1b[0m " + fmt.Sprintf(format, a...))
+}
+
+func (i *instance) setState(s State) {
+	i.mu.Lock()
+	i.state = s
+	i.emit(Event{Type: "state", State: s})
+	i.mu.Unlock()
+}
+
+// ---- install steps ----
+
+func (i *instance) resetSteps(steps []InstallStep) {
+	i.mu.Lock()
+	i.install = steps
+	i.emit(Event{Type: "install", Install: append([]InstallStep(nil), steps...)})
+	i.mu.Unlock()
+}
+
+func (i *instance) step(id, status, detail string, progress float64) {
+	i.mu.Lock()
+	for k := range i.install {
+		if i.install[k].ID == id {
+			i.install[k].Status = status
+			if detail != "" || status != "active" {
+				i.install[k].Detail = detail
+			}
+			i.install[k].Progress = progress
+		}
+	}
+	i.emit(Event{Type: "install", Install: append([]InstallStep(nil), i.install...)})
+	i.mu.Unlock()
+}
+
+// Shutdown is called when the panel exits. With keepRunning the servers stay up and
+// the next panel process reconnects; otherwise they are stopped gracefully.
+func (m *Manager) Shutdown(keepRunning bool) {
+	if keepRunning {
+		return
+	}
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.insts))
+	for id := range m.insts {
+		ids = append(ids, id)
+	}
+	m.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		if st, _ := m.Status(id); st == StateRunning || st == StateStarting {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = m.Stop(id)
+				m.wait(id, stopTimeout)
+			}()
+		}
+	}
+	wg.Wait()
+}
+
+// Restore sets states after a panel start and reconnects to servers that kept running.
+func (m *Manager) Restore(servers []*store.Server) {
+	for _, s := range servers {
+		i := m.inst(s.ID)
+		switch s.InstallState {
+		case store.InstallInstalled:
+			i.state = StateStopped
+			m.adopt(s, i)
+		case store.InstallFailed:
+			i.state = StateFailed
+		default:
+			// an install was interrupted by a restart
+			i.state = StateFailed
+			_ = m.st.SetInstallResult(context.Background(), s.ID, store.InstallFailed, "The install was interrupted by a panel restart. Reinstall to try again.",
+				s.MCVersion, s.Build, s.JavaMajor, s.Launch)
+		}
+	}
+}

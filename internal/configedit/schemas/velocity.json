@@ -1,0 +1,49 @@
+{
+  "id": "velocity",
+  "file": "velocity.toml",
+  "format": "toml",
+  "title": "Velocity",
+  "description": "The proxy's settings. Start it once to generate the file.",
+  "kinds": ["proxy"],
+  "sections": [
+    {
+      "title": "General",
+      "fields": [
+        { "key": "motd", "label": "Message of the day", "type": "string", "help": "MiniMessage format, e.g. <#09add3>A Velocity Server" },
+        { "key": "show-max-players", "label": "Max players shown", "type": "int", "min": 0, "max": 100000 },
+        { "key": "online-mode", "label": "Online mode", "type": "bool" },
+        { "key": "force-key-authentication", "label": "Force key authentication", "type": "bool" },
+        { "key": "prevent-client-proxy-connections", "label": "Block VPN connections", "type": "bool" },
+        { "key": "kick-existing-players", "label": "Kick existing players", "type": "bool", "help": "When the same account joins twice, kick the old session." },
+        { "key": "ping-passthrough", "label": "Ping passthrough", "type": "enum", "options": [{ "value": "DISABLED", "label": "Off" }, { "value": "MODS", "label": "Mods" }, { "value": "DESCRIPTION", "label": "Description" }, { "value": "ALL", "label": "Everything" }] },
+        { "key": "enable-player-address-logging", "label": "Log player IPs", "type": "bool", "help": "Off is friendlier to privacy." }
+      ]
+    },
+    {
+      "title": "Forwarding",
+      "fields": [
+        { "key": "player-info-forwarding-mode", "label": "Forwarding mode", "type": "enum", "options": [{ "value": "none", "label": "None" }, { "value": "legacy", "label": "Legacy (BungeeCord)" }, { "value": "bungeeguard", "label": "BungeeGuard" }, { "value": "modern", "label": "Modern (recommended)" }] },
+        { "key": "forwarding-secret-file", "label": "Secret file", "type": "string" },
+        { "key": "announce-forge", "label": "Announce Forge", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Advanced",
+      "fields": [
+        { "key": "advanced.compression-threshold", "label": "Compression threshold", "type": "int", "min": -1, "max": 65535 },
+        { "key": "advanced.compression-level", "label": "Compression level", "type": "int", "min": -1, "max": 9 },
+        { "key": "advanced.login-ratelimit", "label": "Login rate limit (ms)", "type": "int", "min": 0, "max": 60000 },
+        { "key": "advanced.connection-timeout", "label": "Connection timeout (ms)", "type": "int", "min": 100, "max": 600000 },
+        { "key": "advanced.read-timeout", "label": "Read timeout (ms)", "type": "int", "min": 100, "max": 600000 },
+        { "key": "advanced.haproxy-protocol", "label": "PROXY protocol", "type": "bool" },
+        { "key": "advanced.tcp-fast-open", "label": "TCP fast open", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Managed by Craterium",
+      "fields": [
+        { "key": "bind", "label": "Bind address", "type": "string", "managed": true, "help": "Craterium starts Velocity with its assigned port." }
+      ]
+    }
+  ]
+}

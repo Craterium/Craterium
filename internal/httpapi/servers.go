@@ -1,0 +1,499 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Craterium/Craterium/internal/serverrt"
+	"github.com/Craterium/Craterium/internal/store"
+)
+
+const (
+	portRangeStart = 30000
+	portRangeEnd   = 39999
+)
+
+var (
+	hostnameRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
+	slugRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	versionRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+)
+
+// SetRuntime wires the process manager of the local node.
+func (s *Server) SetRuntime(rt *serverrt.Manager, localNodeID string) {
+	s.rt = rt
+	s.localNode = localNodeID
+}
+
+type serverView struct {
+	*store.Server
+	NodeName  string         `json:"node_name"`
+	State     serverrt.State `json:"state"`
+	StartedAt *time.Time     `json:"started_at"`
+}
+
+func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView {
+	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped}
+	if s.rt != nil && v.NodeID == s.localNode {
+		st, at := s.rt.Status(v.ID)
+		sv.State = st
+		if !at.IsZero() && (st == serverrt.StateRunning || st == serverrt.StateStarting || st == serverrt.StateStopping) {
+			sv.StartedAt = &at
+		}
+	}
+	return sv
+}
+
+func (s *Server) nodeNames(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	if nodes, err := s.store.Nodes(ctx); err == nil {
+		for _, n := range nodes {
+			out[n.ID] = n.Name
+		}
+	}
+	return out
+}
+
+func (s *Server) listServers(w http.ResponseWriter, r *http.Request) {
+	list, err := s.store.Servers(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	names := s.nodeNames(r.Context())
+	out := make([]serverView, 0, len(list))
+	for _, v := range list {
+		out = append(out, s.viewServer(v, names))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// loadServer fetches {id} and makes sure this panel can run it.
+func (s *Server) loadServer(w http.ResponseWriter, r *http.Request) *store.Server {
+	v, err := s.store.Server(r.Context(), chi.URLParam(r, "id"))
+	if errors.Is(err, store.ErrNotFound) {
+		problem(w, http.StatusNotFound, "Server not found.")
+		return nil
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return nil
+	}
+	return v
+}
+
+func (s *Server) runtimeFor(w http.ResponseWriter, v *store.Server) bool {
+	if s.rt == nil || v.NodeID != s.localNode {
+		problem(w, http.StatusConflict, "This server lives on a remote node. Remote nodes need the Craterium agent, which is not released yet.")
+		return false
+	}
+	return true
+}
+
+func (s *Server) getServer(w http.ResponseWriter, r *http.Request) {
+	if v := s.loadServer(w, r); v != nil {
+		writeJSON(w, http.StatusOK, s.viewServer(v, s.nodeNames(r.Context())))
+	}
+}
+
+func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name       string `json:"name"`
+		NodeID     string `json:"node_id"`
+		Runtime    string `json:"runtime"`
+		Software   string `json:"software"`
+		Version    string `json:"version"`
+		Build      string `json:"build"`
+		MemoryMB   int    `json:"memory_mb"`
+		Hostname   string `json:"hostname"`
+		AcceptEULA bool   `json:"accept_eula"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	in.Hostname = strings.ToLower(strings.TrimSpace(in.Hostname))
+	if in.Version == "" {
+		in.Version = "latest"
+	}
+	if in.Build == "" {
+		in.Build = "latest"
+	}
+	switch {
+	case in.Name == "" || utf8.RuneCountInString(in.Name) > 48:
+		problem(w, http.StatusUnprocessableEntity, "Server names are 1 to 48 characters.")
+		return
+	case !slugRe.MatchString(in.Software):
+		problem(w, http.StatusUnprocessableEntity, "Pick a server software.")
+		return
+	case !versionRe.MatchString(in.Version) || !versionRe.MatchString(in.Build):
+		problem(w, http.StatusUnprocessableEntity, "Pick a version.")
+		return
+	case in.Hostname != "" && !hostnameRe.MatchString(in.Hostname):
+		problem(w, http.StatusUnprocessableEntity, "The hostname must be a domain like survival.example.com.")
+		return
+	case in.MemoryMB < 256 || in.MemoryMB > 1024*1024:
+		problem(w, http.StatusUnprocessableEntity, "Give the server at least 256 MB of RAM.")
+		return
+	}
+	if in.Runtime == "" {
+		in.Runtime = "native"
+	}
+	if in.Runtime != "native" && in.Runtime != "docker" {
+		problem(w, http.StatusUnprocessableEntity, "Runtime must be docker or native.")
+		return
+	}
+	if in.Runtime == "docker" {
+		problem(w, http.StatusConflict, "The Docker runtime is coming next. Use native Java for now.")
+		return
+	}
+
+	node, err := s.store.Node(r.Context(), in.NodeID)
+	if errors.Is(err, store.ErrNotFound) {
+		problem(w, http.StatusUnprocessableEntity, "Pick a node.")
+		return
+	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if s.rt == nil || node.ID != s.localNode {
+		problem(w, http.StatusConflict, "Servers on remote nodes need the Craterium agent, which is not released yet. Use the local node.")
+		return
+	}
+
+	// check the software and version against the Craterium API before creating anything
+	e, err := s.settings(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	list, err := s.api.Software(ctx, e.CrateriumAPI)
+	if err != nil {
+		problem(w, http.StatusBadGateway, "The Craterium API is not reachable: "+err.Error())
+		return
+	}
+	kind := ""
+	for _, sw := range list {
+		if sw.ID == in.Software {
+			if !sw.DownloadsAvailable {
+				problem(w, http.StatusUnprocessableEntity, sw.Name+" is listed but cannot be downloaded from this Craterium API.")
+				return
+			}
+			kind = sw.Category
+		}
+	}
+	if kind == "" {
+		problem(w, http.StatusUnprocessableEntity, "Unknown software "+in.Software+".")
+		return
+	}
+	b, err := s.api.Build(ctx, e.CrateriumAPI, in.Software, in.Version, in.Build)
+	if err != nil {
+		problem(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s %s was not found on the Craterium API.", in.Software, in.Version))
+		return
+	}
+	if _, err := b.Artifact(); err != nil {
+		problem(w, http.StatusUnprocessableEntity, capitalize(err.Error())+".")
+		return
+	}
+	eulaRequired := b.EULA != nil && b.EULA.Required
+	if eulaRequired && !in.AcceptEULA {
+		problem(w, http.StatusUnprocessableEntity, "Accept the Minecraft EULA to create this server.")
+		return
+	}
+	if kind != "proxy" && !in.AcceptEULA {
+		// every Minecraft server needs eula=true, whatever the software's own license says
+		problem(w, http.StatusUnprocessableEntity, "Accept the Minecraft EULA to create this server.")
+		return
+	}
+
+	port, err := s.freePort(r.Context(), node.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	v := &store.Server{
+		NodeID: node.ID, Name: in.Name, Runtime: in.Runtime, Software: in.Software, Kind: kind,
+		MCVersion: in.Version, Build: in.Build, MemoryMB: in.MemoryMB, Port: port, Hostname: in.Hostname,
+		InstallState: store.InstallPending,
+	}
+	eulaBy := ""
+	if in.AcceptEULA {
+		eulaBy = userFrom(r).ID
+	}
+	if err := s.store.CreateServer(r.Context(), v, eulaBy); errors.Is(err, store.ErrConflict) {
+		problem(w, http.StatusConflict, "That hostname is already used by another server.")
+		return
+	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.store.Audit(r.Context(), userFrom(r).ID, "server.created", v.ID, fmt.Sprintf("%s %s %s eula=%t", v.Name, v.Software, v.MCVersion, in.AcceptEULA))
+	s.rt.Install(v, in.AcceptEULA)
+	v.InstallState = store.InstallInstalling
+	writeJSON(w, http.StatusCreated, s.viewServer(v, map[string]string{node.ID: node.Name}))
+}
+
+// freePort picks the lowest port in the node range that no server uses and that is free on this host.
+func (s *Server) freePort(ctx context.Context, nodeID string) (int, error) {
+	used, err := s.store.UsedPorts(ctx, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	for p := portRangeStart; p <= portRangeEnd; p++ {
+		if used[p] {
+			continue
+		}
+		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
+		if err != nil {
+			continue
+		}
+		ln.Close()
+		return p, nil
+	}
+	return 0, errors.New("no free port left in 30000-39999")
+}
+
+func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
+	v := s.loadServer(w, r)
+	if v == nil {
+		return
+	}
+	var in struct {
+		Name     *string `json:"name"`
+		Hostname *string `json:"hostname"`
+		MemoryMB *int    `json:"memory_mb"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	name, host, mem := v.Name, v.Hostname, v.MemoryMB
+	if in.Name != nil {
+		name = strings.TrimSpace(*in.Name)
+		if name == "" || utf8.RuneCountInString(name) > 48 {
+			problem(w, http.StatusUnprocessableEntity, "Server names are 1 to 48 characters.")
+			return
+		}
+	}
+	if in.Hostname != nil {
+		host = strings.ToLower(strings.TrimSpace(*in.Hostname))
+		if host != "" && !hostnameRe.MatchString(host) {
+			problem(w, http.StatusUnprocessableEntity, "The hostname must be a domain like survival.example.com.")
+			return
+		}
+	}
+	if in.MemoryMB != nil {
+		mem = *in.MemoryMB
+		if mem < 256 {
+			problem(w, http.StatusUnprocessableEntity, "Give the server at least 256 MB of RAM.")
+			return
+		}
+	}
+	if err := s.store.UpdateServerSettings(r.Context(), v.ID, name, host, mem); errors.Is(err, store.ErrConflict) {
+		problem(w, http.StatusConflict, "That hostname is already used by another server.")
+		return
+	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.store.Audit(r.Context(), userFrom(r).ID, "server.updated", v.ID, "")
+	s.getServer(w, r)
+}
+
+func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
+	v := s.loadServer(w, r)
+	if v == nil {
+		return
+	}
+	if s.rt != nil && v.NodeID == s.localNode {
+		if err := s.rt.Delete(r.Context(), v.ID); errors.Is(err, serverrt.ErrBusy) {
+			problem(w, http.StatusConflict, "Wait for the install to finish before deleting.")
+			return
+		} else if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
+	if err := s.store.DeleteServer(r.Context(), v.ID); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.store.Audit(r.Context(), userFrom(r).ID, "server.deleted", v.ID, v.Name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
+	v := s.loadServer(w, r)
+	if v == nil || !s.runtimeFor(w, v) {
+		return
+	}
+	var in struct {
+		Action string `json:"action"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	var err error
+	switch in.Action {
+	case "start":
+		err = s.rt.Start(v)
+	case "stop":
+		err = s.rt.Stop(v.ID)
+	case "restart":
+		err = s.rt.Restart(v)
+	case "kill":
+		err = s.rt.Kill(v.ID)
+	default:
+		problem(w, http.StatusUnprocessableEntity, "Action must be start, stop, restart or kill.")
+		return
+	}
+	if err != nil {
+		problem(w, http.StatusConflict, capitalize(err.Error())+".")
+		return
+	}
+	s.store.Audit(r.Context(), userFrom(r).ID, "server."+in.Action, v.ID, "")
+	writeJSON(w, http.StatusOK, s.viewServer(v, s.nodeNames(r.Context())))
+}
+
+func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
+	v := s.loadServer(w, r)
+	if v == nil || !s.runtimeFor(w, v) {
+		return
+	}
+	var in struct {
+		AcceptEULA bool `json:"accept_eula"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if v.Kind != "proxy" && !in.AcceptEULA {
+		problem(w, http.StatusUnprocessableEntity, "Accept the Minecraft EULA to install this server.")
+		return
+	}
+	if st, _ := s.rt.Status(v.ID); st != serverrt.StateStopped && st != serverrt.StateCrashed && st != serverrt.StateFailed {
+		problem(w, http.StatusConflict, "Stop the server before reinstalling.")
+		return
+	}
+	s.rt.Install(v, in.AcceptEULA)
+	s.store.Audit(r.Context(), userFrom(r).ID, "server.reinstall", v.ID, "")
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// console streams the server console over a WebSocket and accepts commands.
+func (s *Server) console(w http.ResponseWriter, r *http.Request) {
+	v := s.loadServer(w, r)
+	if v == nil || !s.runtimeFor(w, v) {
+		return
+	}
+	u := userFrom(r)
+	canWrite := u.Role == store.RoleAdmin || u.Role == store.RoleOperator
+
+	var patterns []string
+	for _, o := range append(s.allowedOrigins(r), requestOrigin(r)) {
+		if pu, err := url.Parse(o); err == nil {
+			patterns = append(patterns, pu.Host)
+		}
+	}
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: patterns})
+	if err != nil {
+		return
+	}
+	defer ws.CloseNow()
+	ctx := r.Context()
+
+	snap, events, cancel := s.rt.Subscribe(v.ID)
+	defer cancel()
+	if err := wsjson.Write(ctx, ws, map[string]any{
+		"type": "history", "lines": snap.History, "state": snap.State, "install": snap.Install,
+		"can_write": canWrite, "can_command": s.rt.CanCommand(v.ID),
+	}); err != nil {
+		return
+	}
+
+	go func() {
+		for {
+			var msg struct {
+				Type string `json:"type"`
+				Line string `json:"line"`
+			}
+			if err := wsjson.Read(ctx, ws, &msg); err != nil {
+				ws.CloseNow()
+				return
+			}
+			if msg.Type == "command" && canWrite && len(msg.Line) <= 1024 {
+				if err := s.rt.Command(v.ID, msg.Line); err == nil {
+					s.store.Audit(context.WithoutCancel(ctx), u.ID, "server.command", v.ID, msg.Line)
+				} else if !errors.Is(err, serverrt.ErrNotRunning) {
+					_ = wsjson.Write(ctx, ws, serverrt.Event{Type: "line", Line: "[31m" + err.Error() + "[0m"})
+				}
+			}
+		}
+	}()
+
+	ping := time.NewTicker(30 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-events:
+			if err := wsjson.Write(ctx, ws, ev); err != nil {
+				return
+			}
+		case <-ping.C:
+			if err := ws.Ping(ctx); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// catalog passes read-only Craterium API requests through, so the browser never
+// talks to a third party directly.
+func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
+	p := "/" + chi.URLParam(r, "*")
+	if !strings.HasPrefix(p, "/software/") && !strings.HasPrefix(p, "/java/") && p != "/software" {
+		problem(w, http.StatusNotFound, "Not a catalog path.")
+		return
+	}
+	if strings.Contains(p, "/download") || strings.Contains(p, "/source") || strings.Contains(p, "..") {
+		problem(w, http.StatusNotFound, "Downloads are not passed through.")
+		return
+	}
+	e, err := s.settings(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	q := ""
+	if r.URL.RawQuery != "" {
+		q = "?" + r.URL.RawQuery
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	status, body, err := s.api.Raw(ctx, e.CrateriumAPI, "/v1"+p+q)
+	if err != nil {
+		problem(w, http.StatusBadGateway, "The Craterium API is not reachable: "+err.Error())
+		return
+	}
+	ct := "application/json"
+	if status >= 400 {
+		ct = "application/problem+json"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+}

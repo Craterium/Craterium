@@ -1,0 +1,279 @@
+package serverrt
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/Craterium/Craterium/internal/store"
+)
+
+// Launch describes how to start an installed server.
+type Launch struct {
+	Jar string `json:"jar,omitempty"`
+	// ArgsFile is used by Forge/NeoForge installers: java @<file>. Unix and Windows differ.
+	ArgsUnix    string `json:"args_unix,omitempty"`
+	ArgsWindows string `json:"args_windows,omitempty"`
+}
+
+// Install downloads and prepares a server in the background. Progress goes to its console.
+func (m *Manager) Install(s *store.Server, acceptEULA bool) {
+	i := m.inst(s.ID)
+	i.mu.Lock()
+	if i.state == StateRunning || i.state == StateStarting || i.state == StateStopping || i.state == StateInstalling {
+		i.mu.Unlock()
+		return
+	}
+	i.mu.Unlock()
+	i.resetSteps([]InstallStep{
+		{ID: "lookup", Label: "Find the build", Status: "pending", Progress: -1},
+		{ID: "java", Label: "Pick a Java runtime", Status: "pending", Progress: -1},
+		{ID: "download", Label: "Download", Status: "pending", Progress: -1},
+		{ID: "verify", Label: "Verify checksum", Status: "pending", Progress: -1},
+		{ID: "installer", Label: "Run the installer", Status: "pending", Progress: -1},
+		{ID: "configure", Label: "Write eula.txt and server.properties", Status: "pending", Progress: -1},
+	})
+	i.setState(StateInstalling)
+	_ = m.st.SetInstallState(context.Background(), s.ID, store.InstallInstalling)
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		res, err := m.install(ctx, i, s, acceptEULA)
+		if err != nil {
+			i.mu.Lock()
+			for k := range i.install {
+				if i.install[k].Status == "active" {
+					i.install[k].Status = "failed"
+					i.install[k].Detail = err.Error()
+				}
+			}
+			i.emit(Event{Type: "install", Install: append([]InstallStep(nil), i.install...)})
+			i.mu.Unlock()
+			i.note("\x1b[31mInstall failed:\x1b[0m %v", err)
+			_ = m.st.SetInstallResult(context.Background(), s.ID, store.InstallFailed, err.Error(), s.MCVersion, s.Build, s.JavaMajor, s.Launch)
+			i.setState(StateFailed)
+			m.log.Warn("install failed", "server", s.Name, "err", err)
+			return
+		}
+		launch, _ := json.Marshal(res.launch)
+		_ = m.st.SetInstallResult(context.Background(), s.ID, store.InstallInstalled, "", res.version, res.build, res.java, string(launch))
+		i.note("Installed %s %s (build %s). Press Start.", s.Software, res.version, res.build)
+		i.setState(StateStopped)
+	}()
+}
+
+type installResult struct {
+	version, build string
+	java           int
+	launch         Launch
+}
+
+func (m *Manager) install(ctx context.Context, i *instance, s *store.Server, acceptEULA bool) (*installResult, error) {
+	base := m.apiURL(ctx)
+	dir := m.Dir(s.ID)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return nil, err
+	}
+
+	i.step("lookup", "active", fmt.Sprintf("%s %s on %s", s.Software, s.MCVersion, base), -1)
+	i.note("Looking up %s %s (build %s) on %s", s.Software, s.MCVersion, s.Build, base)
+	b, err := m.api.Build(ctx, base, s.Software, s.MCVersion, s.Build)
+	if err != nil {
+		return nil, fmt.Errorf("find build: %w", err)
+	}
+	if b.EULA != nil && b.EULA.Required && !acceptEULA {
+		return nil, fmt.Errorf("the Minecraft EULA must be accepted for %s", s.Software)
+	}
+	art, err := b.Artifact()
+	if err != nil {
+		return nil, err
+	}
+	i.step("lookup", "done", fmt.Sprintf("%s %s, build %s", s.Software, b.Version, b.ID), -1)
+	if !b.Install.Required {
+		i.step("installer", "skipped", "Not needed for "+s.Software, -1)
+	}
+	if _, ok := art.Checksums["sha256"]; !ok {
+		i.step("verify", "skipped", "The upstream publishes no sha256 for this file", -1)
+	}
+	if s.Kind == "proxy" {
+		i.step("configure", "skipped", "Proxies need no eula.txt", -1)
+	}
+
+	i.step("java", "active", "", -1)
+	// Java: the Minecraft version decides; proxies and unknown versions use the build's minimum
+	java := b.JavaMin
+	if s.Kind != "proxy" {
+		if j, err := m.api.JavaFor(ctx, base, b.Version); err == nil && j > java {
+			java = j
+		}
+	}
+	if java == 0 {
+		java = 21
+	}
+	javaPath, err := m.pickJava(java)
+	if err != nil {
+		return nil, err
+	}
+	i.note("Needs Java %d, using %s", java, javaPath)
+	i.step("java", "done", fmt.Sprintf("Java %d or newer: %s", java, javaPath), -1)
+
+	file := filepath.Join(dir, sanitizeFile(art.FileName))
+	i.note("Downloading %s%s", art.FileName, sizeHint(art.Size))
+	i.step("download", "active", art.FileName+sizeHint(art.Size), 0)
+	lastPct := -1
+	err = m.api.Download(ctx, base, art, acceptEULA, file, func(done, total int64) {
+		if total > 0 {
+			p := float64(done) / float64(total)
+			i.step("download", "active", fmt.Sprintf("%s · %.1f of %.1f MB", art.FileName, float64(done)/1e6, float64(total)/1e6), p)
+			if pct := int(p * 100); pct/25 != lastPct/25 {
+				lastPct = pct
+				i.note("Downloading… %d%%", pct)
+			}
+		} else {
+			i.step("download", "active", fmt.Sprintf("%s · %.1f MB", art.FileName, float64(done)/1e6), -1)
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	i.step("download", "done", art.FileName+sizeHint(art.Size), 1)
+	if sum, ok := art.Checksums["sha256"]; ok {
+		i.note("Checksum verified (sha256)")
+		i.step("verify", "done", "sha256 "+sum[:min(16, len(sum))]+"…", -1)
+	}
+
+	res := &installResult{version: b.Version, build: b.ID, java: java, launch: Launch{Jar: filepath.Base(file)}}
+
+	if b.Install.Required {
+		i.step("installer", "active", strings.Join(b.Install.Args, " "), -1)
+		i.note("Running the installer (%s)", strings.Join(b.Install.Args, " "))
+		args := append([]string{"-jar", filepath.Base(file)}, b.Install.Args...)
+		cmd := exec.CommandContext(ctx, javaPath, args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if l = strings.TrimRight(l, "\r"); l != "" {
+				i.line(l)
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("installer: %w", err)
+		}
+		unix, win := findArgsFiles(dir)
+		if unix == "" && win == "" {
+			return nil, fmt.Errorf("installer finished but no launch arguments file was found")
+		}
+		res.launch = Launch{ArgsUnix: unix, ArgsWindows: win}
+		_ = os.Remove(file)
+		_ = os.Remove(file + ".log")
+		i.step("installer", "done", "", -1)
+	}
+
+	if s.Kind != "proxy" {
+		i.step("configure", "active", "", -1)
+		if err := writeEULA(dir, acceptEULA); err != nil {
+			return nil, err
+		}
+		if err := ensureProperties(dir, s.Port); err != nil {
+			return nil, err
+		}
+		i.step("configure", "done", fmt.Sprintf("EULA accepted, port %d", s.Port), -1)
+	}
+	return res, nil
+}
+
+var unsafeFile = regexp.MustCompile(`[^A-Za-z0-9._+-]`)
+
+func sanitizeFile(name string) string {
+	name = unsafeFile.ReplaceAllString(filepath.Base(name), "_")
+	if name == "" || name == "." || name == ".." {
+		return "server.jar"
+	}
+	return name
+}
+
+func sizeHint(n int64) string {
+	if n <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%.1f MB)", float64(n)/1e6)
+}
+
+func findArgsFiles(dir string) (unix, win string) {
+	_ = filepath.WalkDir(filepath.Join(dir, "libraries"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, p)
+		switch d.Name() {
+		case "unix_args.txt":
+			unix = filepath.ToSlash(rel)
+		case "win_args.txt":
+			win = filepath.ToSlash(rel)
+		}
+		return nil
+	})
+	return unix, win
+}
+
+func writeEULA(dir string, accepted bool) error {
+	content := fmt.Sprintf("# Accepted in Craterium on %s: https://aka.ms/MinecraftEULA\neula=%t\n", time.Now().UTC().Format(time.RFC3339), accepted)
+	return os.WriteFile(filepath.Join(dir, "eula.txt"), []byte(content), 0o640)
+}
+
+// ensureProperties sets server-port in server.properties, creating the file if needed,
+// and keeps every other line (and comment) as it is.
+func ensureProperties(dir string, port int) error {
+	path := filepath.Join(dir, "server.properties")
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	set := map[string]string{"server-port": fmt.Sprint(port)}
+	var out []string
+	seen := map[string]bool{}
+	for _, l := range strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n") {
+		if k, _, ok := strings.Cut(l, "="); ok && !strings.HasPrefix(strings.TrimSpace(l), "#") {
+			if v, want := set[strings.TrimSpace(k)]; want {
+				l = strings.TrimSpace(k) + "=" + v
+				seen[strings.TrimSpace(k)] = true
+			}
+		}
+		out = append(out, l)
+	}
+	for k, v := range set {
+		if !seen[k] {
+			out = append(out, k+"="+v)
+		}
+	}
+	return os.WriteFile(path, []byte(strings.TrimLeft(strings.Join(out, "\n"), "\n")+"\n"), 0o640)
+}
+
+// pickJava returns the smallest installed Java whose major is at least min.
+func (m *Manager) pickJava(min int) (string, error) {
+	best := -1
+	for k, j := range m.javas {
+		if j.Major >= min && (best < 0 || j.Major < m.javas[best].Major) {
+			best = k
+		}
+	}
+	if best < 0 {
+		var have []string
+		for _, j := range m.javas {
+			have = append(have, fmt.Sprint(j.Major))
+		}
+		found := "none"
+		if len(have) > 0 {
+			found = strings.Join(have, ", ")
+		}
+		return "", fmt.Errorf("needs Java %d or newer, but this node has: %s. Install a JDK (e.g. Eclipse Temurin %d) and restart the panel", min, found, min)
+	}
+	return m.javas[best].Path, nil
+}

@@ -1,0 +1,37 @@
+{
+  "id": "bukkit",
+  "file": "bukkit.yml",
+  "format": "yaml",
+  "title": "Bukkit",
+  "description": "Spawn limits and basic behaviour on Bukkit-based servers (Paper, Purpur, Spigot).",
+  "kinds": ["server", "hybrid"],
+  "sections": [
+    {
+      "title": "General",
+      "fields": [
+        { "key": "settings.allow-end", "label": "Allow the End", "type": "bool" },
+        { "key": "settings.warn-on-overload", "label": "Warn when overloaded", "type": "bool" },
+        { "key": "settings.connection-throttle", "label": "Connection throttle (ms)", "type": "int", "min": -1, "max": 60000, "help": "Minimum time between logins from the same IP. -1 turns it off; use it behind a proxy." },
+        { "key": "settings.shutdown-message", "label": "Shutdown message", "type": "string" }
+      ]
+    },
+    {
+      "title": "Spawn limits per player",
+      "fields": [
+        { "key": "spawn-limits.monsters", "label": "Monsters", "type": "int", "min": -1, "max": 500 },
+        { "key": "spawn-limits.animals", "label": "Animals", "type": "int", "min": -1, "max": 500 },
+        { "key": "spawn-limits.water-animals", "label": "Water animals", "type": "int", "min": -1, "max": 500 },
+        { "key": "spawn-limits.water-ambient", "label": "Fish", "type": "int", "min": -1, "max": 500 },
+        { "key": "spawn-limits.ambient", "label": "Bats", "type": "int", "min": -1, "max": 500 }
+      ]
+    },
+    {
+      "title": "Ticks between",
+      "fields": [
+        { "key": "ticks-per.animal-spawns", "label": "Animal spawn attempts", "type": "int", "min": 0, "max": 6000 },
+        { "key": "ticks-per.monster-spawns", "label": "Monster spawn attempts", "type": "int", "min": 0, "max": 6000 },
+        { "key": "ticks-per.autosave", "label": "Autosaves", "type": "int", "min": 0, "max": 72000, "help": "20 ticks are one second. 6000 is every 5 minutes." }
+      ]
+    }
+  ]
+}

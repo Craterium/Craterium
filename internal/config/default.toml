@@ -1,0 +1,52 @@
+# Craterium panel configuration.
+#
+# Every key can also be set as an environment variable: CRATERIUM_<SECTION>_<KEY>,
+# e.g. CRATERIUM_SERVER_ADDR=":8420". Env wins over this file. Secrets can be read
+# from a file with the _FILE suffix. Lists are comma separated in env.
+#
+# Most things (instance name, public URL, Craterium API) are set during onboarding
+# in the browser and stored in the database. Values set here override them.
+
+[server]
+# Address the panel listens on. Agents connect to the same port.
+addr = ":8420"
+
+# The URL people open in the browser, e.g. "https://panel.example.com".
+# Leave empty to use the one entered during onboarding.
+# Passkeys are bound to this host name: changing it later invalidates them.
+public_url = ""
+
+# Reverse proxies allowed to set X-Forwarded-For and X-Forwarded-Proto (IPs or CIDRs),
+# e.g. ["127.0.0.1", "172.16.0.0/12"].
+trusted_proxies = []
+
+[data]
+# Database and uploaded files live here.
+dir = "data"
+
+[auth]
+# How long a login stays valid without activity.
+session_ttl = "336h"
+
+# Extra browser origins allowed to use the API and passkeys, e.g. a dev server.
+extra_origins = []
+
+[local_node]
+# Run servers on this machine too, without installing an agent.
+# Turn off if the panel host should only manage other nodes.
+enabled = true
+name = "local"
+
+# Keep game servers running when the panel stops or restarts (e.g. for an update);
+# the panel reconnects to them on start. Set to false to stop them with the panel.
+# In Docker, servers of the local node always stop with the container.
+keep_servers_running = true
+
+[craterium_api]
+# Where server software (Paper, Fabric, ...) comes from. The public instance by default;
+# point it at your own Craterium API if you run one. Can be changed in the panel.
+url = "https://api.craterium.app"
+
+[log]
+level = "info"   # debug, info, warn, error
+format = "text"  # text, json

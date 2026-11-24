@@ -1,0 +1,205 @@
+// Package config loads the panel configuration from a TOML file and
+// CRATERIUM_<SECTION>_<KEY> environment variables (env wins).
+package config
+
+import (
+	_ "embed"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+// EnvPrefix is prepended to every env override, e.g. CRATERIUM_SERVER_ADDR.
+const EnvPrefix = "CRATERIUM"
+
+// DefaultCrateriumAPI is the public Craterium API instance used for server software
+// until an admin points the panel at another one.
+const DefaultCrateriumAPI = "https://api.craterium.app"
+
+// Template is the commented config written on first start.
+//
+//go:embed default.toml
+var Template []byte
+
+type Config struct {
+	Server       Server       `toml:"server"`
+	Data         Data         `toml:"data"`
+	Auth         Auth         `toml:"auth"`
+	LocalNode    LocalNode    `toml:"local_node"`
+	CrateriumAPI CrateriumAPI `toml:"craterium_api"`
+	Log          Log          `toml:"log"`
+}
+
+// LocalNode makes the panel host a node too, without installing an agent.
+type LocalNode struct {
+	Enabled bool   `toml:"enabled"`
+	Name    string `toml:"name"`
+	// KeepServersRunning leaves servers up when the panel exits; the next panel
+	// process reconnects to them. Off: servers are stopped gracefully with the panel.
+	KeepServersRunning bool `toml:"keep_servers_running"`
+}
+
+type Server struct {
+	Addr string `toml:"addr"`
+	// PublicURL is the address users open in the browser. Used for passkeys, cookies and
+	// the agent install command. Empty means: the value saved during onboarding.
+	PublicURL string `toml:"public_url"`
+	// TrustedProxies may set X-Forwarded-For / X-Forwarded-Proto.
+	TrustedProxies []string `toml:"trusted_proxies"`
+}
+
+type Data struct {
+	Dir string `toml:"dir"`
+}
+
+type Auth struct {
+	SessionTTL Duration `toml:"session_ttl"`
+	// ExtraOrigins are additional browser origins allowed for passkeys and API writes,
+	// e.g. the Vite dev server during development.
+	ExtraOrigins []string `toml:"extra_origins"`
+}
+
+type CrateriumAPI struct {
+	// URL is the default Craterium API. Admins can change it in the panel; that value wins.
+	URL string `toml:"url"`
+}
+
+type Log struct {
+	Level  string `toml:"level"`  // debug, info, warn, error
+	Format string `toml:"format"` // text, json
+}
+
+// Duration is a time.Duration that reads "30s", "12h" etc. from TOML and env.
+type Duration struct{ time.Duration }
+
+func (d *Duration) UnmarshalText(b []byte) error {
+	v, err := time.ParseDuration(string(b))
+	if err != nil {
+		return err
+	}
+	d.Duration = v
+	return nil
+}
+
+func (d Duration) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
+
+func Defaults() Config {
+	return Config{
+		Server:       Server{Addr: ":8420"},
+		Data:         Data{Dir: "data"},
+		Auth:         Auth{SessionTTL: Duration{14 * 24 * time.Hour}},
+		LocalNode:    LocalNode{Enabled: true, Name: "local", KeepServersRunning: true},
+		CrateriumAPI: CrateriumAPI{URL: DefaultCrateriumAPI},
+		Log:          Log{Level: "info", Format: "text"},
+	}
+}
+
+// Load reads path (if it exists), then applies env overrides and validates.
+// A missing file is not an error: env and defaults are enough to run.
+func Load(path string, environ []string) (Config, error) {
+	cfg := Defaults()
+	if path != "" {
+		md, err := toml.DecodeFile(path, &cfg)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return cfg, fmt.Errorf("%s: %w", path, err)
+		default:
+			if un := md.Undecoded(); len(un) > 0 {
+				return cfg, fmt.Errorf("%s: unknown keys: %v", path, un)
+			}
+		}
+	}
+	if err := applyEnv(&cfg, environ); err != nil {
+		return cfg, err
+	}
+	return cfg, cfg.Validate()
+}
+
+// WriteTemplate writes the commented default config to path unless it exists.
+func WriteTemplate(path string) (bool, error) {
+	if _, err := os.Stat(path); err == nil {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return false, err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	_, err = f.Write(Template)
+	return err == nil, err
+}
+
+func (c *Config) Validate() error {
+	var errs []error
+	if c.Server.Addr == "" {
+		errs = append(errs, errors.New("server.addr is empty"))
+	}
+	if c.Server.PublicURL != "" {
+		if err := checkHTTPURL(c.Server.PublicURL); err != nil {
+			errs = append(errs, fmt.Errorf("server.public_url: %w", err))
+		}
+		c.Server.PublicURL = strings.TrimRight(c.Server.PublicURL, "/")
+	}
+	for _, o := range c.Auth.ExtraOrigins {
+		if err := checkHTTPURL(o); err != nil {
+			errs = append(errs, fmt.Errorf("auth.extra_origins %q: %w", o, err))
+		}
+	}
+	if c.CrateriumAPI.URL != "" {
+		if err := checkHTTPURL(c.CrateriumAPI.URL); err != nil {
+			errs = append(errs, fmt.Errorf("craterium_api.url: %w", err))
+		}
+		c.CrateriumAPI.URL = strings.TrimRight(c.CrateriumAPI.URL, "/")
+	}
+	if c.Auth.SessionTTL.Duration < time.Minute {
+		errs = append(errs, errors.New("auth.session_ttl must be at least 1m"))
+	}
+	if c.LocalNode.Enabled && (c.LocalNode.Name == "" || len(c.LocalNode.Name) > 48) {
+		errs = append(errs, errors.New("local_node.name must be 1 to 48 characters"))
+	}
+	if c.Data.Dir == "" {
+		errs = append(errs, errors.New("data.dir is empty"))
+	}
+	switch c.Log.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		errs = append(errs, fmt.Errorf("log.level %q: want debug, info, warn or error", c.Log.Level))
+	}
+	switch c.Log.Format {
+	case "text", "json":
+	default:
+		errs = append(errs, fmt.Errorf("log.format %q: want text or json", c.Log.Format))
+	}
+	return errors.Join(errs...)
+}
+
+// CheckHTTPURL reports whether s is an absolute http(s) URL without query or fragment.
+func checkHTTPURL(s string) error {
+	u, err := url.Parse(s)
+	if err != nil {
+		return err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return errors.New("must start with http:// or https://")
+	}
+	if u.Host == "" {
+		return errors.New("missing host")
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("must not contain a query or fragment")
+	}
+	return nil
+}
+
+// CheckHTTPURL is exported for settings that are edited in the panel.
+func CheckHTTPURL(s string) error { return checkHTTPURL(s) }

@@ -1,0 +1,3 @@
+[submodule "web/icons"]
+	path = web/icons
+	url = https://github.com/Craterium/icons

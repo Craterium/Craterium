@@ -1,0 +1,146 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Craterium/Craterium/internal/auth"
+	"github.com/Craterium/Craterium/internal/store"
+)
+
+type userView struct {
+	*store.User
+	TOTP bool `json:"totp"`
+}
+
+func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := s.store.ListUsers(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	out := make([]userView, 0, len(users))
+	for _, u := range users {
+		out = append(out, userView{User: u, TOTP: u.TOTPEnabled()})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Username    string `json:"username"`
+		DisplayName string `json:"display_name"`
+		Role        string `json:"role"`
+		Password    string `json:"password"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Username = strings.TrimSpace(in.Username)
+	in.DisplayName = strings.TrimSpace(in.DisplayName)
+	switch {
+	case !usernameRe.MatchString(in.Username):
+		problem(w, http.StatusUnprocessableEntity, "Usernames are 2 to 32 characters: letters, numbers, dot, dash and underscore.")
+		return
+	case utf8.RuneCountInString(in.DisplayName) > 64:
+		problem(w, http.StatusUnprocessableEntity, "Display name is too long (64 characters max).")
+		return
+	case !store.ValidRole(in.Role):
+		problem(w, http.StatusUnprocessableEntity, "Role must be admin, operator or viewer.")
+		return
+	}
+	if err := auth.CheckPasswordPolicy(in.Password); err != nil {
+		problem(w, http.StatusUnprocessableEntity, capitalize(err.Error())+".")
+		return
+	}
+	hash, err := auth.HashPassword(in.Password)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	u := store.NewUser(in.Username, in.DisplayName, in.Role, hash)
+	if err := s.store.CreateUser(r.Context(), u); errors.Is(err, store.ErrConflict) {
+		problem(w, http.StatusConflict, "That username is taken.")
+		return
+	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.store.Audit(r.Context(), userFrom(r).ID, "user.created", u.ID, u.Username)
+	writeJSON(w, http.StatusCreated, userView{User: u})
+}
+
+func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var in struct {
+		Role string `json:"role"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if !store.ValidRole(in.Role) {
+		problem(w, http.StatusUnprocessableEntity, "Role must be admin, operator or viewer.")
+		return
+	}
+	target, err := s.store.UserByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		problem(w, http.StatusNotFound, "User not found.")
+		return
+	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if target.Role == store.RoleAdmin && in.Role != store.RoleAdmin && !s.otherAdminExists(w, r) {
+		return
+	}
+	if err := s.store.UpdateUserRole(r.Context(), id, in.Role); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.store.Audit(r.Context(), userFrom(r).ID, "user.role", id, in.Role)
+	target.Role = in.Role
+	writeJSON(w, http.StatusOK, userView{User: target, TOTP: target.TOTPEnabled()})
+}
+
+func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if id == userFrom(r).ID {
+		problem(w, http.StatusConflict, "You cannot delete your own account.")
+		return
+	}
+	target, err := s.store.UserByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		problem(w, http.StatusNotFound, "User not found.")
+		return
+	} else if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if target.Role == store.RoleAdmin && !s.otherAdminExists(w, r) {
+		return
+	}
+	if err := s.store.DeleteUser(r.Context(), id); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.store.Audit(r.Context(), userFrom(r).ID, "user.deleted", id, target.Username)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// otherAdminExists keeps at least one admin around.
+func (s *Server) otherAdminExists(w http.ResponseWriter, r *http.Request) bool {
+	n, err := s.store.CountAdmins(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return false
+	}
+	if n <= 1 {
+		problem(w, http.StatusConflict, "This is the last admin. Make someone else an admin first.")
+		return false
+	}
+	return true
+}

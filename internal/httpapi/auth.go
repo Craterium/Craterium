@@ -1,0 +1,266 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Craterium/Craterium/internal/auth"
+	"github.com/Craterium/Craterium/internal/store"
+)
+
+type meResponse struct {
+	User     *store.User `json:"user"`
+	TOTP     bool        `json:"totp"`
+	Passkeys int         `json:"passkeys"`
+}
+
+func (s *Server) meFor(ctx context.Context, u *store.User) (meResponse, error) {
+	pk, err := s.store.Passkeys(ctx, u.ID)
+	if err != nil {
+		return meResponse{}, err
+	}
+	return meResponse{User: u, TOTP: u.TOTPEnabled(), Passkeys: len(pk)}, nil
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	me, err := s.meFor(r.Context(), userFrom(r))
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, me)
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Username = strings.TrimSpace(in.Username)
+	ip := truncatedIP(r)
+	if !s.loginLimit.Allow("ip:"+ip) || !s.loginLimit.Allow("user:"+strings.ToLower(in.Username)) {
+		problem(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+		return
+	}
+	u, err := s.store.UserByUsername(r.Context(), in.Username)
+	if errors.Is(err, store.ErrNotFound) {
+		auth.BurnPasswordTime(in.Password)
+		problem(w, http.StatusUnauthorized, "Wrong username or password.")
+		return
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if err := auth.VerifyPassword(u.PasswordHash, in.Password); err != nil {
+		s.store.Audit(r.Context(), u.ID, "login.failed", "", ip)
+		problem(w, http.StatusUnauthorized, "Wrong username or password.")
+		return
+	}
+	if err := s.startSession(w, r, u.ID, u.TOTPEnabled()); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if u.TOTPEnabled() {
+		writeJSON(w, http.StatusOK, map[string]any{"mfa_required": "totp"})
+		return
+	}
+	s.store.Audit(r.Context(), u.ID, "login", "password", ip)
+	s.respondMe(w, r, u)
+}
+
+// loginTOTP completes a password login when the user has an authenticator app set up.
+func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
+	ss := sessionFrom(r)
+	u, _ := r.Context().Value(ctxUser).(*store.User)
+	if ss == nil || !ss.MFAPending || u == nil {
+		problem(w, http.StatusUnauthorized, "Sign in with your password first.")
+		return
+	}
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if !s.loginLimit.Allow("totp:" + u.ID) {
+		problem(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+		return
+	}
+	if !s.checkTOTP(r.Context(), u, in.Code) {
+		problem(w, http.StatusUnauthorized, "That code is not valid. Codes change every 30 seconds.")
+		return
+	}
+	// issue a fresh token rather than upgrading the pending one
+	_ = s.store.DeleteSession(r.Context(), ss.TokenHash)
+	if err := s.startSession(w, r, u.ID, false); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.store.Audit(r.Context(), u.ID, "login", "password+totp", truncatedIP(r))
+	s.respondMe(w, r, u)
+}
+
+func (s *Server) checkTOTP(ctx context.Context, u *store.User, code string) bool {
+	step, ok := auth.MatchTOTP(u.TOTPSecret, code, time.Now())
+	if !ok {
+		return false
+	}
+	fresh, err := s.store.UseTOTPStep(ctx, u.ID, step)
+	return err == nil && fresh
+}
+
+func (s *Server) respondMe(w http.ResponseWriter, r *http.Request, u *store.User) {
+	me, err := s.meFor(r.Context(), u)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, me)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if ss := sessionFrom(r); ss != nil {
+		_ = s.store.DeleteSession(r.Context(), ss.TokenHash)
+	}
+	s.clearSessionCookie(w, r)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	var in struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if !s.loginLimit.Allow("pw:" + u.ID) {
+		problem(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+		return
+	}
+	if err := auth.VerifyPassword(u.PasswordHash, in.Current); err != nil {
+		problem(w, http.StatusForbidden, "Your current password is not correct.")
+		return
+	}
+	if err := auth.CheckPasswordPolicy(in.New); err != nil {
+		problem(w, http.StatusUnprocessableEntity, capitalize(err.Error())+".")
+		return
+	}
+	hash, err := auth.HashPassword(in.New)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if err := s.store.UpdatePassword(r.Context(), u.ID, hash); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	_ = s.store.DeleteUserSessions(r.Context(), u.ID, sessionFrom(r).TokenHash)
+	s.store.Audit(r.Context(), u.ID, "password.changed", "", "")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- TOTP enrollment ----
+
+type pendingSecret struct {
+	secret string
+	until  time.Time
+}
+
+type pendingTOTP struct {
+	mu sync.Mutex
+	m  map[string]pendingSecret
+}
+
+func (s *Server) totpBegin(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	if u.TOTPEnabled() {
+		problem(w, http.StatusConflict, "An authenticator app is already set up. Turn it off first to replace it.")
+		return
+	}
+	e, err := s.settings(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	en, err := auth.NewTOTP(e.InstanceName, u.Username)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.totpSetup.mu.Lock()
+	s.totpSetup.m[u.ID] = pendingSecret{secret: en.Secret, until: time.Now().Add(10 * time.Minute)}
+	s.totpSetup.mu.Unlock()
+	writeJSON(w, http.StatusOK, en)
+}
+
+func (s *Server) totpEnable(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	s.totpSetup.mu.Lock()
+	p, ok := s.totpSetup.m[u.ID]
+	s.totpSetup.mu.Unlock()
+	if !ok || time.Now().After(p.until) {
+		problem(w, http.StatusConflict, "Setup expired. Start again.")
+		return
+	}
+	step, match := auth.MatchTOTP(p.secret, in.Code, time.Now())
+	if !match {
+		problem(w, http.StatusUnprocessableEntity, "That code does not match. Check the time on your phone and try the next code.")
+		return
+	}
+	if err := s.store.SetTOTP(r.Context(), u.ID, p.secret, step); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.totpSetup.mu.Lock()
+	delete(s.totpSetup.m, u.ID)
+	s.totpSetup.mu.Unlock()
+	s.store.Audit(r.Context(), u.ID, "totp.enabled", "", "")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if !s.loginLimit.Allow("pw:" + u.ID) {
+		problem(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+		return
+	}
+	if err := auth.VerifyPassword(u.PasswordHash, in.Password); err != nil {
+		problem(w, http.StatusForbidden, "Your password is not correct.")
+		return
+	}
+	if err := s.store.SetTOTP(r.Context(), u.ID, "", 0); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.store.Audit(r.Context(), u.ID, "totp.disabled", "", "")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}

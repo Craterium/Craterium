@@ -1,0 +1,137 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+// Install states, persisted so a restart knows whether files are ready.
+const (
+	InstallPending    = "pending"
+	InstallInstalling = "installing"
+	InstallInstalled  = "installed"
+	InstallFailed     = "failed"
+)
+
+type Server struct {
+	ID           string    `json:"id"`
+	NodeID       string    `json:"node_id"`
+	Name         string    `json:"name"`
+	Runtime      string    `json:"runtime"` // docker, native
+	Software     string    `json:"software"`
+	Kind         string    `json:"kind"`
+	MCVersion    string    `json:"mc_version"`
+	Build        string    `json:"build"`
+	MemoryMB     int       `json:"memory_mb"`
+	Port         int       `json:"port"`
+	Hostname     string    `json:"hostname"`
+	JavaMajor    int       `json:"java_major"`
+	Launch       string    `json:"-"`
+	InstallState string    `json:"install_state"`
+	InstallError string    `json:"install_error"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, created_at`
+
+func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
+	var v Server
+	var created int64
+	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	v.CreatedAt = time.Unix(created, 0).UTC()
+	return &v, nil
+}
+
+func (s *Store) Servers(ctx context.Context) ([]*Server, error) {
+	return s.queryServers(ctx, `SELECT `+serverCols+` FROM servers ORDER BY name`)
+}
+
+func (s *Store) ServersOnNode(ctx context.Context, nodeID string) ([]*Server, error) {
+	return s.queryServers(ctx, `SELECT `+serverCols+` FROM servers WHERE node_id = ? ORDER BY name`, nodeID)
+}
+
+func (s *Store) queryServers(ctx context.Context, q string, args ...any) ([]*Server, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Server{}
+	for rows.Next() {
+		v, err := scanServer(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Server(ctx context.Context, id string) (*Server, error) {
+	return scanServer(s.db.QueryRowContext(ctx, `SELECT `+serverCols+` FROM servers WHERE id = ?`, id))
+}
+
+// CreateServer inserts v (ID and CreatedAt are filled in) and records who accepted the EULA.
+func (s *Store) CreateServer(ctx context.Context, v *Server, eulaBy string) error {
+	v.ID = NewID()
+	v.CreatedAt = time.Now().UTC()
+	t := v.CreatedAt.Unix()
+	var by, at any
+	if eulaBy != "" {
+		by, at = eulaBy, t
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO servers (id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port,
+		hostname, java_major, launch, install_state, install_error, eula_accepted_by, eula_accepted_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
+		v.ID, v.NodeID, v.Name, v.Runtime, v.Software, v.Kind, v.MCVersion, v.Build, v.MemoryMB, v.Port,
+		v.Hostname, v.JavaMajor, v.Launch, v.InstallState, by, at, t, t)
+	if isUnique(err) {
+		return ErrConflict
+	}
+	return err
+}
+
+// SetInstallResult stores the outcome of an install and what it resolved.
+func (s *Store) SetInstallResult(ctx context.Context, id, state, errMsg, mcVersion, build string, javaMajor int, launch string) error {
+	return s.execOne(ctx, `UPDATE servers SET install_state = ?, install_error = ?, mc_version = ?, build = ?, java_major = ?, launch = ?, updated_at = ?
+		WHERE id = ?`, state, errMsg, mcVersion, build, javaMajor, launch, now(), id)
+}
+
+func (s *Store) SetInstallState(ctx context.Context, id, state string) error {
+	return s.execOne(ctx, `UPDATE servers SET install_state = ?, install_error = '', updated_at = ? WHERE id = ?`, state, now(), id)
+}
+
+func (s *Store) UpdateServerSettings(ctx context.Context, id, name, hostname string, memoryMB int) error {
+	return s.execOne(ctx, `UPDATE servers SET name = ?, hostname = ?, memory_mb = ?, updated_at = ? WHERE id = ?`, name, hostname, memoryMB, now(), id)
+}
+
+func (s *Store) DeleteServer(ctx context.Context, id string) error {
+	return s.execOne(ctx, `DELETE FROM servers WHERE id = ?`, id)
+}
+
+// UsedPorts returns the internal ports taken on a node.
+func (s *Store) UsedPorts(ctx context.Context, nodeID string) (map[int]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT port FROM servers WHERE node_id = ?`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var p int
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out[p] = true
+	}
+	return out, rows.Err()
+}

@@ -1,0 +1,42 @@
+{
+  "id": "paper-global",
+  "file": "config/paper-global.yml",
+  "format": "yaml",
+  "title": "Paper (global)",
+  "description": "Server-wide Paper options. Only keys present in your file are shown; start the server once to generate it.",
+  "kinds": ["server", "hybrid"],
+  "sections": [
+    {
+      "title": "Proxies",
+      "fields": [
+        { "key": "proxies.velocity.enabled", "label": "Velocity modern forwarding", "type": "bool", "help": "Turn on when this server runs behind Velocity with modern forwarding." },
+        { "key": "proxies.velocity.online-mode", "label": "Velocity online mode", "type": "bool" },
+        { "key": "proxies.velocity.secret", "label": "Velocity forwarding secret", "type": "string", "widget": "secret", "help": "Must match forwarding.secret on the proxy." },
+        { "key": "proxies.bungee-cord.online-mode", "label": "BungeeCord online mode", "type": "bool" },
+        { "key": "proxies.proxy-protocol", "label": "PROXY protocol", "type": "bool", "help": "Read the real player IP from a PROXY protocol header. Craterium's built-in proxy will use this." }
+      ]
+    },
+    {
+      "title": "Console",
+      "fields": [
+        { "key": "console.enable-brigadier-highlighting", "label": "Command highlighting", "type": "bool" },
+        { "key": "console.enable-brigadier-completions", "label": "Command completions", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Watchdog",
+      "fields": [
+        { "key": "watchdog.early-warning-delay", "label": "Warn after (ms)", "type": "int", "min": 1000, "max": 600000 },
+        { "key": "watchdog.early-warning-every", "label": "Repeat every (ms)", "type": "int", "min": 1000, "max": 600000 }
+      ]
+    },
+    {
+      "title": "Unsupported settings",
+      "fields": [
+        { "key": "unsupported-settings.allow-piston-duplication", "label": "Allow TNT and rail duplication", "type": "bool", "help": "Re-enables vanilla duplication bugs some farms rely on." },
+        { "key": "unsupported-settings.allow-permanent-block-break-exploits", "label": "Allow bedrock breaking exploits", "type": "bool" },
+        { "key": "unsupported-settings.allow-headless-pistons", "label": "Allow headless pistons", "type": "bool" }
+      ]
+    }
+  ]
+}

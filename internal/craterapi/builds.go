@@ -1,0 +1,170 @@
+package craterapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+// Build is the subset of GET /v1/software/{id}/versions/{v}/builds/{b} the panel uses.
+type Build struct {
+	Software string `json:"software"`
+	Version  string `json:"version"`
+	ID       string `json:"id"`
+	JavaMin  int    `json:"java_minimum"`
+	EULA     *struct {
+		Required    bool   `json:"required"`
+		URL         string `json:"url"`
+		AcceptParam string `json:"accept_param"`
+	} `json:"eula"`
+	Install struct {
+		Required bool     `json:"required"`
+		Args     []string `json:"args"`
+	} `json:"install"`
+	DefaultArtifact string     `json:"default_artifact"`
+	DownloadPage    string     `json:"download_page_url"`
+	Artifacts       []Artifact `json:"artifacts"`
+}
+
+type Artifact struct {
+	Name        string            `json:"name"`
+	FileName    string            `json:"file_name"`
+	Size        int64             `json:"size"`
+	Checksums   map[string]string `json:"checksums"`
+	DownloadURL string            `json:"download_url"`
+}
+
+// Artifact returns the default artifact, or the first one.
+func (b *Build) Artifact() (*Artifact, error) {
+	for i := range b.Artifacts {
+		if b.Artifacts[i].Name == b.DefaultArtifact {
+			return &b.Artifacts[i], nil
+		}
+	}
+	if len(b.Artifacts) > 0 {
+		return &b.Artifacts[0], nil
+	}
+	if b.DownloadPage != "" {
+		return nil, fmt.Errorf("%s cannot be downloaded automatically; get it from %s and upload it", b.Software, b.DownloadPage)
+	}
+	return nil, errors.New("this build has no downloadable file")
+}
+
+func (c *Client) Build(ctx context.Context, baseURL, software, version, build string) (*Build, error) {
+	var b Build
+	u := fmt.Sprintf("%s/v1/software/%s/versions/%s/builds/%s", baseURL, url.PathEscape(software), url.PathEscape(version), url.PathEscape(build))
+	return &b, c.get(ctx, u, &b)
+}
+
+// JavaFor returns the Java major a Minecraft version needs.
+func (c *Client) JavaFor(ctx context.Context, baseURL, mcVersion string) (int, error) {
+	var j struct {
+		JavaMajor int `json:"java_major"`
+	}
+	if err := c.get(ctx, baseURL+"/v1/java/"+url.PathEscape(mcVersion), &j); err != nil {
+		return 0, err
+	}
+	return j.JavaMajor, nil
+}
+
+// Progress is called while downloading with bytes done and the total (0 if unknown).
+type Progress func(done, total int64)
+
+// Download fetches an artifact into path, following the proxy redirect, and verifies
+// its sha256 when the API provides one. acceptEULA is passed on behalf of the user.
+func (c *Client) Download(ctx context.Context, baseURL string, a *Artifact, acceptEULA bool, path string, progress Progress) error {
+	u := a.DownloadURL
+	if strings.HasPrefix(u, "/") {
+		u = baseURL + u
+	}
+	if acceptEULA {
+		sep := "?"
+		if strings.Contains(u, "?") {
+			sep = "&"
+		}
+		u += sep + "accept_eula=true"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", c.userAgent)
+	dl := &http.Client{Timeout: 30 * time.Minute}
+	res, err := dl.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("download %s: %s", a.FileName, res.Status)
+	}
+	tmp := path + ".part"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	total := res.ContentLength
+	if total <= 0 {
+		total = a.Size
+	}
+	pr := &progressReader{r: res.Body, total: total, fn: progress}
+	_, err = io.Copy(io.MultiWriter(f, h), pr)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if want := a.Checksums["sha256"]; want != "" {
+		if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, want) {
+			os.Remove(tmp)
+			return fmt.Errorf("checksum mismatch for %s: got sha256 %s, want %s", a.FileName, got, want)
+		}
+	}
+	return os.Rename(tmp, path)
+}
+
+type progressReader struct {
+	r           io.Reader
+	done, total int64
+	last        time.Time
+	fn          Progress
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	p.done += int64(n)
+	if p.fn != nil && (time.Since(p.last) > 500*time.Millisecond || err == io.EOF) {
+		p.last = time.Now()
+		p.fn(p.done, p.total)
+	}
+	return n, err
+}
+
+// Raw performs a GET on a read-only catalog path (e.g. "/v1/software/paper/versions")
+// and returns the status and body, for the panel to pass through to the browser.
+func (c *Client) Raw(ctx context.Context, baseURL, pathAndQuery string) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+pathAndQuery, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", c.userAgent)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	return res.StatusCode, b, err
+}

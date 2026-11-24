@@ -1,0 +1,214 @@
+// Command craterium is the Craterium panel: web UI, HTTP API and the endpoint
+// node agents connect to.
+//
+// Copyright (C) 2026 the Craterium contributors. Licensed under the GNU Affero
+// General Public License v3.0 only; see LICENSE.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/Craterium/Craterium/internal/agentlink"
+	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/httpapi"
+	"github.com/Craterium/Craterium/internal/localnode"
+	"github.com/Craterium/Craterium/internal/serverrt"
+	"github.com/Craterium/Craterium/internal/store"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "craterium:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	defPath, ok := os.LookupEnv(config.EnvPrefix + "_CONFIG")
+	if !ok {
+		defPath = "config.toml"
+	}
+	cfgPath := flag.String("config", defPath, "path to config.toml (env "+config.EnvPrefix+"_CONFIG)")
+	check := flag.Bool("check", false, "validate the config and exit")
+	printConfig := flag.Bool("print-config", false, "print the default config.toml and exit")
+	health := flag.String("healthcheck", "", "probe http://<addr>/healthz and exit (for container HEALTHCHECK)")
+	showVersion := flag.Bool("version", false, "print version and exit")
+	dev := flag.Bool("dev", os.Getenv(config.EnvPrefix+"_DEV") == "1", "development mode: seed a test admin (dev / craterium-dev) and a local node (env "+config.EnvPrefix+"_DEV=1)")
+	flag.Parse()
+
+	switch {
+	case *showVersion:
+		fmt.Println(version)
+		return nil
+	case *printConfig:
+		_, err := os.Stdout.Write(config.Template)
+		return err
+	case *health != "":
+		return healthcheck(*health)
+	}
+
+	if !*check {
+		if created, err := config.WriteTemplate(*cfgPath); err != nil {
+			return fmt.Errorf("write default config: %w", err)
+		} else if created {
+			fmt.Fprintf(os.Stderr, "craterium: wrote default config to %s\n", *cfgPath)
+		}
+	}
+	cfg, err := config.Load(*cfgPath, os.Environ())
+	if err != nil {
+		return err
+	}
+	if *check {
+		fmt.Println("config ok")
+		return nil
+	}
+	if *dev {
+		if err := prepareDev(&cfg); err != nil {
+			return err
+		}
+	}
+
+	log := newLogger(cfg.Log)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	st, err := store.OpenSQLite(ctx, filepath.Join(cfg.Data.Dir, "craterium.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if *dev {
+		if err := seedDev(ctx, st, log); err != nil {
+			return err
+		}
+	}
+
+	hub := agentlink.New(st, log, version)
+	srv, err := httpapi.New(cfg, st, hub, log, version)
+	if err != nil {
+		return err
+	}
+	srv.Dev = *dev
+	var rt *serverrt.Manager
+	if cfg.LocalNode.Enabled {
+		node, hello, err := localnode.Start(ctx, st, hub, log, cfg.LocalNode.Name, version, cfg.Data.Dir)
+		if err != nil {
+			return fmt.Errorf("local node: %w", err)
+		}
+		rt = serverrt.New(st, srv.API(), log, cfg.Data.Dir, hello.Java, srv.CrateriumAPIURL)
+		if servers, err := st.ServersOnNode(ctx, node.ID); err == nil {
+			rt.Restore(servers)
+		}
+		srv.SetRuntime(rt, node.ID)
+	}
+	code, err := srv.SetupCode(ctx)
+	if err != nil {
+		return err
+	}
+
+	go purgeSessions(ctx, st, log)
+
+	httpSrv := &http.Server{
+		Addr:              cfg.Server.Addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+	ln, err := net.Listen("tcp", cfg.Server.Addr)
+	if err != nil {
+		return err
+	}
+	log.Info("listening", "addr", ln.Addr().String(), "version", version)
+	if code != "" {
+		log.Info("no admin yet: open the panel in your browser to set it up", "setup_code", code)
+		fmt.Fprintf(os.Stderr, "\n  ┌──────────────────────────────────────────┐\n"+
+			"  │  Craterium setup code:  %-16s │\n"+
+			"  │  Open the panel and enter it to begin.   │\n"+
+			"  └──────────────────────────────────────────┘\n\n", code)
+	}
+
+	errc := make(chan error, 1)
+	go func() { errc <- httpSrv.Serve(ln) }()
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+		log.Info("shutting down")
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err = httpSrv.Shutdown(shutdownCtx)
+	if rt != nil {
+		if cfg.LocalNode.KeepServersRunning {
+			log.Info("leaving servers running; they are reconnected on the next start")
+		} else {
+			log.Info("stopping servers")
+		}
+		rt.Shutdown(cfg.LocalNode.KeepServersRunning)
+	}
+	return err
+}
+
+func newLogger(c config.Log) *slog.Logger {
+	var level slog.Level
+	_ = level.UnmarshalText([]byte(c.Level))
+	opts := &slog.HandlerOptions{Level: level}
+	if c.Format == "json" {
+		return slog.New(slog.NewJSONHandler(os.Stderr, opts))
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, opts))
+}
+
+func purgeSessions(ctx context.Context, st *store.Store, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		if n, err := st.PurgeExpiredSessions(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("purge sessions", "err", err)
+		} else if n > 0 {
+			log.Debug("purged expired sessions", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func healthcheck(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	c := http.Client{Timeout: 3 * time.Second}
+	res, err := c.Get("http://" + net.JoinHostPort(host, port) + "/healthz")
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthz: %s", res.Status)
+	}
+	return nil
+}

@@ -1,0 +1,460 @@
+package serverrt
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/Craterium/Craterium/internal/store"
+)
+
+// "Done (3.214s)! For help, type "help"" (vanilla, Paper, Fabric, Forge, Velocity)
+var doneRe = regexp.MustCompile(`Done \(\d+[.,]?\d*s\)!`)
+
+// pidfile ties a running process to a server across panel restarts.
+type pidfile struct {
+	PID       int       `json:"pid"`
+	Token     string    `json:"token"`
+	StartedAt time.Time `json:"started_at"`
+	Kind      string    `json:"kind"`
+}
+
+func (m *Manager) pidPath(id string) string { return filepath.Join(m.meta(id), "pid.json") }
+func (m *Manager) logPath(id string) string { return filepath.Join(m.meta(id), "console.log") }
+
+// Start launches an installed server.
+func (m *Manager) Start(s *store.Server) error {
+	if s.InstallState != store.InstallInstalled {
+		return errors.New("the server is not installed yet")
+	}
+	i := m.inst(s.ID)
+	i.mu.Lock()
+	switch i.state {
+	case StateRunning, StateStarting:
+		i.mu.Unlock()
+		return ErrRunning
+	case StateInstalling, StateStopping:
+		i.mu.Unlock()
+		return ErrBusy
+	}
+	i.mu.Unlock()
+
+	var launch Launch
+	_ = json.Unmarshal([]byte(s.Launch), &launch)
+	java, err := m.pickJava(s.JavaMajor)
+	if err != nil {
+		return err
+	}
+
+	mem := max(s.MemoryMB, 256)
+	args := []string{fmt.Sprintf("-Xms%dM", min(mem, 1024)), fmt.Sprintf("-Xmx%dM", mem)}
+	if s.Kind != "proxy" {
+		// colored, line-based console without a TTY
+		args = append(args, "-Dterminal.jline=false", "-Dterminal.ansi=true")
+	}
+	switch {
+	case launch.Jar != "":
+		args = append(args, "-jar", launch.Jar)
+	case runtime.GOOS == "windows" && launch.ArgsWindows != "":
+		args = append(args, "@"+launch.ArgsWindows)
+	case launch.ArgsUnix != "":
+		args = append(args, "@"+launch.ArgsUnix)
+	default:
+		return errors.New("no launch information; reinstall the server")
+	}
+	switch {
+	case s.Kind != "proxy":
+		args = append(args, "nogui")
+	case s.Software == "velocity":
+		// Velocity reads its port from velocity.toml; the flag overrides it
+		args = append(args, "--port", fmt.Sprint(s.Port))
+	}
+
+	meta := m.meta(s.ID)
+	if err := os.MkdirAll(meta, 0o750); err != nil {
+		return err
+	}
+	logf, err := os.OpenFile(m.logPath(s.ID), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
+	if err != nil {
+		return err
+	}
+	childIn, panelIn, closeChild, err := openStdin(meta)
+	if err != nil {
+		logf.Close()
+		return fmt.Errorf("console input: %w", err)
+	}
+
+	cmd := exec.Command(java, args...)
+	cmd.Dir = m.Dir(s.ID)
+	cmd.Env = append(os.Environ(), "CRATERIUM_SERVER_ID="+s.ID)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = childIn, logf, logf
+	setProcAttr(cmd)
+	err = cmd.Start()
+	logf.Close()
+	if closeChild {
+		childIn.Close()
+	}
+	if err != nil {
+		panelIn.Close()
+		return fmt.Errorf("start java: %w", err)
+	}
+
+	pid := cmd.Process.Pid
+	token, _ := procToken(pid)
+	pf, _ := json.Marshal(pidfile{PID: pid, Token: token, StartedAt: time.Now(), Kind: s.Kind})
+	_ = os.WriteFile(m.pidPath(s.ID), pf, 0o640)
+
+	i.mu.Lock()
+	i.install = nil // the install screen is only for servers that never ran
+	i.stdin = panelIn
+	i.stopCmd = stopCommand(s.Kind)
+	i.proc = cmd.Process
+	i.pid = pid
+	i.done = make(chan struct{})
+	i.stopping = false
+	i.adopted = false
+	i.startedAt = time.Now()
+	done := i.done
+	i.mu.Unlock()
+	i.note("Starting with %d MB RAM: java %s", mem, strings.Join(args, " "))
+	i.setState(StateStarting)
+	m.log.Info("server started", "server", s.Name, "pid", pid)
+
+	tailed := make(chan struct{})
+	go m.tail(s.ID, i, 0, done, tailed)
+	go func() {
+		err := cmd.Wait()
+		m.exited(s, i, cmd.ProcessState.ExitCode(), err, tailed)
+	}()
+	return nil
+}
+
+func stopCommand(kind string) string {
+	if kind == "proxy" {
+		return "end"
+	}
+	return "stop"
+}
+
+// adopt reconnects to a server process started by an earlier panel process.
+func (m *Manager) adopt(s *store.Server, i *instance) {
+	b, err := os.ReadFile(m.pidPath(s.ID))
+	if err != nil {
+		return
+	}
+	var pf pidfile
+	if json.Unmarshal(b, &pf) != nil || pf.PID <= 0 {
+		_ = os.Remove(m.pidPath(s.ID))
+		return
+	}
+	token, alive := procToken(pf.PID)
+	if !alive || (pf.Token != "" && token != pf.Token) {
+		_ = os.Remove(m.pidPath(s.ID))
+		return
+	}
+	proc, err := os.FindProcess(pf.PID)
+	if err != nil {
+		return
+	}
+
+	// rebuild the console from the log file and resume tailing at its end
+	history, offset := readTail(m.logPath(s.ID), historyLines)
+	state := StateStarting
+	for _, l := range history {
+		if doneRe.MatchString(l) {
+			state = StateRunning
+		}
+	}
+	stdin, stdinErr := reopenStdin(m.meta(s.ID))
+
+	i.mu.Lock()
+	i.history = history
+	i.state = state
+	i.stdin = stdin
+	i.stopCmd = stopCommand(s.Kind)
+	i.proc = proc
+	i.pid = pf.PID
+	i.done = make(chan struct{})
+	i.adopted = true
+	i.startedAt = pf.StartedAt
+	done := i.done
+	i.mu.Unlock()
+	if stdinErr != nil {
+		i.note("Reconnected to the running server (pid %d). %s.", pf.PID, capitalizeFirst(stdinErr.Error()))
+	} else {
+		i.note("Reconnected to the running server (pid %d).", pf.PID)
+	}
+	m.log.Info("reconnected to running server", "server", s.Name, "pid", pf.PID)
+
+	tailed := make(chan struct{})
+	go m.tail(s.ID, i, offset, done, tailed)
+	go func() {
+		// not our child: poll until the process is gone
+		for {
+			time.Sleep(2 * time.Second)
+			if tok, alive := procToken(pf.PID); !alive || (pf.Token != "" && tok != pf.Token) {
+				m.exited(s, i, -1, nil, tailed)
+				return
+			}
+		}
+	}()
+}
+
+// exited cleans up after the process ended. code is -1 when unknown (adopted process).
+func (m *Manager) exited(s *store.Server, i *instance, code int, err error, tailed chan struct{}) {
+	i.mu.Lock()
+	stopping := i.stopping
+	if i.stdin != nil {
+		i.stdin.Close()
+	}
+	i.stdin = nil
+	i.proc = nil
+	i.pid = 0
+	close(i.done)
+	i.mu.Unlock()
+	// let the tail goroutine print the last lines first
+	select {
+	case <-tailed:
+	case <-time.After(2 * time.Second):
+	}
+	_ = os.Remove(m.pidPath(s.ID))
+
+	switch {
+	case stopping || code == 0:
+		i.note("Server stopped.")
+		i.setState(StateStopped)
+	case code == -1:
+		i.note("The server process ended.")
+		i.setState(StateStopped)
+	default:
+		i.note("\x1b[31mServer crashed\x1b[0m (exit code %d%s).", code, errSuffix(err))
+		i.setState(StateCrashed)
+		m.log.Warn("server crashed", "server", s.Name, "exit_code", code)
+	}
+}
+
+// tail follows console.log from offset until done is closed and the file is drained.
+func (m *Manager) tail(id string, i *instance, offset int64, done <-chan struct{}, tailed chan<- struct{}) {
+	defer close(tailed)
+	f, err := os.Open(m.logPath(id))
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return
+	}
+	r := bufio.NewReaderSize(f, 64*1024)
+	var partial []byte
+	finishing := false
+	for {
+		chunk, err := r.ReadBytes('\n')
+		if len(chunk) > 0 {
+			partial = append(partial, chunk...)
+			if partial[len(partial)-1] == '\n' {
+				l := strings.TrimRight(string(partial), "\r\n")
+				partial = partial[:0]
+				i.line(l)
+				if doneRe.MatchString(l) {
+					i.mu.Lock()
+					starting := i.state == StateStarting
+					i.mu.Unlock()
+					if starting {
+						i.setState(StateRunning)
+					}
+				}
+			}
+		}
+		if err == nil {
+			continue
+		}
+		if finishing {
+			if len(partial) > 0 {
+				i.line(strings.TrimRight(string(partial), "\r\n"))
+			}
+			return
+		}
+		select {
+		case <-done:
+			finishing = true // one more pass to drain what is left
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
+// readTail returns the last n lines of a file and the file size.
+func readTail(path string, n int) ([]string, int64) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, 0
+	}
+	size := int64(len(b))
+	if end := bytes.LastIndexByte(b, '\n'); end >= 0 {
+		// keep a trailing partial line for the tailer
+		size = int64(end + 1)
+		b = b[:end]
+	} else {
+		return nil, 0
+	}
+	lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return lines, size
+}
+
+func errSuffix(err error) string {
+	var ee *exec.ExitError
+	if err == nil || errors.As(err, &ee) {
+		return ""
+	}
+	return ", " + err.Error()
+}
+
+func capitalizeFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// Stop asks the server to shut down; it is killed if it does not exit in time.
+func (m *Manager) Stop(id string) error {
+	i := m.inst(id)
+	i.mu.Lock()
+	if i.proc == nil {
+		i.mu.Unlock()
+		return ErrNotRunning
+	}
+	if i.stopping {
+		i.mu.Unlock()
+		return nil
+	}
+	i.stopping = true
+	stdin, done, stopCmd := i.stdin, i.done, i.stopCmd
+	i.mu.Unlock()
+	i.setState(StateStopping)
+	if stdin == nil {
+		i.note("No console connection to this server, so it is killed instead of stopped gracefully.")
+		return m.Kill(id)
+	}
+	i.note("Stopping…")
+	if _, err := fmt.Fprint(stdin, stopCmd+"\n"); err != nil {
+		i.note("Could not send %q (%v), killing it.", stopCmd, err)
+		return m.Kill(id)
+	}
+	go func() {
+		select {
+		case <-done:
+		case <-time.After(stopTimeout):
+			i.note("Did not stop within %s, killing it.", stopTimeout)
+			_ = m.Kill(id)
+		}
+	}()
+	return nil
+}
+
+// Kill ends the process immediately.
+func (m *Manager) Kill(id string) error {
+	i := m.inst(id)
+	i.mu.Lock()
+	p := i.proc
+	if p != nil {
+		i.stopping = true
+	}
+	i.mu.Unlock()
+	if p == nil {
+		return ErrNotRunning
+	}
+	return p.Kill()
+}
+
+// Restart stops (if running) and starts again.
+func (m *Manager) Restart(s *store.Server) error {
+	if st, _ := m.Status(s.ID); st == StateRunning || st == StateStarting {
+		if err := m.Stop(s.ID); err != nil {
+			return err
+		}
+		go func() {
+			if m.wait(s.ID, stopTimeout+5*time.Second) {
+				if err := m.Start(s); err != nil {
+					m.inst(s.ID).note("\x1b[31mRestart failed:\x1b[0m %v", err)
+				}
+			}
+		}()
+		return nil
+	}
+	return m.Start(s)
+}
+
+// wait blocks until the process exits or the timeout passes. Returns true if it exited.
+func (m *Manager) wait(id string, d time.Duration) bool {
+	i := m.inst(id)
+	i.mu.Lock()
+	done := i.done
+	running := i.proc != nil
+	i.mu.Unlock()
+	if !running || done == nil {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
+// Command writes a console command to the server.
+func (m *Manager) Command(id, line string) error {
+	line = strings.TrimSpace(strings.ReplaceAll(line, "\n", " "))
+	if line == "" {
+		return nil
+	}
+	i := m.inst(id)
+	i.mu.Lock()
+	stdin := i.stdin
+	running := i.proc != nil
+	i.mu.Unlock()
+	if !running {
+		return ErrNotRunning
+	}
+	if stdin == nil {
+		return errors.New("this server was reconnected after a panel restart and cannot receive commands on this OS; restart it to get the console back")
+	}
+	i.line("\x1b[38;2;148;157;148m> " + line + "\x1b[0m")
+	_, err := fmt.Fprint(stdin, line+"\n")
+	return err
+}
+
+// CanCommand reports whether console commands can be sent right now.
+func (m *Manager) CanCommand(id string) bool {
+	i := m.inst(id)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.proc == nil || i.stdin != nil
+}
+
+// Delete stops the server and removes its files.
+func (m *Manager) Delete(ctx context.Context, id string) error {
+	if st, _ := m.Status(id); st == StateInstalling {
+		return ErrBusy
+	}
+	_ = m.Kill(id)
+	m.wait(id, 10*time.Second)
+	m.mu.Lock()
+	delete(m.insts, id)
+	m.mu.Unlock()
+	return os.RemoveAll(m.Dir(id))
+}

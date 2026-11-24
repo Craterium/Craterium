@@ -1,0 +1,389 @@
+package configedit
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+//go:embed schemas/*.json
+var schemaFS embed.FS
+
+type Option struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// Field is one form control. Value is filled from the file.
+type Field struct {
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Help    string   `json:"help,omitempty"`
+	Type    string   `json:"type"` // bool, int, float, string, enum
+	Widget  string   `json:"widget,omitempty"`
+	Options []Option `json:"options,omitempty"`
+	Min     *float64 `json:"min,omitempty"`
+	Max     *float64 `json:"max,omitempty"`
+	Step    *float64 `json:"step,omitempty"`
+	Managed bool     `json:"managed,omitempty"`
+	Value   any      `json:"value"`
+}
+
+type Section struct {
+	Title  string  `json:"title"`
+	Fields []Field `json:"fields"`
+}
+
+// Schema is a curated form for one config file (see schemas/).
+type Schema struct {
+	ID          string    `json:"id"`
+	File        string    `json:"file"`
+	Format      string    `json:"format"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Kinds       []string  `json:"kinds"`
+	Enhanced    bool      `json:"enhanced"`
+	Sections    []Section `json:"sections"`
+}
+
+var schemas = func() map[string]*Schema {
+	out := map[string]*Schema{}
+	entries, _ := schemaFS.ReadDir("schemas")
+	for _, e := range entries {
+		b, _ := schemaFS.ReadFile("schemas/" + e.Name())
+		var s Schema
+		if err := json.Unmarshal(b, &s); err != nil {
+			panic(fmt.Sprintf("schema %s: %v", e.Name(), err))
+		}
+		out[s.File] = &s
+	}
+	return out
+}()
+
+// SchemaFor returns the curated schema for a root-relative path, if any.
+func SchemaFor(p string) *Schema { return schemas[p] }
+
+// CuratedFiles lists the files with schemas, for discovery.
+func CuratedFiles() []string { return sortedKeys(schemas) }
+
+// FormatOf derives the format from a file name; "" means not editable as a form.
+func FormatOf(p string) string {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".properties":
+		return "properties"
+	case ".yml", ".yaml":
+		return "yaml"
+	case ".toml":
+		return "toml"
+	}
+	return ""
+}
+
+// Doc is what the config tab renders.
+type Doc struct {
+	Path        string    `json:"path"`
+	Format      string    `json:"format"`
+	Title       string    `json:"title"`
+	Description string    `json:"description,omitempty"`
+	Curated     bool      `json:"curated"`
+	Enhanced    bool      `json:"enhanced"`
+	Sections    []Section `json:"sections"`
+	// Other holds generic fields not covered by the schema.
+	Other []Section `json:"other"`
+}
+
+func scalars(format string, b []byte) ([]Scalar, error) {
+	switch format {
+	case "properties":
+		var out []Scalar
+		for _, e := range ParseProperties(b) {
+			out = append(out, Scalar{Key: e.Key, Value: e.Value, Comment: e.Comment})
+		}
+		return out, nil
+	case "yaml":
+		return YAMLScalars(b)
+	case "toml":
+		return TOMLScalars(b)
+	}
+	return nil, errors.New("this file type has no form; use the editor")
+}
+
+// Build turns a config file into form sections. Curated fields only appear when
+// their key exists in the file, so a schema can never add unknown keys.
+func Build(p string, b []byte) (*Doc, error) {
+	format := FormatOf(p)
+	vals, err := scalars(format, b)
+	if err != nil {
+		return nil, err
+	}
+	byKey := map[string]Scalar{}
+	for _, v := range vals {
+		byKey[v.Key] = v
+	}
+	doc := &Doc{Path: p, Format: format, Title: path.Base(p), Sections: []Section{}, Other: []Section{}}
+	used := map[string]bool{}
+	if s := SchemaFor(p); s != nil {
+		doc.Title, doc.Description, doc.Curated, doc.Enhanced = s.Title, s.Description, true, s.Enhanced
+		for _, sec := range s.Sections {
+			out := Section{Title: sec.Title}
+			for _, f := range sec.Fields {
+				v, ok := byKey[f.Key]
+				if !ok {
+					continue
+				}
+				used[f.Key] = true
+				f.Value = coerce(format, f.Type, v.Value)
+				out.Fields = append(out.Fields, f)
+			}
+			if len(out.Fields) > 0 {
+				doc.Sections = append(doc.Sections, out)
+			}
+		}
+	}
+	// everything else, grouped by first path segment
+	groups := map[string]*Section{}
+	var order []string
+	for _, v := range vals {
+		if used[v.Key] {
+			continue
+		}
+		group := "Settings"
+		if format != "properties" {
+			if g, _, ok := strings.Cut(v.Key, "."); ok {
+				group = g
+			}
+		}
+		sec, ok := groups[group]
+		if !ok {
+			sec = &Section{Title: group}
+			groups[group] = sec
+			order = append(order, group)
+		}
+		sec.Fields = append(sec.Fields, genericField(format, v))
+	}
+	for _, g := range order {
+		doc.Other = append(doc.Other, *groups[g])
+	}
+	return doc, nil
+}
+
+func genericField(format string, v Scalar) Field {
+	f := Field{Key: v.Key, Label: v.Key, Help: v.Comment, Value: v.Value}
+	switch x := v.Value.(type) {
+	case bool:
+		f.Type = "bool"
+	case int64:
+		f.Type = "int"
+	case float64:
+		f.Type = "float"
+	case string:
+		f.Type = "string"
+		if format == "properties" {
+			// properties are untyped: guess from the text
+			if x == "true" || x == "false" {
+				f.Type, f.Value = "bool", x == "true"
+			} else if n, err := strconv.ParseInt(x, 10, 64); err == nil && x != "" {
+				f.Type, f.Value = "int", n
+			}
+		}
+	}
+	return f
+}
+
+// coerce converts a raw file value to what the form control expects.
+func coerce(format, typ string, v any) any {
+	s := fmt.Sprint(v)
+	switch typ {
+	case "bool":
+		if b, ok := v.(bool); ok {
+			return b
+		}
+		return strings.EqualFold(s, "true")
+	case "int":
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return n
+		}
+	case "float":
+		if f, err := strconv.ParseFloat(s, 64); err == nil {
+			return f
+		}
+	case "enum", "string":
+		return s
+	}
+	return v
+}
+
+// Apply validates values against the curated schema (when there is one) and writes them.
+func Apply(p string, b []byte, values map[string]any) ([]byte, error) {
+	format := FormatOf(p)
+	if format == "" {
+		return nil, errors.New("this file type has no form; use the editor")
+	}
+	if len(values) == 0 {
+		return b, nil
+	}
+	fields := map[string]Field{}
+	if s := SchemaFor(p); s != nil {
+		for _, sec := range s.Sections {
+			for _, f := range sec.Fields {
+				fields[f.Key] = f
+			}
+		}
+	}
+	vals, err := scalars(format, b)
+	if err != nil {
+		return nil, err
+	}
+	existing := map[string]Scalar{}
+	for _, v := range vals {
+		existing[v.Key] = v
+	}
+
+	clean := map[string]any{}
+	for _, k := range sortedKeys(values) {
+		v := values[k]
+		cur, ok := existing[k]
+		if !ok {
+			return nil, fmt.Errorf("%s is not in this file", k)
+		}
+		f, curated := fields[k]
+		if !curated {
+			f = genericField(format, cur)
+		}
+		if f.Managed {
+			return nil, fmt.Errorf("%s is managed by Craterium", k)
+		}
+		nv, err := validate(f, v)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Label, err)
+		}
+		// keep numeric enums numeric in typed formats (e.g. engine-mode: 2)
+		if s, ok := nv.(string); ok && format != "properties" {
+			switch cur.Value.(type) {
+			case int64:
+				if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+					nv = float64(n)
+				}
+			case bool:
+				nv = s == "true"
+			}
+		}
+		clean[k] = nv
+	}
+
+	switch format {
+	case "properties":
+		set := map[string]string{}
+		for k, v := range clean {
+			switch x := v.(type) {
+			case float64:
+				set[k] = strconv.FormatFloat(x, 'f', -1, 64)
+			default:
+				set[k] = fmt.Sprint(x)
+			}
+		}
+		return SetProperties(b, set), nil
+	case "yaml":
+		return SetYAML(b, clean)
+	default:
+		return SetTOML(b, clean)
+	}
+}
+
+// validate checks a JSON value from the browser against a field.
+func validate(f Field, v any) (any, error) {
+	switch f.Type {
+	case "bool":
+		b, ok := v.(bool)
+		if !ok {
+			return nil, errors.New("must be on or off")
+		}
+		return b, nil
+	case "int", "float":
+		n, ok := v.(float64)
+		if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+			return nil, errors.New("must be a number")
+		}
+		if f.Type == "int" && n != math.Trunc(n) {
+			return nil, errors.New("must be a whole number")
+		}
+		if f.Min != nil && n < *f.Min {
+			return nil, fmt.Errorf("must be at least %v", *f.Min)
+		}
+		if f.Max != nil && n > *f.Max {
+			return nil, fmt.Errorf("must be at most %v", *f.Max)
+		}
+		return n, nil
+	case "enum":
+		s, ok := v.(string)
+		if !ok {
+			return nil, errors.New("pick one of the options")
+		}
+		for _, o := range f.Options {
+			if o.Value == s {
+				return s, nil
+			}
+		}
+		return nil, errors.New("pick one of the options")
+	default:
+		s, ok := v.(string)
+		if !ok {
+			return nil, errors.New("must be text")
+		}
+		if len(s) > 64<<10 {
+			return nil, errors.New("is too long")
+		}
+		return s, nil
+	}
+}
+
+// Discover lists config files worth showing, curated ones first.
+func Discover(exists func(string) bool, glob func(dir string) []string) []Listed {
+	var out []Listed
+	seen := map[string]bool{}
+	for _, f := range CuratedFiles() {
+		if exists(f) {
+			s := schemas[f]
+			out = append(out, Listed{Path: f, Title: s.Title, Curated: true, Enhanced: s.Enhanced, Format: s.Format})
+			seen[f] = true
+		}
+	}
+	var rest []Listed
+	for _, dir := range []string{".", "config"} {
+		for _, f := range glob(dir) {
+			if !seen[f] && FormatOf(f) != "" {
+				rest = append(rest, Listed{Path: f, Title: path.Base(f), Format: FormatOf(f)})
+				seen[f] = true
+			}
+		}
+	}
+	for _, f := range glob("plugins/*") {
+		if !seen[f] && FormatOf(f) == "yaml" && path.Base(f) == "config.yml" {
+			rest = append(rest, Listed{Path: f, Title: path.Base(path.Dir(f)), Format: "yaml", Plugin: true})
+			seen[f] = true
+		}
+	}
+	sort.SliceStable(rest, func(a, b int) bool {
+		if rest[a].Plugin != rest[b].Plugin {
+			return !rest[a].Plugin
+		}
+		return rest[a].Path < rest[b].Path
+	})
+	return append(out, rest...)
+}
+
+// Listed is one entry in the config file list.
+type Listed struct {
+	Path     string `json:"path"`
+	Title    string `json:"title"`
+	Format   string `json:"format"`
+	Curated  bool   `json:"curated"`
+	Enhanced bool   `json:"enhanced"`
+	Plugin   bool   `json:"plugin"`
+}

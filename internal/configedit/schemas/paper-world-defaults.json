@@ -1,0 +1,35 @@
+{
+  "id": "paper-world-defaults",
+  "file": "config/paper-world-defaults.yml",
+  "format": "yaml",
+  "title": "Paper (world defaults)",
+  "description": "Defaults for every world on a Paper server. Only keys present in your file are shown.",
+  "kinds": ["server", "hybrid"],
+  "sections": [
+    {
+      "title": "Anti-Xray",
+      "fields": [
+        { "key": "anticheat.anti-xray.enabled", "label": "Anti-Xray", "type": "bool", "help": "Hides ores from X-ray clients." },
+        { "key": "anticheat.anti-xray.engine-mode", "label": "Engine mode", "type": "enum", "options": [{ "value": "1", "label": "1: hide ores" }, { "value": "2", "label": "2: fake ores everywhere" }, { "value": "3", "label": "3: fake ores, lighter" }] }
+      ]
+    },
+    {
+      "title": "Performance",
+      "fields": [
+        { "key": "environment.optimize-explosions", "label": "Optimize explosions", "type": "bool" },
+        { "key": "collisions.max-entity-collisions", "label": "Max entity collisions", "type": "int", "min": 0, "max": 64 },
+        { "key": "chunks.max-auto-save-chunks-per-tick", "label": "Max autosave chunks per tick", "type": "int", "min": 1, "max": 1000 },
+        { "key": "chunks.prevent-moving-into-unloaded-chunks", "label": "Block moving into unloaded chunks", "type": "bool" },
+        { "key": "hopper.disable-move-event", "label": "Skip hopper move events", "type": "bool", "help": "Faster hoppers, but plugins cannot see items moving." },
+        { "key": "misc.redstone-implementation", "label": "Redstone implementation", "type": "enum", "options": [{ "value": "VANILLA", "label": "Vanilla" }, { "value": "EIGENCRAFT", "label": "Eigencraft" }, { "value": "ALTERNATE_CURRENT", "label": "Alternate Current (fastest)" }] }
+      ]
+    },
+    {
+      "title": "Tick rates",
+      "fields": [
+        { "key": "tick-rates.grass-spread", "label": "Grass spread", "type": "int", "min": 1, "max": 100 },
+        { "key": "tick-rates.container-update", "label": "Container update", "type": "int", "min": 1, "max": 100 }
+      ]
+    }
+  ]
+}

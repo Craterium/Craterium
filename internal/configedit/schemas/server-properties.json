@@ -1,0 +1,83 @@
+{
+  "id": "server-properties",
+  "file": "server.properties",
+  "format": "properties",
+  "title": "Server properties",
+  "description": "The main settings of a Minecraft server. Most changes need a restart.",
+  "kinds": ["server", "loader", "hybrid"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Look and feel",
+      "fields": [
+        { "key": "motd", "label": "Message of the day", "type": "string", "widget": "motd", "help": "Shown in the multiplayer server list. Use & or § with a color code, e.g. &aGreen. Use \\n for a second line." },
+        { "key": "max-players", "label": "Max players", "type": "int", "min": 1, "max": 1000, "help": "How many players can be online at once." },
+        { "key": "hide-online-players", "label": "Hide online players", "type": "bool", "help": "Do not show the player list in the server list." },
+        { "key": "enable-status", "label": "Show in server list", "type": "bool", "help": "Answer server list pings. Off makes the server appear offline in the list." }
+      ]
+    },
+    {
+      "title": "Gameplay",
+      "fields": [
+        { "key": "gamemode", "label": "Game mode", "type": "enum", "options": [{ "value": "survival", "label": "Survival" }, { "value": "creative", "label": "Creative" }, { "value": "adventure", "label": "Adventure" }, { "value": "spectator", "label": "Spectator" }] },
+        { "key": "force-gamemode", "label": "Force game mode", "type": "bool", "help": "Put players into the default game mode every time they join." },
+        { "key": "difficulty", "label": "Difficulty", "type": "enum", "options": [{ "value": "peaceful", "label": "Peaceful" }, { "value": "easy", "label": "Easy" }, { "value": "normal", "label": "Normal" }, { "value": "hard", "label": "Hard" }] },
+        { "key": "hardcore", "label": "Hardcore", "type": "bool", "help": "Players are set to spectator when they die. Difficulty is locked to hard." },
+        { "key": "pvp", "label": "PvP", "type": "bool", "help": "Players can damage each other. In newer versions this is a game rule instead." },
+        { "key": "allow-flight", "label": "Allow flight", "type": "bool", "help": "Do not kick players who fly in survival, e.g. with mods or plugins." },
+        { "key": "spawn-protection", "label": "Spawn protection radius", "type": "int", "min": 0, "max": 128, "help": "Non-operators cannot build within this many blocks of spawn. 0 turns it off." },
+        { "key": "enable-command-block", "label": "Command blocks", "type": "bool" },
+        { "key": "player-idle-timeout", "label": "Kick idle players after (minutes)", "type": "int", "min": 0, "max": 1440, "help": "0 never kicks." }
+      ]
+    },
+    {
+      "title": "World",
+      "fields": [
+        { "key": "level-name", "label": "World folder", "type": "string", "help": "Name of the world folder. Changing it creates or loads a different world." },
+        { "key": "level-seed", "label": "Seed", "type": "string", "help": "Only used when a new world is generated. Empty means random." },
+        { "key": "level-type", "label": "World type", "type": "enum", "options": [{ "value": "minecraft:normal", "label": "Normal" }, { "value": "minecraft:flat", "label": "Superflat" }, { "value": "minecraft:large_biomes", "label": "Large biomes" }, { "value": "minecraft:amplified", "label": "Amplified" }], "help": "Only used when a new world is generated." },
+        { "key": "generate-structures", "label": "Generate structures", "type": "bool", "help": "Villages, temples and so on, for newly generated chunks." },
+        { "key": "max-world-size", "label": "World border radius", "type": "int", "min": 1, "max": 29999984 }
+      ]
+    },
+    {
+      "title": "Performance",
+      "fields": [
+        { "key": "view-distance", "label": "View distance (chunks)", "type": "int", "min": 3, "max": 32, "widget": "slider", "help": "How far players can see. Biggest impact on RAM and CPU. 8 to 10 suits most servers." },
+        { "key": "simulation-distance", "label": "Simulation distance (chunks)", "type": "int", "min": 3, "max": 32, "widget": "slider", "help": "How far from players mobs move and crops grow." },
+        { "key": "network-compression-threshold", "label": "Network compression threshold", "type": "int", "min": -1, "max": 65535, "help": "Packets larger than this many bytes are compressed. -1 turns compression off." },
+        { "key": "max-tick-time", "label": "Watchdog timeout (ms)", "type": "int", "min": -1, "max": 600000, "help": "The server stops itself if a single tick takes longer. -1 turns it off." },
+        { "key": "sync-chunk-writes", "label": "Synchronous chunk writes", "type": "bool" },
+        { "key": "rate-limit", "label": "Packet rate limit", "type": "int", "min": 0, "max": 100000, "help": "Kick players who send more packets per second. 0 turns it off." }
+      ]
+    },
+    {
+      "title": "Players and security",
+      "fields": [
+        { "key": "online-mode", "label": "Online mode", "type": "bool", "help": "Check players against Mojang's servers. Keep this on unless a proxy handles authentication." },
+        { "key": "white-list", "label": "Whitelist", "type": "bool", "help": "Only players on the whitelist can join." },
+        { "key": "enforce-whitelist", "label": "Enforce whitelist", "type": "bool", "help": "Kick players who are not on the whitelist when it is reloaded." },
+        { "key": "enforce-secure-profile", "label": "Enforce secure chat", "type": "bool", "help": "Only allow players with Mojang-signed chat keys." },
+        { "key": "prevent-proxy-connections", "label": "Block VPN connections", "type": "bool", "help": "Kick players whose IP differs from the one Mojang saw at login." },
+        { "key": "op-permission-level", "label": "Operator level", "type": "enum", "options": [{ "value": "1", "label": "1: bypass spawn protection" }, { "value": "2", "label": "2: cheat commands" }, { "value": "3", "label": "3: kick and ban" }, { "value": "4", "label": "4: everything" }] },
+        { "key": "accepts-transfers", "label": "Accept transfers", "type": "bool", "help": "Allow players to be transferred here from other servers." }
+      ]
+    },
+    {
+      "title": "Resource pack",
+      "fields": [
+        { "key": "resource-pack", "label": "Resource pack URL", "type": "string" },
+        { "key": "resource-pack-sha1", "label": "SHA-1 of the pack", "type": "string" },
+        { "key": "require-resource-pack", "label": "Require the pack", "type": "bool", "help": "Kick players who decline it." },
+        { "key": "resource-pack-prompt", "label": "Prompt text", "type": "string" }
+      ]
+    },
+    {
+      "title": "Managed by Craterium",
+      "fields": [
+        { "key": "server-port", "label": "Port", "type": "int", "managed": true, "help": "Assigned by Craterium. Players connect through the hostname." },
+        { "key": "enable-code-of-conduct", "label": "Code of Conduct", "type": "bool", "managed": true, "help": "Edit it in the Code of Conduct tab." }
+      ]
+    }
+  ]
+}
