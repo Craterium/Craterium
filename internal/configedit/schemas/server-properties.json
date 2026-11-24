@@ -10,7 +10,7 @@
     {
       "title": "Look and feel",
       "fields": [
-        { "key": "motd", "label": "Message of the day", "type": "string", "widget": "motd", "help": "Shown in the multiplayer server list. Use & or § with a color code, e.g. &aGreen. Use \\n for a second line." },
+        { "key": "motd", "label": "Message of the day", "type": "string", "widget": "motd", "help": "Shown in the multiplayer server list, two lines at most. Type color codes with &, e.g. &aGreen; they are saved as § codes." },
         { "key": "max-players", "label": "Max players", "type": "int", "min": 1, "max": 1000, "help": "How many players can be online at once." },
         { "key": "hide-online-players", "label": "Hide online players", "type": "bool", "help": "Do not show the player list in the server list." },
         { "key": "enable-status", "label": "Show in server list", "type": "bool", "help": "Answer server list pings. Off makes the server appear offline in the list." }

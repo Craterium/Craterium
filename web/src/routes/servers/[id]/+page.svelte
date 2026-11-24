@@ -12,11 +12,19 @@
   import PowerButtons from '#lib/components/PowerButtons.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import InstallProgress, { type InstallStep } from '#lib/components/InstallProgress.svelte';
+  import FileManager from '#lib/components/FileManager.svelte';
+  import ConfigTab from '#lib/components/ConfigTab.svelte';
+  import CodeOfConduct from '#lib/components/CodeOfConduct.svelte';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  let tab = $state<'console' | 'settings'>('console');
+  type Tab = 'console' | 'files' | 'config' | 'coc' | 'settings';
+  let tab = $state<Tab>('console');
+  let openFile = $state('');
+  // files, config and the Code of Conduct need the server's files: not while it installs
+  const hasFiles = $derived(!!server && server.install_state === 'installed');
+  const wide = $derived(tab === 'files' || tab === 'config' || tab === 'coc');
 
   // settings form
   let fName = $state('');
@@ -133,6 +141,19 @@
     <button role="tab" aria-selected={tab === 'console'} class:on={tab === 'console'} onclick={() => (tab = 'console')}>
       <Icon name="console" /> Console
     </button>
+    {#if hasFiles}
+      <button role="tab" aria-selected={tab === 'files'} class:on={tab === 'files'} onclick={() => (tab = 'files')}>
+        <Icon name="folder" /> Files
+      </button>
+      <button role="tab" aria-selected={tab === 'config'} class:on={tab === 'config'} onclick={() => (tab = 'config')}>
+        <Icon name="sliders" /> Config
+      </button>
+      {#if server.kind !== 'proxy'}
+        <button role="tab" aria-selected={tab === 'coc'} class:on={tab === 'coc'} onclick={() => (tab = 'coc')}>
+          <Icon name="shield" /> Code of Conduct
+        </button>
+      {/if}
+    {/if}
     {#if session.isAdmin}
       <button role="tab" aria-selected={tab === 'settings'} class:on={tab === 'settings'} onclick={() => ((tab = 'settings'), resetForm())}>
         <Icon name="settings" /> Settings
@@ -140,8 +161,8 @@
     {/if}
   </div>
 
-  <div class="cols">
-    <div class="main">
+  <div class="cols" class:wide>
+    <div class="main" class:fixed={tab === 'console'} class:fill={tab === 'files'}>
       {#if tab === 'console'}
         {#if installView}
           <InstallProgress
@@ -175,6 +196,12 @@
         <div class="console-wrap" class:hidden={installView && !showLog} class:short={installView}>
           <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
         </div>
+      {:else if tab === 'files'}
+        <FileManager serverID={server.id} running={isUp(server.state)} bind:openFile />
+      {:else if tab === 'config'}
+        <ConfigTab serverID={server.id} running={isUp(server.state)} onraw={(p) => ((openFile = p), (tab = 'files'))} />
+      {:else if tab === 'coc'}
+        <CodeOfConduct serverID={server.id} />
       {:else}
         <form class="card" onsubmit={save}>
           <label class="field"><span>Name</span><input bind:value={fName} maxlength="48" required /></label>
@@ -215,6 +242,7 @@
       {/if}
     </div>
 
+    {#if !wide}
     <aside class="card side">
       <h3>Details</h3>
       <dl>
@@ -236,6 +264,7 @@
         <dd>{ago(server.created_at)}</dd>
       </dl>
     </aside>
+    {/if}
   </div>
 
   <Modal bind:open={reinstallOpen} title="Reinstall {server.name}?" icon="refresh">
@@ -324,15 +353,23 @@
     gap: var(--crt-space-5);
     align-items: start;
   }
+  .cols.wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .main {
     display: grid;
     gap: var(--crt-space-4);
-    height: calc(100vh - 300px);
     min-height: 460px;
   }
-  .main:has(form),
-  .main:has(:global(.install)) {
+  .main.fixed {
+    height: calc(100vh - 300px);
+  }
+  .main.fixed:has(:global(.install)) {
     height: auto;
+  }
+  /* the file editor fills the viewport; the file list grows with its content */
+  .main.fill:has(:global(.editor)) {
+    height: calc(100vh - 300px);
   }
   .console-wrap {
     height: 100%;
