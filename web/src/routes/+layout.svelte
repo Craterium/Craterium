@@ -57,6 +57,7 @@
   ];
   const adminNav = [
     { href: '/users', label: 'Users', icon: 'users' },
+    { href: '/bans', label: 'IP bans', icon: 'ban' },
     { href: '/settings', label: 'Settings', icon: 'settings' },
   ];
 
