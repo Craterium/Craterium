@@ -47,6 +47,13 @@ keep_servers_running = true
 # point it at your own Craterium API if you run one. Can be changed in the panel.
 url = "https://api.craterium.app"
 
+[proxy]
+# The built-in Minecraft proxy: players connect to this port with a server's hostname
+# (e.g. survival.example.com) and are routed to that server. While it is on, game
+# servers on this machine only listen on 127.0.0.1, so the proxy cannot be bypassed.
+enabled = true
+addr = ":25565"
+
 [log]
 level = "info"   # debug, info, warn, error
 format = "text"  # text, json

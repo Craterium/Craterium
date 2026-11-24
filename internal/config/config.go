@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -33,6 +34,7 @@ type Config struct {
 	Auth         Auth         `toml:"auth"`
 	LocalNode    LocalNode    `toml:"local_node"`
 	CrateriumAPI CrateriumAPI `toml:"craterium_api"`
+	Proxy        Proxy        `toml:"proxy"`
 	Log          Log          `toml:"log"`
 }
 
@@ -70,6 +72,13 @@ type CrateriumAPI struct {
 	URL string `toml:"url"`
 }
 
+// Proxy is the built-in Minecraft proxy that routes players by hostname.
+type Proxy struct {
+	Enabled bool `toml:"enabled"`
+	// Addr is where players connect, normally the Minecraft default port.
+	Addr string `toml:"addr"`
+}
+
 type Log struct {
 	Level  string `toml:"level"`  // debug, info, warn, error
 	Format string `toml:"format"` // text, json
@@ -96,6 +105,7 @@ func Defaults() Config {
 		Auth:         Auth{SessionTTL: Duration{14 * 24 * time.Hour}},
 		LocalNode:    LocalNode{Enabled: true, Name: "local", KeepServersRunning: true},
 		CrateriumAPI: CrateriumAPI{URL: DefaultCrateriumAPI},
+		Proxy:        Proxy{Enabled: true, Addr: ":25565"},
 		Log:          Log{Level: "info", Format: "text"},
 	}
 }
@@ -166,6 +176,13 @@ func (c *Config) Validate() error {
 	}
 	if c.LocalNode.Enabled && (c.LocalNode.Name == "" || len(c.LocalNode.Name) > 48) {
 		errs = append(errs, errors.New("local_node.name must be 1 to 48 characters"))
+	}
+	if c.Proxy.Enabled {
+		if _, _, err := net.SplitHostPort(c.Proxy.Addr); err != nil {
+			errs = append(errs, fmt.Errorf("proxy.addr %q: %w", c.Proxy.Addr, err))
+		} else if c.Proxy.Addr == c.Server.Addr {
+			errs = append(errs, errors.New("proxy.addr must differ from server.addr"))
+		}
 	}
 	if c.Data.Dir == "" {
 		errs = append(errs, errors.New("data.dir is empty"))
