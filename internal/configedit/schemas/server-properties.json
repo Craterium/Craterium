@@ -76,6 +76,7 @@
       "title": "Managed by Craterium",
       "fields": [
         { "key": "server-port", "label": "Port", "type": "int", "managed": true, "help": "Assigned by Craterium. Players connect through the hostname." },
+        { "key": "server-ip", "label": "Listen address", "type": "string", "managed": true, "help": "127.0.0.1 while Craterium's proxy is on, so players can only reach the server through it." },
         { "key": "enable-code-of-conduct", "label": "Code of Conduct", "type": "bool", "managed": true, "help": "Edit it in the Code of Conduct tab." }
       ]
     }

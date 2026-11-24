@@ -76,8 +76,9 @@ type Manager struct {
 	javas  []protocol.JavaRuntime
 	apiURL func(context.Context) string
 
-	mu    sync.Mutex
-	insts map[string]*instance
+	mu          sync.Mutex
+	insts       map[string]*instance
+	behindProxy bool // see SetBehindProxy
 }
 
 type instance struct {
@@ -95,6 +96,8 @@ type instance struct {
 	stopping bool
 	stopCmd  string // "stop" for game servers, "end" for proxies
 	adopted  bool   // started by an earlier panel process
+
+	proxyProtocol bool // expects a PROXY v2 header (see ProxyProtocol)
 }
 
 // New creates a manager. apiURL returns the Craterium API currently configured.

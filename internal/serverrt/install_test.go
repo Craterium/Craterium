@@ -13,7 +13,7 @@ func TestEnsurePropertiesKeepsComments(t *testing.T) {
 	dir := t.TempDir()
 	orig := "#Minecraft server properties\nmotd=Hello\nserver-port=25565\nonline-mode=true\n"
 	os.WriteFile(filepath.Join(dir, "server.properties"), []byte(orig), 0o640)
-	if err := ensureProperties(dir, 30001); err != nil {
+	if err := ensureProperties(dir, map[string]string{"server-port": "30001"}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "server.properties"))
@@ -30,7 +30,7 @@ func TestEnsurePropertiesKeepsComments(t *testing.T) {
 
 func TestEnsurePropertiesCreates(t *testing.T) {
 	dir := t.TempDir()
-	if err := ensureProperties(dir, 30002); err != nil {
+	if err := ensureProperties(dir, map[string]string{"server-port": "30002"}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "server.properties"))

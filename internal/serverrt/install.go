@@ -181,7 +181,7 @@ func (m *Manager) install(ctx context.Context, i *instance, s *store.Server, acc
 		if err := writeEULA(dir, acceptEULA); err != nil {
 			return nil, err
 		}
-		if err := ensureProperties(dir, s.Port); err != nil {
+		if err := ensureProperties(dir, m.managedProps(dir, s.Port)); err != nil {
 			return nil, err
 		}
 		i.step("configure", "done", fmt.Sprintf("EULA accepted, port %d", s.Port), -1)
@@ -228,15 +228,14 @@ func writeEULA(dir string, accepted bool) error {
 	return os.WriteFile(filepath.Join(dir, "eula.txt"), []byte(content), 0o640)
 }
 
-// ensureProperties sets server-port in server.properties, creating the file if needed,
-// and keeps every other line (and comment) as it is.
-func ensureProperties(dir string, port int) error {
+// ensureProperties sets the given keys in server.properties, creating the file if
+// needed, and keeps every other line (and comment) as it is.
+func ensureProperties(dir string, set map[string]string) error {
 	path := filepath.Join(dir, "server.properties")
 	b, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	set := map[string]string{"server-port": fmt.Sprint(port)}
 	var out []string
 	seen := map[string]bool{}
 	for _, l := range strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n") {

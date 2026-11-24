@@ -1,0 +1,170 @@
+package serverrt
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/Craterium/Craterium/internal/configedit"
+	"github.com/Craterium/Craterium/internal/store"
+)
+
+// SetBehindProxy tells the manager that the built-in proxy fronts its servers:
+// they then listen on 127.0.0.1 only (nobody can bypass the proxy's bans or forge
+// a PROXY header) and get PROXY protocol turned on where the software supports it.
+func (m *Manager) SetBehindProxy(on bool) {
+	m.mu.Lock()
+	m.behindProxy = on
+	m.mu.Unlock()
+}
+
+func (m *Manager) isBehindProxy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.behindProxy
+}
+
+// ProxyProtocol reports whether the running server expects a PROXY v2 header.
+// It is decided when the server starts and kept in the pidfile, so it is right
+// for reconnected servers too.
+func (m *Manager) ProxyProtocol(id string) bool {
+	i := m.inst(id)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.proxyProtocol
+}
+
+// managedProps are the server.properties values Craterium owns.
+func (m *Manager) managedProps(dir string, port int) map[string]string {
+	set := map[string]string{"server-port": fmt.Sprint(port)}
+	if m.isBehindProxy() {
+		set["server-ip"] = "127.0.0.1"
+	} else if cur := readProperty(dir, "server-ip"); cur == "127.0.0.1" {
+		// the proxy was turned off: listen on every interface again
+		set["server-ip"] = ""
+	}
+	return set
+}
+
+func readProperty(dir, key string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "server.properties"))
+	if err != nil {
+		return ""
+	}
+	for _, e := range configedit.ParseProperties(b) {
+		if e.Key == key {
+			return e.Value
+		}
+	}
+	return ""
+}
+
+// prepareNetwork applies the managed network settings before a start and
+// reports whether the server will expect a PROXY v2 header.
+func (m *Manager) prepareNetwork(s *store.Server) (bool, error) {
+	dir := m.Dir(s.ID)
+	behind := m.isBehindProxy()
+	if s.Kind != "proxy" {
+		if err := ensureProperties(dir, m.managedProps(dir, s.Port)); err != nil {
+			return false, fmt.Errorf("server.properties: %w", err)
+		}
+	}
+
+	// Paper, Folia, Purpur and forks: config/paper-global.yml (written on first start)
+	if path := filepath.Join(dir, "config", "paper-global.yml"); fileExists(path) {
+		return setPaperProxyProtocol(path, behind)
+	}
+	if s.Software == "velocity" {
+		if path := filepath.Join(dir, "velocity.toml"); fileExists(path) {
+			return setVelocityNetwork(path, s.Port, behind)
+		}
+	}
+	return false, nil
+}
+
+func fileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+func setPaperProxyProtocol(path string, want bool) (bool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	vals, err := configedit.YAMLScalars(b)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	cur, found, behindVelocity := false, false, false
+	for _, v := range vals {
+		switch v.Key {
+		case "proxies.proxy-protocol":
+			cur, _ = v.Value.(bool)
+			found = true
+		case "proxies.velocity.enabled":
+			behindVelocity, _ = v.Value.(bool)
+		}
+	}
+	if !found {
+		return false, nil // an older Paper without the option
+	}
+	if behindVelocity {
+		// the player IP comes from the user's own Velocity; a PROXY header from us
+		// would break that link
+		return cur, nil
+	}
+	if cur != want {
+		out, err := configedit.SetYAML(b, map[string]any{"proxies.proxy-protocol": want})
+		if err != nil {
+			return cur, err
+		}
+		if err := os.WriteFile(path, out, 0o640); err != nil {
+			return cur, err
+		}
+	}
+	return want, nil
+}
+
+func setVelocityNetwork(path string, port int, behind bool) (bool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	vals, err := configedit.TOMLScalars(b)
+	if err != nil {
+		return false, fmt.Errorf("velocity.toml: %w", err)
+	}
+	have := map[string]any{}
+	for _, v := range vals {
+		have[v.Key] = v.Value
+	}
+	set := map[string]any{}
+	host := "0.0.0.0"
+	if behind {
+		host = "127.0.0.1"
+	}
+	if _, ok := have["bind"]; ok {
+		set["bind"] = fmt.Sprintf("%s:%d", host, port)
+	}
+	_, hasHAProxy := have["advanced.haproxy-protocol"]
+	if hasHAProxy {
+		set["advanced.haproxy-protocol"] = behind
+	}
+	changed := false
+	for k, v := range set {
+		if have[k] != v {
+			changed = true
+		}
+	}
+	if changed {
+		out, err := configedit.SetTOML(b, set)
+		if err != nil {
+			return false, err
+		}
+		if err := os.WriteFile(path, out, 0o640); err != nil {
+			return false, err
+		}
+	}
+	return behind && hasHAProxy, nil
+}

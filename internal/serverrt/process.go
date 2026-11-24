@@ -28,6 +28,8 @@ type pidfile struct {
 	Token     string    `json:"token"`
 	StartedAt time.Time `json:"started_at"`
 	Kind      string    `json:"kind"`
+	// ProxyProtocol: the server was started expecting a PROXY v2 header
+	ProxyProtocol bool `json:"proxy_protocol,omitempty"`
 }
 
 func (m *Manager) pidPath(id string) string { return filepath.Join(m.meta(id), "pid.json") }
@@ -76,13 +78,16 @@ func (m *Manager) Start(s *store.Server) error {
 	switch {
 	case s.Kind != "proxy":
 		args = append(args, "nogui")
-		// the port is managed: the file editor or an upload may have changed it
-		if err := ensureProperties(m.Dir(s.ID), s.Port); err != nil {
-			return fmt.Errorf("server.properties: %w", err)
-		}
 	case s.Software == "velocity":
 		// Velocity reads its port from velocity.toml; the flag overrides it
 		args = append(args, "--port", fmt.Sprint(s.Port))
+	}
+
+	// port, bind address and PROXY protocol are managed: the file editor or an
+	// upload may have changed them
+	proxyProtocol, err := m.prepareNetwork(s)
+	if err != nil {
+		return err
 	}
 
 	meta := m.meta(s.ID)
@@ -116,7 +121,7 @@ func (m *Manager) Start(s *store.Server) error {
 
 	pid := cmd.Process.Pid
 	token, _ := procToken(pid)
-	pf, _ := json.Marshal(pidfile{PID: pid, Token: token, StartedAt: time.Now(), Kind: s.Kind})
+	pf, _ := json.Marshal(pidfile{PID: pid, Token: token, StartedAt: time.Now(), Kind: s.Kind, ProxyProtocol: proxyProtocol})
 	_ = os.WriteFile(m.pidPath(s.ID), pf, 0o640)
 
 	i.mu.Lock()
@@ -128,6 +133,7 @@ func (m *Manager) Start(s *store.Server) error {
 	i.done = make(chan struct{})
 	i.stopping = false
 	i.adopted = false
+	i.proxyProtocol = proxyProtocol
 	i.startedAt = time.Now()
 	done := i.done
 	i.mu.Unlock()
@@ -192,6 +198,7 @@ func (m *Manager) adopt(s *store.Server, i *instance) {
 	i.done = make(chan struct{})
 	i.adopted = true
 	i.startedAt = pf.StartedAt
+	i.proxyProtocol = pf.ProxyProtocol
 	done := i.done
 	i.mu.Unlock()
 	if stdinErr != nil {
