@@ -3,12 +3,17 @@
   // enable-code-of-conduct in server.properties. Players see the text for their
   // client language, then en_us, then any language, and must accept it to join.
   import { message } from '#lib/api.ts';
+  import { untrack } from 'svelte';
   import { files } from '#lib/files.ts';
   import Icon from './Icon.svelte';
   import Status from './Status.svelte';
 
   let { serverID }: { serverID: string } = $props();
-  const api = $derived(files(serverID));
+  // serverID={server.id} is a getter over the whole server object, which the page
+  // replaces on every 5 s poll; a derived compares values, so effects keyed on it
+  // only re-run when the id really changes
+  const sid = $derived(serverID);
+  const api = $derived(files(sid));
 
   const known: Record<string, string> = {
     en_us: 'English (US)',
@@ -83,9 +88,10 @@ Staff decisions are final. Have fun!`,
       error = message(e);
     }
   }
+  // only a different server reloads; otherwise the 5 s server poll would discard edits
   $effect(() => {
-    serverID;
-    load();
+    sid;
+    untrack(load);
   });
 
   function add(code: string) {
@@ -314,8 +320,11 @@ Staff decisions are final. Have fun!`,
     gap: 4px;
     margin-left: auto;
     padding-bottom: 4px;
+    flex-wrap: nowrap;
   }
   .add input {
+    width: 150px;
+    min-width: 0;
     padding: 4px 8px;
     font: inherit;
     font-size: var(--crt-type-small-size);

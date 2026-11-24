@@ -62,6 +62,11 @@ func YAMLScalars(b []byte) ([]Scalar, error) {
 			case yaml.MappingNode:
 				walk(v, key)
 			case yaml.ScalarNode:
+				if v.Tag == "!!null" {
+					// "key:" with nothing after it is almost always an empty list or
+					// map ("nick-blacklist:"); a text box would turn it into a string
+					continue
+				}
 				out = append(out, Scalar{Key: key, Value: yamlValue(v), Comment: cleanComment(k.HeadComment + "\n" + v.LineComment)})
 			}
 		}
@@ -87,11 +92,16 @@ func yamlValue(v *yaml.Node) any {
 	return v.Value
 }
 
+// commentedCode matches comment lines that are disabled config, not prose:
+// "#- Notch" (a list item) or "#some-key: value". yaml.v3 attaches those to
+// the next key, where they would read as its help text.
+var commentedCode = regexp.MustCompile(`^(-(\s|'|"|$)|[a-z0-9]+([_-][a-z0-9]+)+:(\s|$)|[a-z0-9_-]+:\s*['"{\[])`)
+
 func cleanComment(c string) string {
 	var out []string
 	for _, l := range strings.Split(c, "\n") {
 		l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#"))
-		if l != "" {
+		if l != "" && !commentedCode.MatchString(l) && strings.Trim(l, "#=-+|* ") != "" {
 			out = append(out, l)
 		}
 	}

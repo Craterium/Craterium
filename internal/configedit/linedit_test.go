@@ -135,3 +135,26 @@ func TestTOMLRefusesMultilineStringTrap(t *testing.T) {
 		t.Fatalf("accepted:\n%s", out)
 	}
 }
+
+func TestYAMLHelpSkipsCommentedCodeAndNulls(t *testing.T) {
+	vals, err := YAMLScalars([]byte(readTestdata(t, "essentials-config.yml")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]Scalar{}
+	for _, v := range vals {
+		by[v.Key] = v
+	}
+	if _, ok := by["nick-blacklist"]; ok {
+		t.Error("empty list nick-blacklist offered as a text field")
+	}
+	if c := by["teleport-cooldown"].Comment; c != "seconds" {
+		t.Errorf("teleport-cooldown help = %q, want %q", c, "seconds")
+	}
+	if c := by["ops-name-color"].Comment; c != "Set this to true to override the default /nick." {
+		t.Errorf("ops-name-color help = %q", c)
+	}
+	if c := by["chat.group-formats.admins"].Comment; c != "" {
+		t.Errorf("admins help = %q (commented-out default should be dropped)", c)
+	}
+}

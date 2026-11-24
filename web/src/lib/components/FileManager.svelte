@@ -1,5 +1,6 @@
 <script lang="ts">
   import { message } from '#lib/api.ts';
+  import { untrack } from 'svelte';
   import { files, isArchive, joinPath, languageOf, parentOf, type FileEntry } from '#lib/files.ts';
   import { ago, bytes } from '#lib/format.ts';
   import Icon from './Icon.svelte';
@@ -11,7 +12,11 @@
     running = false,
     openFile = $bindable(''),
   }: { serverID: string; running?: boolean; openFile?: string } = $props();
-  const api = $derived(files(serverID));
+  // serverID={server.id} is a getter over the whole server object, which the page
+  // replaces on every 5 s poll; a derived compares values, so effects keyed on it
+  // only re-run when the id really changes
+  const sid = $derived(serverID);
+  const api = $derived(files(sid));
 
   // ---- listing ----
   let dir = $state('.');
@@ -51,17 +56,21 @@
   }
   const refresh = () => open(dir);
 
+  // only a different server resets the view; untrack keeps the loaders' own reads
+  // from becoming dependencies
   $effect(() => {
-    serverID;
-    open('.');
+    sid;
+    untrack(() => open('.'));
   });
 
   // another tab asked to edit a file (e.g. "Edit as text" in the config tab)
   $effect(() => {
     const p = openFile;
     if (!p) return;
-    openFile = '';
-    open(parentOf(p)).then(() => edit(p));
+    untrack(() => {
+      openFile = '';
+      open(parentOf(p)).then(() => edit(p));
+    });
   });
 
   let searchTimer: ReturnType<typeof setTimeout>;

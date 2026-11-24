@@ -1,5 +1,6 @@
 <script lang="ts">
   import { message } from '#lib/api.ts';
+  import { untrack } from 'svelte';
   import { files, type ConfigDoc, type ConfigField, type ConfigListed } from '#lib/files.ts';
   import { ampToSection, parseCodes, sectionToAmp } from '#lib/mctext.ts';
   import Icon from './Icon.svelte';
@@ -10,7 +11,11 @@
     running = false,
     onraw,
   }: { serverID: string; running?: boolean; onraw?: (path: string) => void } = $props();
-  const api = $derived(files(serverID));
+  // serverID={server.id} is a getter over the whole server object, which the page
+  // replaces on every 5 s poll; a derived compares values, so effects keyed on it
+  // only re-run when the id really changes
+  const sid = $derived(serverID);
+  const api = $derived(files(sid));
 
   let list = $state<ConfigListed[]>([]);
   let canWrite = $state(false);
@@ -40,11 +45,14 @@
       listError = message(e);
     }
   }
+  // only a different server resets the tab (see FileManager for why untrack)
   $effect(() => {
-    serverID;
-    current = '';
-    doc = null;
-    loadList();
+    sid;
+    untrack(() => {
+      current = '';
+      doc = null;
+      loadList();
+    });
   });
 
   function setDoc(d: ConfigDoc) {
@@ -224,10 +232,10 @@
 
         {#if doc.other.length}
           <details class="card other" open={!doc.curated}>
-            <summary>{doc.curated ? 'Other settings' : 'Settings'} <span class="small muted">({doc.other.reduce((n, s) => n + s.fields.length, 0)})</span></summary>
+            <summary>{doc.curated ? 'Other settings' : 'All settings'} <span class="small muted">({doc.other.reduce((n, s) => n + s.fields.length, 0)})</span></summary>
             {#each doc.other as sec}
-              <fieldset>
-                <legend><code>{sec.title}</code></legend>
+              <fieldset class:single={doc.other.length === 1}>
+                {#if doc.other.length > 1}<legend>{sec.title}</legend>{/if}
                 {#each sec.fields as f (f.key)}{@render control(f)}{/each}
               </fieldset>
             {/each}
@@ -255,7 +263,7 @@
 <style>
   .cfg {
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-columns: 280px minmax(0, 1fr);
     gap: var(--crt-space-4);
     align-items: start;
   }
@@ -267,6 +275,12 @@
   .list {
     padding: var(--crt-space-3);
     gap: var(--crt-space-1);
+    /* the card is a grid; without a 0 minimum its column grows to the longest
+       name plus tag and the selected item sticks out of the card */
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .list li {
+    min-width: 0;
   }
   .list h3 {
     margin: var(--crt-space-2) 0 0;
@@ -280,6 +294,7 @@
     gap: 2px;
   }
   .list button {
+    box-sizing: border-box; /* width 100% plus padding and border stuck out of the card */
     display: flex;
     align-items: center;
     gap: 8px;
@@ -367,6 +382,19 @@
     padding: var(--crt-space-3) 0 0;
     border: 0;
     border-top: 2px solid var(--crt-border);
+  }
+  .other fieldset.single {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .other legend {
+    font-family: var(--crt-font-mono);
+    font-size: var(--crt-type-code-size);
+    font-weight: 500;
+    color: var(--crt-text-2);
+  }
+  .head code {
+    overflow-wrap: anywhere;
   }
   .fld {
     display: grid;

@@ -131,7 +131,11 @@ func Build(p string, b []byte) (*Doc, error) {
 	for _, v := range vals {
 		byKey[v.Key] = v
 	}
-	doc := &Doc{Path: p, Format: format, Title: path.Base(p), Sections: []Section{}, Other: []Section{}}
+	title := path.Base(p)
+	if dir := path.Dir(p); path.Dir(dir) == "plugins" {
+		title = path.Base(dir) // plugins/Essentials/config.yml -> Essentials
+	}
+	doc := &Doc{Path: p, Format: format, Title: title, Sections: []Section{}, Other: []Section{}}
 	used := map[string]bool{}
 	if s := SchemaFor(p); s != nil {
 		doc.Title, doc.Description, doc.Curated, doc.Enhanced = s.Title, s.Description, true, s.Enhanced
@@ -160,6 +164,7 @@ func Build(p string, b []byte) (*Doc, error) {
 		}
 		group := "Settings"
 		if format != "properties" {
+			group = "General" // top-level keys; nested ones are grouped by their parent
 			if g, _, ok := strings.Cut(v.Key, "."); ok {
 				group = g
 			}
