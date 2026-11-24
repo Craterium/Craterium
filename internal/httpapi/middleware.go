@@ -44,13 +44,37 @@ func problem(w http.ResponseWriter, status int, detail string) {
 
 // decode reads a JSON body into v, rejecting unknown fields and bodies over 64 KiB.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+	return decodeLimit(w, r, v, 64<<10)
+}
+
+// decodeLimit is decode with a custom size limit (the file editor sends up to 5 MB).
+func decodeLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if r.ContentLength > limit {
+		problem(w, http.StatusRequestEntityTooLarge, "The request is too large.")
+		return false
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		problem(w, http.StatusBadRequest, "Invalid request body: "+err.Error())
 		return false
 	}
 	return true
+}
+
+// jsonOnly rejects request bodies that are not JSON, except raw file uploads.
+// Besides input hygiene this is a CSRF layer: a cross-site HTML form cannot send
+// application/json or application/octet-stream without a CORS preflight.
+func jsonOnly(next http.Handler) http.Handler {
+	json := middleware.AllowContentType("application/json")(next)
+	upload := middleware.AllowContentType("application/octet-stream")(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/files/upload") {
+			upload.ServeHTTP(w, r)
+			return
+		}
+		json.ServeHTTP(w, r)
+	})
 }
 
 // ---- headers ----

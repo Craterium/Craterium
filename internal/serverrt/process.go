@@ -76,6 +76,10 @@ func (m *Manager) Start(s *store.Server) error {
 	switch {
 	case s.Kind != "proxy":
 		args = append(args, "nogui")
+		// the port is managed: the file editor or an upload may have changed it
+		if err := ensureProperties(m.Dir(s.ID), s.Port); err != nil {
+			return fmt.Errorf("server.properties: %w", err)
+		}
 	case s.Software == "velocity":
 		// Velocity reads its port from velocity.toml; the flag overrides it
 		args = append(args, "--port", fmt.Sprint(s.Port))

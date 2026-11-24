@@ -107,7 +107,7 @@ func (s *Server) Handler() http.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(noStore)
 		r.Use(s.checkOrigin)
-		r.Use(middleware.AllowContentType("application/json"))
+		r.Use(jsonOnly)
 		r.Use(s.loadSession)
 
 		r.Get("/instance", s.instance)
@@ -148,6 +148,25 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}", s.getServer)
 			r.Get("/servers/{id}/console", s.console)
 			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Post("/servers/{id}/power", s.powerServer)
+
+			// files, config and Code of Conduct: everyone reads, admins and operators write
+			r.Get("/servers/{id}/files", s.listFiles)
+			r.Get("/servers/{id}/files/content", s.readFile)
+			r.Get("/servers/{id}/files/download", s.downloadFiles)
+			r.Get("/servers/{id}/files/search", s.searchFiles)
+			r.Get("/servers/{id}/config", s.listConfig)
+			r.Get("/servers/{id}/config/doc", s.configDoc)
+			r.Get("/servers/{id}/coc", s.getCoC)
+			r.Group(func(r chi.Router) {
+				r.Use(requireRole(store.RoleAdmin, store.RoleOperator))
+				r.Put("/servers/{id}/files/content", s.writeFile)
+				r.Post("/servers/{id}/files/upload", s.uploadFile)
+				for _, a := range []string{"mkdir", "create", "rename", "delete", "extract", "compress"} {
+					r.Post("/servers/{id}/files/"+a, s.fileAction)
+				}
+				r.Put("/servers/{id}/config/doc", s.putConfigDoc)
+				r.Put("/servers/{id}/coc", s.putCoC)
+			})
 			r.Get("/nodes", s.listNodes)
 			r.Get("/nodes/{id}", s.getNode)
 			r.Get("/nodes/{id}/metrics", s.nodeMetrics)
