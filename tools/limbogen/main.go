@@ -1,19 +1,27 @@
-// Command limbogen writes the packet ids the limbo needs for every Minecraft
-// release since 1.20.5, taken from Mojang's own data generator: it downloads
-// each vanilla server jar, runs `--reports` and reads packets.json, and reads the
-// protocol number from the jar's version.json.
+// Command limbogen generates the limbo's per-release data from Mojang's own
+// files, for every release since 1.20.5:
 //
-// Mojang renumbers packets between releases (26.3 moved transfer from 0x0B to
-// 0x0C), so run this for every new release:
+//   - packet ids from the server's data generator (--reports, packets.json);
+//     Mojang renumbers packets between releases (26.3 moved configuration
+//     transfer from 0x0B to 0x0C)
+//   - the protocol number from the jar's version.json
+//   - what the vanilla server sends in the configuration phase (registries with
+//     their data, tags, enabled features), recorded by starting the server and
+//     joining it, so the limbo can replay exactly that
 //
-//	go run ./tools/limbogen -java /path/to/java25 -o internal/gameproxy/limbo/ids_gen.go
+// Run it for every new release:
 //
-// Jars are cached in -cache. Needs a Java that runs the newest release.
+//	go run ./tools/limbogen -java /path/to/java25
+//
+// It writes internal/gameproxy/limbo/ids_gen.go and data/<protocol>.bin.gz.
+// Jars and recordings are cached in -cache. Needs a Java that runs the newest
+// release; each server start takes 10 to 60 seconds.
 package main
 
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -27,35 +35,28 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
 )
-
-var errNoReport = errors.New("no packets.json")
 
 const manifestURL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 
 // first is the first release with the Transfer packet (protocol 766)
 const first = "1.20.5"
 
-type ids struct {
-	Protocol  int32
-	Versions  []string
-	LoginOK   int // clientbound login_finished
-	LoginAck  int // serverbound login_acknowledged
-	Disc      int // clientbound configuration disconnect
-	KeepAlive int // clientbound configuration keep_alive
-	KeepAck   int // serverbound configuration keep_alive
-	Transfer  int // clientbound configuration transfer
-	Dialog    int // clientbound show_dialog, -1 before 1.21.6
-	Clear     int // clientbound clear_dialog, -1 before 1.21.6
+type release struct {
+	protocol int32
+	versions []string
+	ids      ids
+	rec      *recording
 }
 
 func main() {
 	java := flag.String("java", "java", "java binary able to run the newest server jar")
 	cache := flag.String("cache", filepath.Join(os.TempDir(), "limbogen"), "where server jars are kept")
-	out := flag.String("o", "internal/gameproxy/limbo/ids_gen.go", "output file")
+	out := flag.String("o", "internal/gameproxy/limbo", "output package directory")
 	flag.Parse()
 	log.SetFlags(0)
 
@@ -76,30 +77,34 @@ func main() {
 		log.Fatalf("%s not in the manifest", first)
 	}
 
-	byProto := map[int32]*ids{}
-	for i := len(man.Versions) - 1; i >= 0; i-- {
-		v := man.Versions[i]
+	// newest first, so each protocol is recorded with its newest release
+	byProto := map[int32]*release{}
+	for _, v := range man.Versions {
 		if v.Type != "release" || v.ReleaseTime.Before(start) {
 			continue
 		}
-		got, err := versionIDs(*java, *cache, v.ID, v.URL)
-		if errors.Is(err, errNoReport) {
-			log.Printf("%-8s no packet report (older data generator): add it to ids_old.go by hand", v.ID)
+		dir := filepath.Join(*cache, v.ID)
+		proto, err := fetch(dir, v.URL)
+		if err != nil {
+			log.Fatalf("%s: %v", v.ID, err)
+		}
+		if r, ok := byProto[proto]; ok {
+			r.versions = append([]string{v.ID}, r.versions...)
 			continue
+		}
+		x, err := releaseIDs(*java, dir)
+		if errors.Is(err, errNoReport) && proto == 766 {
+			x, err = ids766, nil
 		}
 		if err != nil {
 			log.Fatalf("%s: %v", v.ID, err)
 		}
-		if prev, ok := byProto[got.Protocol]; ok {
-			if key(prev) != key(got) {
-				log.Fatalf("%s: same protocol %d as %v but different ids", v.ID, got.Protocol, prev.Versions)
-			}
-			prev.Versions = append(prev.Versions, v.ID)
-			continue
+		rec, err := record(*java, dir, proto, x)
+		if err != nil {
+			log.Fatalf("%s: recording the configuration phase: %v", v.ID, err)
 		}
-		got.Versions = []string{v.ID}
-		byProto[got.Protocol] = got
-		log.Printf("%-8s protocol %d  transfer 0x%02X  dialog %d", v.ID, got.Protocol, got.Transfer, got.Dialog)
+		byProto[proto] = &release{protocol: proto, versions: []string{v.ID}, ids: x, rec: rec}
+		log.Printf("%-8s protocol %d  transfer 0x%02X  %d config packets", v.ID, proto, x.Transfer, len(rec.Frames))
 	}
 
 	protos := make([]int32, 0, len(byProto))
@@ -108,114 +113,75 @@ func main() {
 	}
 	sort.Slice(protos, func(a, b int) bool { return protos[a] < protos[b] })
 
+	must(os.MkdirAll(filepath.Join(*out, "data"), 0o755))
 	var b bytes.Buffer
-	b.WriteString("// Code generated by tools/limbogen from Mojang's server --reports. DO NOT EDIT.\n\npackage limbo\n\n")
+	b.WriteString("// Code generated by tools/limbogen from Mojang's server jars. DO NOT EDIT.\n\npackage limbo\n\n")
 	b.WriteString("var protocols = map[int32]IDs{\n")
 	for _, p := range protos {
-		x := byProto[p]
-		fmt.Fprintf(&b, "\t%d: {Versions: %q, LoginOK: 0x%02X, LoginAck: 0x%02X, Disconnect: 0x%02X, KeepAlive: 0x%02X, KeepAliveAck: 0x%02X, Transfer: 0x%02X, ShowDialog: %d, ClearDialog: %d},\n",
-			p, strings.Join(x.Versions, ", "), x.LoginOK, x.LoginAck, x.Disc, x.KeepAlive, x.KeepAck, x.Transfer, x.Dialog, x.Clear)
+		r := byProto[p]
+		fmt.Fprintf(&b, "\t%d: {Versions: %q, Overworld: %d", p, strings.Join(r.versions, ", "), r.rec.Overworld)
+		v := reflect.ValueOf(r.ids)
+		for i := 0; i < v.NumField(); i++ {
+			fmt.Fprintf(&b, ", %s: %d", v.Type().Field(i).Name, v.Field(i).Int())
+		}
+		b.WriteString("},\n")
+		must(writeRecording(filepath.Join(*out, "data", fmt.Sprintf("%d.bin.gz", p)), r.rec))
 	}
 	b.WriteString("}\n")
 	src, err := format.Source(b.Bytes())
 	must(err)
-	must(os.WriteFile(*out, src, 0o644))
+	must(os.WriteFile(filepath.Join(*out, "ids_gen.go"), src, 0o644))
 	log.Printf("wrote %s (%d protocols)", *out, len(protos))
 }
 
-// key is everything but the version names
-func key(x *ids) [9]int {
-	return [9]int{int(x.Protocol), x.LoginOK, x.LoginAck, x.Disc, x.KeepAlive, x.KeepAck, x.Transfer, x.Dialog, x.Clear}
-}
-
-func versionIDs(java, cache, id, metaURL string) (*ids, error) {
+// fetch downloads the release's server jar and returns its protocol number.
+func fetch(dir, metaURL string) (int32, error) {
 	var meta struct {
 		Downloads struct {
 			Server struct{ URL, SHA1 string }
 		}
 	}
 	if err := getJSON(metaURL, &meta); err != nil {
-		return nil, err
+		return 0, err
 	}
-	dir := filepath.Join(cache, id)
 	jar := filepath.Join(dir, "server.jar")
 	if err := download(meta.Downloads.Server.URL, meta.Downloads.Server.SHA1, jar); err != nil {
-		return nil, err
+		return 0, err
 	}
-
 	var ver struct {
 		Protocol int32 `json:"protocol_version"`
 	}
 	if err := readZipJSON(jar, "version.json", &ver); err != nil {
-		return nil, err
+		return 0, err
 	}
+	return ver.Protocol, nil
+}
 
+func releaseIDs(java, dir string) (ids, error) {
 	report := filepath.Join(dir, "generated", "reports", "packets.json")
-	if _, err := os.Stat(report); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "generated", "reports")); err != nil {
 		cmd := exec.Command(java, "-DbundlerMainClass=net.minecraft.data.Main", "-jar", "server.jar", "--reports")
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "JAVA_TOOL_OPTIONS=")
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return nil, fmt.Errorf("data generator: %v\n%s", err, out)
+			return ids{}, fmt.Errorf("data generator: %v\n%s", err, out)
 		}
 	}
-	var pk map[string]map[string]map[string]struct {
-		ID int `json:"protocol_id"`
+	return reportIDs(report)
+}
+
+// writeRecording stores the frames gzip-compressed, each prefixed by its length.
+func writeRecording(path string, rec *recording) error {
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	for _, f := range rec.Frames {
+		zw.Write(appendVarInt(nil, int32(len(f))))
+		zw.Write(f)
 	}
-	b, err := os.ReadFile(report)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, errNoReport
-	} else if err != nil {
-		return nil, err
+	if err := zw.Close(); err != nil {
+		return err
 	}
-	if err := json.Unmarshal(b, &pk); err != nil {
-		return nil, err
-	}
-	id_ := func(state, dir, name string, optional bool) (int, error) {
-		p, ok := pk[state][dir]["minecraft:"+name]
-		if !ok {
-			if optional {
-				return -1, nil
-			}
-			return 0, fmt.Errorf("no %s %s %s packet", state, dir, name)
-		}
-		return p.ID, nil
-	}
-	x := &ids{Protocol: ver.Protocol}
-	for _, f := range []struct {
-		dst              *int
-		state, dir, name string
-		optional         bool
-	}{
-		{&x.LoginOK, "login", "clientbound", "login_finished", false},
-		{&x.LoginAck, "login", "serverbound", "login_acknowledged", false},
-		{&x.Disc, "configuration", "clientbound", "disconnect", false},
-		{&x.KeepAlive, "configuration", "clientbound", "keep_alive", false},
-		{&x.KeepAck, "configuration", "serverbound", "keep_alive", false},
-		{&x.Transfer, "configuration", "clientbound", "transfer", false},
-		{&x.Dialog, "configuration", "clientbound", "show_dialog", true},
-		{&x.Clear, "configuration", "clientbound", "clear_dialog", true},
-	} {
-		v, err := id_(f.state, f.dir, f.name, f.optional)
-		if err != nil {
-			// login_finished was game_profile before 1.21.2
-			if f.name == "login_finished" {
-				v, err = id_(f.state, f.dir, "game_profile", false)
-			}
-			if err != nil {
-				return nil, err
-			}
-		}
-		*f.dst = v
-	}
-	// the limbo also relies on these never moving
-	if d, _ := id_("login", "clientbound", "login_disconnect", false); d != 0 {
-		return nil, fmt.Errorf("login_disconnect is 0x%02X, the limbo expects 0x00", d)
-	}
-	if h, _ := id_("login", "serverbound", "hello", false); h != 0 {
-		return nil, fmt.Errorf("login hello is 0x%02X, the limbo expects 0x00", h)
-	}
-	return x, nil
+	return os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
 func getJSON(url string, v any) error {

@@ -34,6 +34,13 @@ func (c *client) read() gameproxy.Packet {
 	return p
 }
 
+// waitingRoom turns the void world off for the test.
+func waitingRoom(t *testing.T) {
+	old := maxVerifiedWorld
+	maxVerifiedWorld = 0
+	t.Cleanup(func() { maxVerifiedWorld = old })
+}
+
 func start(t *testing.T, protocol int32, ready chan error) (*client, chan struct{}) {
 	srv, cli := net.Pipe()
 	hs := gameproxy.Handshake{Protocol: protocol, Host: "Play.Example.com\x00FML3\x00", Port: 25565, Intent: 2}
@@ -49,6 +56,7 @@ func start(t *testing.T, protocol int32, ready chan error) (*client, chan struct
 }
 
 func TestTransferWhenReady(t *testing.T) {
+	waitingRoom(t)
 	for _, proto := range []int32{766, 767, 771, 775, 777} {
 		ids := protocols[proto]
 		ready := make(chan error, 1)
@@ -92,6 +100,7 @@ func TestTransferWhenReady(t *testing.T) {
 }
 
 func TestStartFailure(t *testing.T) {
+	waitingRoom(t)
 	ready := make(chan error, 1)
 	c, done := start(t, 774, ready)
 	c.read()
@@ -106,6 +115,7 @@ func TestStartFailure(t *testing.T) {
 }
 
 func TestKeepAliveAndTimeout(t *testing.T) {
+	waitingRoom(t)
 	keepAliveEvery, updateEvery, MaxWait = 20*time.Millisecond, time.Hour, 100*time.Millisecond
 	defer func() { keepAliveEvery, updateEvery, MaxWait = 10*time.Second, 5*time.Second, 3*time.Minute }()
 	ids := protocols[770] // no dialogs
@@ -151,5 +161,86 @@ func TestDialogIsBareNBT(t *testing.T) {
 	// configuration-phase show_dialog has no registry-holder prefix
 	if b := dialogPayload("S", 0); b[0] != 10 {
 		t.Fatalf("dialog starts with %#x, want a compound tag (0x0a)", b[0])
+	}
+}
+
+func TestVoidWorld(t *testing.T) {
+	for proto := range protocols {
+		if !hasWorld(proto) {
+			continue
+		}
+		ids := protocols[proto]
+		ready := make(chan error, 1)
+		c, done := start(t, proto, ready)
+		if p := c.read(); p.ID != ids.LoginOK {
+			t.Fatalf("%d: login answer 0x%02X", proto, p.ID)
+		}
+		c.send(ids.LoginAck, nil)
+
+		frames, err := configFrames(proto)
+		if err != nil || len(frames) < 10 {
+			t.Fatalf("%d: %d recorded frames, %v", proto, len(frames), err)
+		}
+		registries := 0
+		for i := range frames {
+			p := c.read()
+			if want := frames[i]; !bytes.Equal(append(gameproxy.AppendVarInt(nil, p.ID), p.Data...), want) {
+				t.Fatalf("%d: frame %d differs", proto, i)
+			}
+			if p.ID == ids.RegistryData {
+				registries++
+			}
+		}
+		if registries < 8 {
+			t.Errorf("%d: only %d registries", proto, registries)
+		}
+		if p := c.read(); p.ID != ids.Finish {
+			t.Fatalf("%d: expected finish_configuration, got 0x%02X", proto, p.ID)
+		}
+		c.send(ids.FinishAck, nil)
+
+		want := []int32{ids.PlayLogin, ids.PlayGameEvent, ids.PlayPosition, ids.PlayTitleTimes, ids.PlaySubtitle, ids.PlayTitle, ids.PlayActionBar}
+		for _, id := range want {
+			p := c.read()
+			if p.ID != id {
+				t.Fatalf("%d: got 0x%02X, want 0x%02X", proto, p.ID, id)
+			}
+			if id == ids.PlayTitle && !bytes.Contains(p.Data, []byte("Starting Survival")) {
+				t.Errorf("%d: title %q", proto, p.Data)
+			}
+		}
+		ready <- nil
+		for {
+			p := c.read()
+			if p.ID == ids.PlayActionBar {
+				continue
+			}
+			if p.ID != ids.PlayTransfer {
+				t.Fatalf("%d: got 0x%02X, want transfer", proto, p.ID)
+			}
+			break
+		}
+		c.c.Close()
+		<-done
+	}
+}
+
+func TestLoginPayloadLayouts(t *testing.T) {
+	// lengths follow the layout changes: +sea level in 768, +online mode in 776,
+	// varint game modes in 777 (3 and 0 encode in one byte each, like the old bytes)
+	base := len(loginPayload(767, 0))
+	for proto, extra := range map[int32]int{768: 1, 775: 1, 776: 2, 777: 2} {
+		if got := len(loginPayload(proto, 0)) - base; got != extra {
+			t.Errorf("%d: %d bytes more than 767, want %d", proto, got, extra)
+		}
+	}
+	if b := loginPayload(777, 0); !bytes.Contains(b, []byte{3, 0, 0, 1, 0}) {
+		t.Errorf("777 game modes: % x", b)
+	}
+	if n := len(positionPayload(767, 0, 0, 0)); n != 3*8+2*4+1+1 {
+		t.Errorf("767 position: %d bytes", n)
+	}
+	if n := len(positionPayload(768, 0, 0, 0)); n != 1+6*8+2*4+4 {
+		t.Errorf("768 position: %d bytes", n)
 	}
 }
