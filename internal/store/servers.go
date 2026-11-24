@@ -16,31 +16,43 @@ const (
 )
 
 type Server struct {
-	ID           string    `json:"id"`
-	NodeID       string    `json:"node_id"`
-	Name         string    `json:"name"`
-	Runtime      string    `json:"runtime"` // docker, native
-	Software     string    `json:"software"`
-	Kind         string    `json:"kind"`
-	MCVersion    string    `json:"mc_version"`
-	Build        string    `json:"build"`
-	MemoryMB     int       `json:"memory_mb"`
-	Port         int       `json:"port"`
-	Hostname     string    `json:"hostname"`
-	JavaMajor    int       `json:"java_major"`
-	Launch       string    `json:"-"`
-	InstallState string    `json:"install_state"`
-	InstallError string    `json:"install_error"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           string `json:"id"`
+	NodeID       string `json:"node_id"`
+	Name         string `json:"name"`
+	Runtime      string `json:"runtime"` // docker, native
+	Software     string `json:"software"`
+	Kind         string `json:"kind"`
+	MCVersion    string `json:"mc_version"`
+	Build        string `json:"build"`
+	MemoryMB     int    `json:"memory_mb"`
+	Port         int    `json:"port"`
+	Hostname     string `json:"hostname"`
+	JavaMajor    int    `json:"java_major"`
+	Launch       string `json:"-"`
+	InstallState string `json:"install_state"`
+	InstallError string `json:"install_error"`
+	// Sleep stops the server after IdleMinutes without players; joining wakes it.
+	Sleep       bool      `json:"sleep"`
+	WakeMode    string    `json:"wake_mode"` // limbo, hold, kick
+	IdleMinutes int       `json:"idle_minutes"`
+	OfflineMOTD string    `json:"offline_motd"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, created_at`
+// Wake modes: what the proxy does with a player who joins a sleeping server.
+const (
+	WakeLimbo = "limbo"
+	WakeHold  = "hold"
+	WakeKick  = "kick"
+)
+
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -112,6 +124,12 @@ func (s *Store) SetInstallState(ctx context.Context, id, state string) error {
 
 func (s *Store) UpdateServerSettings(ctx context.Context, id, name, hostname string, memoryMB int) error {
 	return s.execOne(ctx, `UPDATE servers SET name = ?, hostname = ?, memory_mb = ?, updated_at = ? WHERE id = ?`, name, hostname, memoryMB, now(), id)
+}
+
+// UpdateServerSleep saves the proxy settings of a server.
+func (s *Store) UpdateServerSleep(ctx context.Context, id string, sleep bool, wakeMode string, idleMinutes int, offlineMOTD string) error {
+	return s.execOne(ctx, `UPDATE servers SET sleep = ?, wake_mode = ?, idle_minutes = ?, offline_motd = ?, updated_at = ? WHERE id = ?`,
+		sleep, wakeMode, idleMinutes, offlineMOTD, now(), id)
 }
 
 func (s *Store) DeleteServer(ctx context.Context, id string) error {
