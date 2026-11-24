@@ -36,7 +36,12 @@ Decisions made with the maintainer on 2026-11-11. "v1" means the first usable re
 - **UDP** (Geyser/Floodgate for Bedrock, Simple Voice Chat): ports come from a configurable pool on the main server and are relayed to the node over the same direct-or-tunnel path. Plugin configs are written for you.
 - **Plugin web UIs** (BlueMap, Dynmap, Plan, …) get **one port per app** from a pool on the main server. An external reverse proxy (e.g. Nginx Proxy Manager) maps hostnames to those ports. Craterium ships no nginx and does no TLS.
 - **Panel TLS:** none built in. Run it behind an external reverse proxy and set `trusted_proxies`.
-- **Sleeping:** chosen per server: always on (the default), wake-on-join with auto-stop after N idle minutes, or an offline MOTD.
+- **Sleeping:** chosen per server: always on (the default), or sleep: auto-stop after N idle minutes (default **30**) and wake on join. A stopped server that does not sleep answers the server list with an offline MOTD.
+- **Wake on join** (decided 2026-11-24), chosen per server:
+  - **Limbo (default):** the proxy completes the login itself and holds the player in the configuration phase, shows a "Starting …" dialog on 1.21.6+ (1.20.5 to 1.21.5 see the normal "Joining world" screen), then sends a Transfer packet so the client reconnects once the server is up. Transfer needs 1.20.5+; older clients fall back to "hold". No fake world: per-version upkeep is a handful of packet IDs, taken from minecraft-data.
+  - **Hold:** keep the login waiting up to ~25 s, then forward; if the server is not up yet, disconnect with "starting, rejoin in a few seconds".
+  - **Kick:** start the server and disconnect at once with a message.
+- **Backends listen on 127.0.0.1** on the local node while the proxy is enabled (server-ip is managed), so nobody can bypass bans or forge a PROXY header by connecting to the internal port.
 - **IP bans** are enforced at the proxy, network-wide or per server, with an optional expiry and reason.
 
 ## Files and databases
