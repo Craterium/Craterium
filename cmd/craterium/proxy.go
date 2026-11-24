@@ -10,6 +10,7 @@ import (
 
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/gameproxy"
+	"github.com/Craterium/Craterium/internal/gameproxy/limbo"
 	"github.com/Craterium/Craterium/internal/gameproxy/panelsrc"
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/serverrt"
@@ -26,6 +27,7 @@ func startProxy(ctx context.Context, cfg config.Config, st *store.Store, rt *ser
 	}
 	src := panelsrc.New(st, rt, nodeID, key, log)
 	p := gameproxy.New(src, src, log.With("component", "proxy"))
+	p.Limbo, p.LimboSupports = limbo.Run, limbo.Supports
 	srv.SetProxy(src, p.Players)
 
 	ln, err := net.Listen("tcp", cfg.Proxy.Addr)

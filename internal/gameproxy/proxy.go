@@ -70,6 +70,8 @@ type Proxy struct {
 	bans  Bans
 	log   *slog.Logger
 	Limbo LimboFunc
+	// LimboSupports reports whether Limbo can serve a protocol version.
+	LimboSupports func(protocol int32) bool
 
 	mu       sync.Mutex
 	perIP    map[netip.Addr]int
@@ -352,8 +354,9 @@ func (p *Proxy) startServer(ctx context.Context, t Target) <-chan error {
 func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort) {
 	ready := p.startServer(ctx, t)
 	mode := t.WakeMode
-	if mode == "limbo" && (p.Limbo == nil || hs.Protocol < MinTransferProtocol) {
-		mode = "hold" // no Transfer packet before 1.20.5
+	if mode == "limbo" && (p.Limbo == nil || hs.Protocol < MinTransferProtocol || (p.LimboSupports != nil && !p.LimboSupports(hs.Protocol))) {
+		// no Transfer packet before 1.20.5; unknown packet ids for releases newer than the limbo's table
+		mode = "hold"
 	}
 	switch mode {
 	case "kick":
