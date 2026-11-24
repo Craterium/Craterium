@@ -70,9 +70,22 @@ func (m *Manager) prepareNetwork(s *store.Server) (bool, error) {
 		}
 	}
 
-	// Paper, Folia, Purpur and forks: config/paper-global.yml (written on first start)
-	if path := filepath.Join(dir, "config", "paper-global.yml"); fileExists(path) {
+	// Paper, Folia, Purpur and forks: config/paper-global.yml
+	path := filepath.Join(dir, "config", "paper-global.yml")
+	if fileExists(path) {
 		return setPaperProxyProtocol(path, behind)
+	}
+	if behind && paperGlobalConfig(s) {
+		// Paper writes the file on its first start; without it the first run would
+		// see the proxy's address for every player. Paper fills in the rest of a
+		// partial file ("didn't have a version set, assuming latest").
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			return false, err
+		}
+		if err := os.WriteFile(path, []byte("proxies:\n  proxy-protocol: true\n"), 0o640); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
 	if s.Software == "velocity" {
 		if path := filepath.Join(dir, "velocity.toml"); fileExists(path) {
@@ -80,6 +93,20 @@ func (m *Manager) prepareNetwork(s *store.Server) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// paperFamily are the softwares that read config/paper-global.yml (Paper 1.19+).
+var paperFamily = map[string]bool{"paper": true, "folia": true, "purpur": true, "pufferfish": true, "leaf": true}
+
+func paperGlobalConfig(s *store.Server) bool {
+	if !paperFamily[s.Software] {
+		return false
+	}
+	var major, minor int
+	if _, err := fmt.Sscanf(s.MCVersion, "%d.%d", &major, &minor); err != nil {
+		return false // unknown version: let Paper write its own file
+	}
+	return major > 1 || minor >= 19
 }
 
 func fileExists(p string) bool {
@@ -110,9 +137,9 @@ func setPaperProxyProtocol(path string, want bool) (bool, error) {
 		return false, nil // an older Paper without the option
 	}
 	if behindVelocity {
-		// the player IP comes from the user's own Velocity; a PROXY header from us
-		// would break that link
-		return cur, nil
+		// players come in through the user's own Velocity, which connects straight
+		// to this server without a PROXY header
+		want = false
 	}
 	if cur != want {
 		out, err := configedit.SetYAML(b, map[string]any{"proxies.proxy-protocol": want})

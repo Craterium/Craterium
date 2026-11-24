@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -197,12 +199,15 @@ func banMessage(where, reason string) string {
 	return msg
 }
 
+var ampCodes = regexp.MustCompile(`&[0-9a-fk-orA-FK-OR]`)
+
 func statusMOTD(t Target) string {
 	switch {
-	case t.OfflineMOTD != "":
-		return t.OfflineMOTD
 	case t.State == StateStarting:
 		return "§e" + t.Name + " is starting…"
+	case t.OfflineMOTD != "":
+		// people type &a; clients only understand §a
+		return ampCodes.ReplaceAllStringFunc(t.OfflineMOTD, func(m string) string { return "§" + strings.ToLower(m[1:]) })
 	case t.Sleep:
 		return "§7" + t.Name + " is sleeping.\n§aJoin to wake it up."
 	default:

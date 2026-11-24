@@ -1,6 +1,7 @@
 package serverrt
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -66,33 +67,51 @@ func TestPrepareNetworkBehindProxy(t *testing.T) {
 	}
 }
 
-func TestPrepareNetworkLeavesUserVelocityAlone(t *testing.T) {
+func TestPrepareNetworkBehindUserVelocity(t *testing.T) {
+	// the user's own Velocity connects straight to the server, without a PROXY header
 	m := testManager(t)
 	m.SetBehindProxy(true)
 	s := &store.Server{ID: "p2", Kind: "server", Software: "paper", Port: 30002}
 	path := filepath.Join(m.Dir(s.ID), "config", "paper-global.yml")
-	writeFile(t, path, strings.Replace(paperGlobal, "    enabled: false", "    enabled: true", 1))
+	cfg := strings.Replace(paperGlobal, "    enabled: false", "    enabled: true", 1)
+	writeFile(t, path, strings.Replace(cfg, "proxy-protocol: false", "proxy-protocol: true", 1))
 	pp, err := m.prepareNetwork(s)
 	if err != nil || pp {
 		t.Fatalf("behind the user's Velocity: proxy protocol %v, err %v", pp, err)
 	}
-	if strings.Contains(read(t, path), "proxy-protocol: true") {
-		t.Fatal("proxy-protocol forced on although the server sits behind the user's Velocity")
+	if got := read(t, path); got != cfg {
+		t.Fatalf("proxy-protocol not turned off behind the user's Velocity:\n%s", got)
 	}
 }
 
 func TestPrepareNetworkFirstStart(t *testing.T) {
-	// first start: no paper-global.yml yet, so no PROXY header this run
-	m := testManager(t)
-	m.SetBehindProxy(true)
-	s := &store.Server{ID: "p3", Kind: "server", Software: "paper", Port: 30003}
-	os.MkdirAll(m.Dir(s.ID), 0o755) // the install created the folder
-	pp, err := m.prepareNetwork(s)
-	if err != nil || pp {
-		t.Fatalf("%v %v", pp, err)
+	// first start: Paper has not written paper-global.yml yet, so we seed it
+	cases := []struct {
+		software, version string
+		seeded            bool
+	}{
+		{"paper", "1.21.11", true},
+		{"purpur", "26.3", true},
+		{"paper", "1.18.2", false}, // paper.yml era
+		{"paper", "latest", false}, // unknown version
+		{"vanilla", "1.21.11", false},
 	}
-	if props := read(t, filepath.Join(m.Dir(s.ID), "server.properties")); !strings.Contains(props, "server-ip=127.0.0.1") {
-		t.Fatalf("not bound to localhost on first start:\n%s", props)
+	for i, c := range cases {
+		m := testManager(t)
+		m.SetBehindProxy(true)
+		s := &store.Server{ID: fmt.Sprint("f", i), Kind: "server", Software: c.software, MCVersion: c.version, Port: 30003}
+		os.MkdirAll(m.Dir(s.ID), 0o755) // the install created the folder
+		pp, err := m.prepareNetwork(s)
+		if err != nil || pp != c.seeded {
+			t.Errorf("%s %s: proxy protocol %v, err %v", c.software, c.version, pp, err)
+		}
+		got := read(t, filepath.Join(m.Dir(s.ID), "config", "paper-global.yml"))
+		if c.seeded != (got == "proxies:\n  proxy-protocol: true\n") {
+			t.Errorf("%s %s: paper-global.yml = %q", c.software, c.version, got)
+		}
+		if props := read(t, filepath.Join(m.Dir(s.ID), "server.properties")); !strings.Contains(props, "server-ip=127.0.0.1") {
+			t.Errorf("not bound to localhost on first start:\n%s", props)
+		}
 	}
 }
 

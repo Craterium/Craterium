@@ -458,3 +458,19 @@ func TestProxyHeaderV6(t *testing.T) {
 		t.Fatalf("source %v", got)
 	}
 }
+
+func TestStatusMOTD(t *testing.T) {
+	cases := []struct {
+		t    Target
+		want string
+	}{
+		{Target{Name: "S", OfflineMOTD: "&6Zzz &Ljoin & go"}, "§6Zzz §ljoin & go"},
+		{Target{Name: "S", OfflineMOTD: "custom", State: StateStarting}, "§eS is starting…"},
+		{Target{Name: "S", Sleep: true}, "§7S is sleeping.\n§aJoin to wake it up."},
+	}
+	for _, c := range cases {
+		if got := statusMOTD(c.t); got != c.want {
+			t.Errorf("statusMOTD(%+v) = %q, want %q", c.t, got, c.want)
+		}
+	}
+}
