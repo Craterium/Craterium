@@ -36,14 +36,13 @@ Decisions are in docs/decisions.md ("Networking"). Done and pushed:
 - `serverrt/network.go`: behind the proxy, servers bind 127.0.0.1; PROXY protocol is set in paper-global.yml / velocity.toml and recorded in the pidfile.
 - Store: migration 00004 (sleep, wake_mode, idle_minutes, offline_motd; ip_bans). API: PATCH /servers/{id} sleep fields, /bans CRUD.
 
+**Done since:** real Paper end-to-end (26.3 and 1.21.11: routing, status, PROXY v2, wake hold/kick/limbo, idle stop, bans); JDK discovery scans every install folder; paper-global.yml seeded before the first start; tests for bans/sleep/panelsrc; UI: Sleep card, address/players, admin IP bans page; **limbo waiting room** (`internal/gameproxy/limbo`, ids from `tools/limbogen`).
+
 **Next, in order:**
 
-1. HTTP tests for /bans and the sleep fields (none yet), and a panelsrc test.
-2. UI: a "Sleep" card in the server Settings tab (toggle, wake mode limbo/hold/kick, idle minutes default 30, offline MOTD with the MOTD preview from ConfigTab), show `address` and `players` on the server page, an admin Bans page.
-3. **Limbo**, in two parts (`LimboFunc` in gameproxy is the hook; hs.Protocol >= 766 only):
-   - *Waiting room* (fallback): Login Success (766-767 add a strictErrorHandling bool), wait for Login Acknowledged, then in configuration: keep-alive every 10 s, Show Dialog (NBT notice) on 771+, Transfer(host, port from the handshake) when ready, disconnect (NBT text) on failure or after 3 min. Config packet ids are the same from 766 to 775: disconnect 0x02, keep_alive 0x04 (both ways), transfer 0x0B, clear_dialog 0x11, show_dialog 0x12.
-   - *Void world* (the default): data generated per version from minecraft-data (`protocol.json` layouts + `loginPacket.dimensionCodec` registries) by a script under `tools/`, packets encoded from those layouts; spectator in an empty world, title "Starting <name>", action bar with status/elapsed/what happens next, then Transfer. Verify every version with the `minecraft-protocol` npm client; the user checks once with a real client.
-4. End-to-end with a real Paper server once the environment allows fill.papermc.io, fill-data.papermc.io, piston-meta.mojang.com and piston-data.mojang.com (run the sibling API repo locally with `make api`; api.craterium.app is probably blocked too).
+1. **Void world** (user chose: void world where layouts are verified, waiting room for newer releases). Play-phase layouts change per release and Mojang's reports only give ids, so: per-protocol layouts checked against minecraft-data (1.20.5 to 26.1); protocols without a verified layout use the waiting room. Spectator, title "Starting <name>", action bar with status/elapsed, then Transfer. The user checks once with a real client.
+2. After every Minecraft release: `go run ./tools/limbogen -java <java25>` (ids), and for the void world compare the play-phase layouts.
+3. Serve the id tables from the Craterium API instead of compiling them in, so new releases need no panel update.
 
 ## After that (priority order)
 
