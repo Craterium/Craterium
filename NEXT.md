@@ -27,9 +27,27 @@ Backend (`internal/files`, `internal/configedit`, `internal/httpapi/files.go`) a
 - **Viewers can read every file**, including secrets (Velocity forwarding secret, DB passwords in plugin configs). That follows the "viewers read" decision; revisit with per-server permissions.
 - A symlink inside a server folder that points at `.craterium` would expose it to the file API. Only the server process can create one today (native runtime = same user anyway); the Docker runtime should close this.
 
+## In progress: built-in proxy (started 2026-11-24)
+
+Decisions are in docs/decisions.md ("Networking"). Done and pushed:
+
+- `internal/gameproxy`: handshake routing, PROXY v2, bans, offline/sleeping MOTD, wake (hold, kick, limbo hook), idle stop, per-IP cap. Tests in `proxy_test.go`.
+- `internal/gameproxy/panelsrc`: adapter to store + runtime; `cmd/craterium/proxy.go` starts it (`[proxy]` in config, default `:25565`).
+- `serverrt/network.go`: behind the proxy, servers bind 127.0.0.1; PROXY protocol is set in paper-global.yml / velocity.toml and recorded in the pidfile.
+- Store: migration 00004 (sleep, wake_mode, idle_minutes, offline_motd; ip_bans). API: PATCH /servers/{id} sleep fields, /bans CRUD.
+
+**Next, in order:**
+
+1. HTTP tests for /bans and the sleep fields (none yet), and a panelsrc test.
+2. UI: a "Sleep" card in the server Settings tab (toggle, wake mode limbo/hold/kick, idle minutes default 30, offline MOTD with the MOTD preview from ConfigTab), show `address` and `players` on the server page, an admin Bans page.
+3. **Limbo**, in two parts (`LimboFunc` in gameproxy is the hook; hs.Protocol >= 766 only):
+   - *Waiting room* (fallback): Login Success (766-767 add a strictErrorHandling bool), wait for Login Acknowledged, then in configuration: keep-alive every 10 s, Show Dialog (NBT notice) on 771+, Transfer(host, port from the handshake) when ready, disconnect (NBT text) on failure or after 3 min. Config packet ids are the same from 766 to 775: disconnect 0x02, keep_alive 0x04 (both ways), transfer 0x0B, clear_dialog 0x11, show_dialog 0x12.
+   - *Void world* (the default): data generated per version from minecraft-data (`protocol.json` layouts + `loginPacket.dimensionCodec` registries) by a script under `tools/`, packets encoded from those layouts; spectator in an empty world, title "Starting <name>", action bar with status/elapsed/what happens next, then Transfer. Verify every version with the `minecraft-protocol` npm client; the user checks once with a real client.
+4. End-to-end with a real Paper server once the environment allows fill.papermc.io, fill-data.papermc.io, piston-meta.mojang.com and piston-data.mojang.com (run the sibling API repo locally with `make api`; api.craterium.app is probably blocked too).
+
 ## After that (priority order)
 
-1. **Built-in hostname proxy** (the core idea): Minecraft handshake routing on `:25565` by hostname, PROXY protocol v2 to backends (auto-enabled in `paper-global.yml` and Velocity where supported), offline MOTD, per-server sleep (always on by default, wake-on-join, auto-stop after N idle minutes), IP bans at the proxy, no stored player IPs (see Privacy in decisions). Per node, game traffic goes direct or through an agent tunnel. Hostnames are already saved on servers.
+1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
 2. **Docker runtime** (own `ghcr.io/craterium/java:<distro>-<major>` images, limits). Needs Docker running on the dev machine; it was not running when this was written, and the wizard shows Docker disabled.
 3. **Agent** in a separate repo (`github.com/Craterium/Agent`, folder `F:\Zed\craterium\Agent` not created yet). The wire protocol is in `pkg/protocol`; the panel side is `internal/agentlink`. The agent should reuse the logic in `internal/serverrt` (extract it into a shared package first).
 4. **Backups and schedules** (node disk plus optional S3, tar.zst via `klauspost/compress`, retention, restore, timed restarts and commands).
