@@ -1,0 +1,151 @@
+/* Craterium panel styles. Tokens are copied from the Craterium brand package
+   (same file as the website: Website/src/styles/tokens.css). */
+
+
+:root {
+  /* brand palette, use the theme tokens below in components */
+  --crt-palette-obsidian: #0E1210;
+  --crt-palette-moss: #2C3A2E;
+  --crt-palette-paper: #F1EFE6;
+  --crt-palette-moldavite: #9BD14B;
+  --crt-palette-moldavite-deep: #5E8A2A;
+  --crt-palette-moldavite-ink: #4A7020;
+  --crt-palette-sulfur: #E8C547;
+
+  /* type */
+  --crt-font-ui: "SUSE", system-ui, sans-serif;
+  --crt-font-mono: "Fragment Mono", ui-monospace, monospace;
+  --crt-type-display-size: 56px;
+  --crt-type-display-line: 60px;
+  --crt-type-display-weight: 700;
+  --crt-type-h1-size: 32px;
+  --crt-type-h1-line: 40px;
+  --crt-type-h1-weight: 700;
+  --crt-type-h2-size: 24px;
+  --crt-type-h2-line: 32px;
+  --crt-type-h2-weight: 600;
+  --crt-type-h3-size: 19px;
+  --crt-type-h3-line: 26px;
+  --crt-type-h3-weight: 600;
+  --crt-type-body-size: 16px;
+  --crt-type-body-line: 24px;
+  --crt-type-body-weight: 400;
+  --crt-type-small-size: 14px;
+  --crt-type-small-line: 20px;
+  --crt-type-small-weight: 400;
+  --crt-type-label-size: 13px;
+  --crt-type-label-line: 18px;
+  --crt-type-label-weight: 500;
+  --crt-type-code-size: 13px;
+  --crt-type-code-line: 20px;
+  --crt-type-code-weight: 400;
+
+  /* spacing, 4 px grid */
+  --crt-space-1: 4px;
+  --crt-space-2: 8px;
+  --crt-space-3: 12px;
+  --crt-space-4: 16px;
+  --crt-space-5: 24px;
+  --crt-space-6: 32px;
+  --crt-space-7: 48px;
+  --crt-space-8: 64px;
+
+  /* radius, borders, icons */
+  --crt-radius-none: 0;
+  --crt-radius-sm: 2px;
+  --crt-radius-md: 4px;
+  --crt-radius-lg: 8px;
+  --crt-border-width: 2px;
+  --crt-icon-xs: 12px;
+  --crt-icon-sm: 24px;
+  --crt-icon-md: 36px;
+  --crt-icon-lg: 48px;
+
+  /* motion, ease-pixel is for pixel icon animation only */
+  --crt-duration-fast: 120ms;
+  --crt-duration-base: 200ms;
+  --crt-ease: cubic-bezier(0.2, 0, 0, 1);
+  --crt-ease-pixel: steps(4, end);
+}
+
+/* dark is the default theme */
+
+:root,
+[data-theme="dark"] {
+  --crt-bg: #0E1210;
+  --crt-surface-1: #151B17;
+  --crt-surface-2: #1C241E;
+  --crt-surface-3: #243026;
+  --crt-border: #2C3A2E;
+  --crt-border-strong: #45574A;
+  --crt-text: #F1EFE6;
+  --crt-text-2: #B9BFB4;
+  --crt-text-3: #949D94;
+  --crt-accent: #9BD14B;
+  --crt-accent-hover: #B1DE6E;
+  --crt-on-accent: #0E1210;
+  --crt-secondary: #E8C547;
+  --crt-on-secondary: #0E1210;
+  --crt-focus: #9BD14B;
+  --crt-selection: #2C3A2E;
+  --crt-shadow-pop: 4px 4px 0 0 rgba(0, 0, 0, 0.55);
+  --crt-status-running: #4CC3A5;
+  --crt-status-starting: #E8C547;
+  --crt-status-stopped: #8E978F;
+  --crt-status-error: #F0674F;
+  --crt-status-info: #74AEE0;
+}
+
+[data-theme="light"] {
+  --crt-bg: #F1EFE6;
+  --crt-surface-1: #E9E6DB;
+  --crt-surface-2: #FBFAF5;
+  --crt-surface-3: #DEDACD;
+  --crt-border: #CFCBBC;
+  --crt-border-strong: #A3A08E;
+  --crt-text: #0E1210;
+  --crt-text-2: #3D453F;
+  --crt-text-3: #565E57;
+  --crt-accent: #4A7020;
+  --crt-accent-hover: #3B5A18;
+  --crt-on-accent: #FBFAF5;
+  --crt-secondary: #8A6D0F;
+  --crt-on-secondary: #FBFAF5;
+  --crt-focus: #4A7020;
+  --crt-selection: #DCE8C4;
+  --crt-shadow-pop: 4px 4px 0 0 rgba(14, 18, 16, 0.22);
+  --crt-status-running: #1D7461;
+  --crt-status-starting: #806408;
+  --crt-status-stopped: #5C645D;
+  --crt-status-error: #B53A26;
+  --crt-status-info: #2D679C;
+}
+
+/* follow the os when no theme is set */
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --crt-bg: #F1EFE6;
+    --crt-surface-1: #E9E6DB;
+    --crt-surface-2: #FBFAF5;
+    --crt-surface-3: #DEDACD;
+    --crt-border: #CFCBBC;
+    --crt-border-strong: #A3A08E;
+    --crt-text: #0E1210;
+    --crt-text-2: #3D453F;
+    --crt-text-3: #565E57;
+    --crt-accent: #4A7020;
+    --crt-accent-hover: #3B5A18;
+    --crt-on-accent: #FBFAF5;
+    --crt-secondary: #8A6D0F;
+    --crt-on-secondary: #FBFAF5;
+    --crt-focus: #4A7020;
+    --crt-selection: #DCE8C4;
+    --crt-shadow-pop: 4px 4px 0 0 rgba(14, 18, 16, 0.22);
+    --crt-status-running: #1D7461;
+    --crt-status-starting: #806408;
+    --crt-status-stopped: #5C645D;
+    --crt-status-error: #B53A26;
+    --crt-status-info: #2D679C;
+  }
+}

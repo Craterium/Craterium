@@ -1,0 +1,396 @@
+<script lang="ts">
+  import { page } from '$app/state';
+  import { goto } from '$app/navigation';
+  import { onMount } from 'svelte';
+  import { get, patch, post, del, message, type Server, type ServerState } from '#lib/api.ts';
+  import { session } from '#lib/session.svelte.ts';
+  import { stateInfo, mb, isUp } from '#lib/servers.ts';
+  import { ago } from '#lib/format.ts';
+  import Icon from '#lib/components/Icon.svelte';
+  import Status from '#lib/components/Status.svelte';
+  import Console from '#lib/components/Console.svelte';
+  import PowerButtons from '#lib/components/PowerButtons.svelte';
+  import Modal from '#lib/components/Modal.svelte';
+  import InstallProgress, { type InstallStep } from '#lib/components/InstallProgress.svelte';
+
+  const id = $derived(page.params.id!);
+  let server = $state<Server | null>(null);
+  let error = $state('');
+  let tab = $state<'console' | 'settings'>('console');
+
+  // settings form
+  let fName = $state('');
+  let fHost = $state('');
+  let fMem = $state(0);
+  let saved = $state(false);
+  let busy = $state(false);
+  let deleteOpen = $state(false);
+  let reinstallOpen = $state(false);
+  let eula = $state(false);
+  let dialogError = $state('');
+  let steps = $state<InstallStep[]>([]);
+  let showLog = $state(false);
+  let dismissed = $state(false);
+  let starting = $state(false);
+
+  // the install screen shows while installing, on failure, and once right after a fresh install
+  const installView = $derived(
+    !!server &&
+      (server.state === 'installing' ||
+        server.state === 'install_failed' ||
+        (!dismissed && steps.length > 0 && server.state === 'stopped' && steps.every((s) => s.status === 'done' || s.status === 'skipped'))),
+  );
+
+  async function startNow() {
+    starting = true;
+    try {
+      server = await post<Server>(`/servers/${id}/power`, { action: 'start' });
+      dismissed = true;
+    } catch (e) {
+      error = message(e);
+    } finally {
+      starting = false;
+    }
+  }
+
+  async function load() {
+    try {
+      server = await get<Server>('/servers/' + id);
+      if (!fName) resetForm();
+    } catch (e) {
+      error = message(e);
+    }
+  }
+  function resetForm() {
+    if (!server) return;
+    fName = server.name;
+    fHost = server.hostname;
+    fMem = server.memory_mb;
+  }
+  onMount(() => {
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  });
+
+  function onstate(s: ServerState) {
+    if (server && server.state !== s) {
+      server.state = s;
+      // refresh install state, started_at etc.
+      load();
+    }
+  }
+
+  async function act(fn: () => Promise<void>) {
+    busy = true;
+    dialogError = '';
+    try {
+      await fn();
+    } catch (e) {
+      dialogError = message(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    busy = true;
+    error = '';
+    try {
+      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, memory_mb: fMem });
+      saved = true;
+      setTimeout(() => (saved = false), 2000);
+    } catch (e) {
+      error = message(e);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if server}
+  {@const info = stateInfo[server.state]}
+  <div class="page-head">
+    <div>
+      <p class="crumb small"><a href="/servers">Servers</a> /</p>
+      <h1>{server.name}</h1>
+      <p class="row muted small">
+        <Status state={info.status} label={info.label} />
+        <span>{server.software} {server.mc_version}{server.build ? ` · build ${server.build}` : ''}</span>
+        {#if server.started_at}<span>· up since {ago(server.started_at)}</span>{/if}
+      </p>
+    </div>
+    <PowerButtons {server} onchange={(s) => (server = s)} onerror={(m) => (error = m)} />
+  </div>
+
+  {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
+  {#if server.install_state === 'failed' && server.install_error}
+    <p class="error"><Icon name="alert" size={24} /> Install failed: {server.install_error}</p>
+  {/if}
+
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected={tab === 'console'} class:on={tab === 'console'} onclick={() => (tab = 'console')}>
+      <Icon name="console" /> Console
+    </button>
+    {#if session.isAdmin}
+      <button role="tab" aria-selected={tab === 'settings'} class:on={tab === 'settings'} onclick={() => ((tab = 'settings'), resetForm())}>
+        <Icon name="settings" /> Settings
+      </button>
+    {/if}
+  </div>
+
+  <div class="cols">
+    <div class="main">
+      {#if tab === 'console'}
+        {#if installView}
+          <InstallProgress
+            {steps}
+            title={server.state === 'installing'
+              ? `Setting up ${server.name}`
+              : server.state === 'install_failed'
+                ? 'The install did not finish'
+                : `${server.name} is ready`}
+            subtitle={server.state === 'installing'
+              ? `${server.software} ${server.mc_version} on ${server.node_name}. This usually takes under a minute.`
+              : server.state === 'install_failed'
+                ? server.install_error || 'See the log below for details.'
+                : `${server.software} ${server.mc_version} with ${mb(server.memory_mb)} RAM. Start it whenever you like.`}
+            failed={server.state === 'install_failed'}
+            finished={server.state === 'stopped'}
+          >
+            {#snippet actions()}
+              {#if server!.state === 'stopped'}
+                <button class="btn btn--primary" onclick={startNow} disabled={starting}><Icon name="play" /> Start server</button>
+                <button class="btn btn--ghost" onclick={() => (dismissed = true)}>Open the console</button>
+              {:else if server!.state === 'install_failed' && session.isAdmin}
+                <button class="btn btn--primary" onclick={() => ((eula = false), (reinstallOpen = true))}><Icon name="refresh" /> Try again</button>
+              {/if}
+              <button class="btn btn--ghost" onclick={() => (showLog = !showLog)} aria-expanded={showLog}>
+                <Icon name="logs" /> {showLog ? 'Hide' : 'Show'} log
+              </button>
+            {/snippet}
+          </InstallProgress>
+        {/if}
+        <div class="console-wrap" class:hidden={installView && !showLog} class:short={installView}>
+          <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
+        </div>
+      {:else}
+        <form class="card" onsubmit={save}>
+          <label class="field"><span>Name</span><input bind:value={fName} maxlength="48" required /></label>
+          <label class="field">
+            <span>Hostname</span>
+            <input bind:value={fHost} placeholder="survival.example.com" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>Memory (MB)</span>
+            <input type="number" bind:value={fMem} min="256" step="256" />
+            <span class="hint">Takes effect on the next start.</span>
+          </label>
+          <div class="row">
+            <button class="btn btn--primary" disabled={busy}>Save</button>
+            {#if saved}<Status state="running" label="Saved" />{/if}
+          </div>
+        </form>
+
+        <section class="card danger">
+          <h2>Danger zone</h2>
+          <div class="row">
+            <div class="grow">
+              <strong>Reinstall</strong>
+              <p class="small muted">Downloads the server software again. Worlds and configs stay.</p>
+            </div>
+            <button class="btn btn--secondary" disabled={isUp(server.state) || server.state === 'installing'} onclick={() => ((eula = false), (reinstallOpen = true))}>
+              <Icon name="refresh" /> Reinstall
+            </button>
+          </div>
+          <div class="row">
+            <div class="grow">
+              <strong>Delete server</strong>
+              <p class="small muted">Stops it and deletes all its files, including worlds. There is no undo.</p>
+            </div>
+            <button class="btn btn--danger" onclick={() => (deleteOpen = true)}><Icon name="trash" /> Delete</button>
+          </div>
+        </section>
+      {/if}
+    </div>
+
+    <aside class="card side">
+      <h3>Details</h3>
+      <dl>
+        <dt>Address</dt>
+        <dd>{server.hostname || 'no hostname yet'}</dd>
+        <dt>Node</dt>
+        <dd>{server.node_name}</dd>
+        <dt>Software</dt>
+        <dd>{server.software} {server.mc_version}</dd>
+        <dt>Memory</dt>
+        <dd>{mb(server.memory_mb)}</dd>
+        <dt>Java</dt>
+        <dd>{server.java_major || '–'}</dd>
+        <dt>Runtime</dt>
+        <dd>{server.runtime === 'native' ? 'Native Java' : 'Docker'}</dd>
+        <dt>Internal port</dt>
+        <dd>{server.port}</dd>
+        <dt>Created</dt>
+        <dd>{ago(server.created_at)}</dd>
+      </dl>
+    </aside>
+  </div>
+
+  <Modal bind:open={reinstallOpen} title="Reinstall {server.name}?" icon="refresh">
+    <p>Craterium downloads {server.software} {server.mc_version} again and replaces the server JAR. Worlds, plugins and configs stay.</p>
+    {#if server.kind !== 'proxy'}
+      <label class="eula">
+        <input type="checkbox" bind:checked={eula} />
+        <span>I accept the <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noreferrer">Minecraft EULA</a>.</span>
+      </label>
+    {/if}
+    {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
+    {#snippet actions()}
+      <button class="btn btn--ghost" onclick={() => (reinstallOpen = false)}>Cancel</button>
+      <button
+        class="btn btn--primary"
+        disabled={busy || (server!.kind !== 'proxy' && !eula)}
+        onclick={() =>
+          act(async () => {
+            await post(`/servers/${id}/reinstall`, { accept_eula: eula });
+            reinstallOpen = false;
+            tab = 'console';
+            await load();
+          })}
+      >
+        Reinstall
+      </button>
+    {/snippet}
+  </Modal>
+
+  <Modal bind:open={deleteOpen} title="Delete {server.name}?" icon="trash">
+    <p>This stops the server and deletes all of its files, including every world. There is no undo.</p>
+    {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
+    {#snippet actions()}
+      <button class="btn btn--ghost" onclick={() => (deleteOpen = false)}>Cancel</button>
+      <button
+        class="btn btn--danger"
+        disabled={busy}
+        onclick={() =>
+          act(async () => {
+            await del('/servers/' + id);
+            goto('/servers');
+          })}
+      >
+        Delete forever
+      </button>
+    {/snippet}
+  </Modal>
+{:else if error}
+  <p class="error"><Icon name="alert" size={24} /> {error}</p>
+{/if}
+
+<style>
+  .crumb a {
+    color: var(--crt-text-2);
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: var(--crt-space-4);
+    border-bottom: 2px solid var(--crt-border);
+  }
+  .tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    margin-bottom: -2px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--crt-text-2);
+    background: none;
+    border: 2px solid transparent;
+    border-bottom: 0;
+    border-radius: var(--crt-radius-md) var(--crt-radius-md) 0 0;
+    cursor: pointer;
+  }
+  .tabs button.on {
+    color: var(--crt-text);
+    background: var(--crt-surface-1);
+    border-color: var(--crt-border);
+    border-bottom: 2px solid var(--crt-surface-1);
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: var(--crt-space-5);
+    align-items: start;
+  }
+  .main {
+    display: grid;
+    gap: var(--crt-space-4);
+    height: calc(100vh - 300px);
+    min-height: 460px;
+  }
+  .main:has(form),
+  .main:has(:global(.install)) {
+    height: auto;
+  }
+  .console-wrap {
+    height: 100%;
+    min-height: 460px;
+  }
+  .console-wrap.short {
+    height: 360px;
+    min-height: 0;
+  }
+  .console-wrap.hidden {
+    /* stays mounted so it keeps receiving events */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  @media (max-width: 1000px) {
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .side dl {
+    margin: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .side dt {
+    font-size: var(--crt-type-label-size);
+    color: var(--crt-text-3);
+    margin-top: var(--crt-space-2);
+  }
+  .side dd {
+    margin: 0;
+    font-family: var(--crt-font-mono);
+    font-size: var(--crt-type-code-size);
+    overflow-wrap: anywhere;
+  }
+  .danger {
+    border-color: color-mix(in srgb, var(--crt-status-error) 50%, var(--crt-border));
+  }
+  .danger .row {
+    padding-top: var(--crt-space-3);
+    border-top: 2px solid var(--crt-border);
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .eula {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .eula input {
+    flex: none;
+    accent-color: var(--crt-accent);
+    width: 18px;
+    height: 18px;
+  }
+</style>

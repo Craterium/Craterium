@@ -1,0 +1,181 @@
+// Thin fetch wrapper for the panel API (/api/v1). Errors are RFC 9457 problem documents.
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = {
+    method,
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  };
+  if (body !== undefined) {
+    init.headers = { ...init.headers, 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
+  }
+  let res: Response;
+  try {
+    res = await fetch('/api/v1' + path, init);
+  } catch {
+    throw new ApiError(0, 'The panel is not reachable. Is it running?');
+  }
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  let data: any = undefined;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    // not JSON (e.g. a proxy error page)
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, data?.detail ?? `Request failed (${res.status} ${res.statusText}).`);
+  }
+  return data as T;
+}
+
+export const get = <T>(path: string) => api<T>('GET', path);
+export const post = <T>(path: string, body?: unknown) => api<T>('POST', path, body);
+export const put = <T>(path: string, body?: unknown) => api<T>('PUT', path, body);
+export const patch = <T>(path: string, body?: unknown) => api<T>('PATCH', path, body);
+export const del = <T>(path: string) => api<T>('DELETE', path);
+
+export function message(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  return String(e);
+}
+
+// ---- types ----
+
+export interface Instance {
+  name: string;
+  version: string;
+  setup_needed: boolean;
+  onboarding_done: boolean;
+  dev: boolean;
+  license: string;
+  source: string;
+}
+
+export type Role = 'admin' | 'operator' | 'viewer';
+
+export interface User {
+  id: string;
+  username: string;
+  display_name: string;
+  role: Role;
+  created_at: string;
+  totp?: boolean;
+}
+
+export interface Me {
+  user: User;
+  totp: boolean;
+  passkeys: number;
+}
+
+export interface AgentInfo {
+  hostname?: string;
+  os?: string;
+  arch?: string;
+  cpus?: number;
+  memory_bytes?: number;
+  disk_bytes?: number;
+  docker?: { available: boolean; version?: string };
+  java?: { path: string; version: string; major: number }[];
+}
+
+export interface Node {
+  id: string;
+  name: string;
+  created_at: string;
+  last_seen_at: string | null;
+  agent_version: string;
+  info: AgentInfo;
+  online: boolean;
+  connected_since: string | null;
+  local: boolean;
+}
+
+export interface NodeMetric {
+  t: number;
+  cpu: number;
+  mem_used: number;
+  mem_total: number;
+  disk_used: number;
+  disk_total: number;
+}
+
+export interface ConnectInfo {
+  panel_url: string;
+  token: string;
+  docker: string;
+  binary: string;
+}
+
+export interface Software {
+  id: string;
+  name: string;
+  category: string;
+  lifecycle: { status: string };
+  license: { family: string; name: string };
+  method: string;
+  downloads_available: boolean;
+}
+
+export type ServerState =
+  | 'installing'
+  | 'install_failed'
+  | 'stopped'
+  | 'starting'
+  | 'running'
+  | 'stopping'
+  | 'crashed';
+
+export interface Server {
+  id: string;
+  node_id: string;
+  node_name: string;
+  name: string;
+  runtime: 'docker' | 'native';
+  software: string;
+  kind: string;
+  mc_version: string;
+  build: string;
+  memory_mb: number;
+  port: number;
+  hostname: string;
+  java_major: number;
+  install_state: 'pending' | 'installing' | 'installed' | 'failed';
+  install_error: string;
+  state: ServerState;
+  started_at: string | null;
+  created_at: string;
+}
+
+export interface Version {
+  id: string;
+  type: string;
+  stable: boolean;
+  group: string;
+}
+
+export interface Passkey {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface ApiTest {
+  ok: boolean;
+  error?: string;
+  version?: string;
+  latency_ms?: number;
+  software?: { id: string; name: string; category: string; downloadable: boolean }[];
+}
