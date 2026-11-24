@@ -664,6 +664,7 @@
     color: var(--crt-status-error);
   }
   .scroll {
+    position: relative; /* keeps the visually hidden header inside the scroll box */
     overflow-x: auto;
     border: 2px solid var(--crt-border);
     border-radius: var(--crt-radius-md);
@@ -705,19 +706,28 @@
     width: 1px;
     white-space: nowrap;
   }
+  /* opacity, not visibility: hidden buttons could not be reached with the keyboard */
   .row-acts {
     display: inline-flex;
     gap: 2px;
-    visibility: hidden;
+    opacity: 0;
   }
   tr:hover .row-acts,
   tr:focus-within .row-acts,
   tr.sel .row-acts {
-    visibility: visible;
+    opacity: 1;
   }
   @media (hover: none) {
     .row-acts {
-      visibility: visible;
+      opacity: 1;
+    }
+  }
+  @media (max-width: 560px) {
+    .when {
+      display: none;
+    }
+    .search input {
+      width: 120px;
     }
   }
   .name {

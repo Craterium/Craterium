@@ -325,6 +325,13 @@
     gap: 4px;
     margin-bottom: var(--crt-space-4);
     border-bottom: 2px solid var(--crt-border);
+    /* five tabs do not fit a phone: scroll them instead of widening the page */
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs button {
+    flex: none;
+    white-space: nowrap;
   }
   .tabs button {
     display: inline-flex;

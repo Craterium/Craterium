@@ -69,8 +69,13 @@ var schemas = func() map[string]*Schema {
 // SchemaFor returns the curated schema for a root-relative path, if any.
 func SchemaFor(p string) *Schema { return schemas[p] }
 
-// CuratedFiles lists the files with schemas, for discovery.
-func CuratedFiles() []string { return sortedKeys(schemas) }
+// CuratedFiles lists the files with schemas, for discovery: server.properties
+// first (it is what people look for), then by path.
+func CuratedFiles() []string {
+	out := sortedKeys(schemas)
+	sort.SliceStable(out, func(a, b int) bool { return out[a] == "server.properties" && out[b] != "server.properties" })
+	return out
+}
 
 // FormatOf derives the format from a file name; "" means not editable as a form.
 func FormatOf(p string) string {
