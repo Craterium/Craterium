@@ -1,6 +1,6 @@
 # Where to continue
 
-State as of 2026-11-24. Read [docs/decisions.md](docs/decisions.md) first: it records every design decision made with the maintainer, so nothing below needs to be re-asked.
+State as of 2026-11-24 (evening). Read [docs/decisions.md](docs/decisions.md) first: it records every design decision made with the maintainer, so nothing below needs to be re-asked.
 
 ## What works today
 
@@ -12,28 +12,20 @@ Run `make dev`, then open <http://localhost:5173/api/v1/dev/login> (user `dev`, 
 - **Craterium API client:** software list, versions, builds, verified downloads, read-only catalog passthrough (`/api/v1/catalog/*`).
 - **Error pages** in the SPA and from the Go server, Dockerfile, compose file, Makefile.
 
-## Where I stopped: files + config tab (backend half done)
+## Files, config and Code of Conduct: done
 
-Decisions are in `docs/decisions.md` ("Config and editor"). Already written and tested:
+Backend (`internal/files`, `internal/configedit`, `internal/httpapi/files.go`) and UI (`FileManager`, `ConfigTab`, `CodeOfConduct`, `CodeEditor` in `web/src/lib/components`) are done and tested (Go tests plus a Playwright pass on a seeded server).
 
-- `internal/files`: file operations on `os.Root` (no path escape, no symlink escape): list, read/write text, upload, mkdir, rename, delete, search, extract (zip, tar, tar.gz, tar.zst), compress to zip. **No tests yet**: add some, especially zip-slip and symlink cases.
-- `internal/configedit`: comment-preserving edits for `.properties`, YAML (`go.yaml.in/yaml/v3` node API) and TOML (own line-based editor), curated JSON schemas in `internal/configedit/schemas/` (server.properties, bukkit, spigot, paper-global, paper-world-defaults, velocity), `Build` (file to form), `Apply` (validate and write), `Discover`. Tests pass.
+- YAML and TOML edits replace only the bytes of the edited value and are refused if anything else would change (`checkOnlyChanged`). The re-encoding risk noted here before is gone.
+- Monaco 0.57.0 is lazy-loaded via `#lib/monaco.ts`; only the contributions in `monaco-contribs.ts` and YAML/JSON/INI/shell plus a small TOML grammar are bundled. In 0.57 the package uses subpath exports (`monaco-editor/editor/editor.api`, `languages/definitions/*`); CSS files cannot be imported through them, use `features/codicon/register`.
+- Monocraft 4.2 (OFL) is in `web/static/fonts` for in-game previews.
+- `Start` re-applies `server-port`, since the raw editor can change it.
 
-**Not written yet:**
+**Still open here:**
 
-1. **HTTP endpoints** in `internal/httpapi` (admin and operator only for writes; viewers read):
-   - `GET /servers/{id}/files?path=`, `GET .../files/content`, `PUT .../files/content`, `POST .../files/upload` (streamed, multipart or raw body), `GET .../files/download` (single file, or zip of a selection), `POST .../files/{mkdir,rename,delete,extract,compress}`, `GET .../files/search?q=`.
-   - `GET /servers/{id}/config` (list from `configedit.Discover`), `GET .../config/doc?path=`, `PUT .../config/doc` (`configedit.Apply`).
-   - Code of Conduct: `GET/PUT .../coc` (see below).
-   - Open the root once per request with `os.OpenRoot(rt.Dir(id))`. Audit-log writes. Block edits of the running server's files only where it matters (none for now).
-2. **Frontend** (`web/src/routes/servers/[id]/`): add **Files**, **Config** and **Code of Conduct** tabs.
-   - Files: table with breadcrumb, shift/ctrl multi-select, drag-and-drop upload with progress, rename/move/delete/extract/compress, search box, download.
-   - Monaco editor, **lazy-loaded** with only the YAML, JSON, properties/INI, TOML and shell languages, no CDN, themed from the brand tokens.
-   - Config tab: file list (curated first, with an **Enhanced** tag where `enhanced` is true), form renderer for `Doc` (bool, int with optional slider, enum, string; `motd` widget with colour preview; `secret` widget; managed fields read-only), "Other settings" section for the generic fields, raw-editor link.
-3. **Libraries approved but not installed yet:** `monaco-editor` (npm) and the **Monocraft** font (OFL, self-hosted woff2, for the CoC preview; keep its license text next to the file like the other fonts in `web/static/fonts`). The Go libraries (`go.yaml.in/yaml/v3`, `klauspost/compress`) are already in `go.mod`.
-4. **Code of Conduct editor:** language tabs, text editor, live preview drawn like the in-game screen in the pixel font, on/off toggle (`enable-code-of-conduct` in `server.properties`), starter templates. Per the [Aternos guide](https://support.aternos.org/hc/en-us/articles/31251651371933-Adding-a-server-code-of-conduct-Minecraft-Java-Edition) and the [Minecraft Wiki](https://minecraft.wiki/w/Server.properties), files live in a `codeofconduct/` folder named `<language_code>.txt` (e.g. `en_us.txt`); the client's language is tried first, then `en_us`, then any entry. A [Mojira report](https://mojira.dev/MC-302346) mentions a crash reading `de_de.txt` in a 1.21.9 release candidate. **Verify the exact format against the version you target before relying on this**: these are third-party sources.
-
-**Known risk to check first:** `configedit.SetYAML` re-serialises the whole YAML document. Comments and key order survive (tested), but blank lines between sections and some quoting or wrapping may change. Try it on a real generated `paper-global.yml`. If the diff is noisy, switch YAML to a line-based editor like `SetTOML` (flat scalar edits only).
+- **Code of Conduct format is unverified** against a real 1.21.9+ server (no Paper download in the environment it was built in). Check `codeofconduct/<lang>.txt`, the fallback order and whether § codes render, then drop "Approximate" from the preview caption if it matches.
+- **Viewers can read every file**, including secrets (Velocity forwarding secret, DB passwords in plugin configs). That follows the "viewers read" decision; revisit with per-server permissions.
+- A symlink inside a server folder that points at `.craterium` would expose it to the file API. Only the server process can create one today (native runtime = same user anyway); the Docker runtime should close this.
 
 ## After that (priority order)
 
