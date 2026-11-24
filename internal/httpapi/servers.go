@@ -42,10 +42,23 @@ type serverView struct {
 	NodeName  string         `json:"node_name"`
 	State     serverrt.State `json:"state"`
 	StartedAt *time.Time     `json:"started_at"`
+	// Address is what players type in the client; "" without a hostname or proxy.
+	Address string `json:"address"`
+	// Players routed by the built-in proxy right now (-1 when the proxy is off).
+	Players int `json:"players"`
 }
 
 func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView {
-	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped}
+	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1}
+	if s.proxy != nil {
+		sv.Players = s.players(v.ID)
+		if v.Hostname != "" {
+			sv.Address = v.Hostname
+			if _, port, err := net.SplitHostPort(s.cfg.Proxy.Addr); err == nil && port != "25565" {
+				sv.Address += ":" + port
+			}
+		}
+	}
 	if s.rt != nil && v.NodeID == s.localNode {
 		st, at := s.rt.Status(v.ID)
 		sv.State = st
@@ -241,6 +254,7 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	s.proxyChanged()
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.created", v.ID, fmt.Sprintf("%s %s %s eula=%t", v.Name, v.Software, v.MCVersion, in.AcceptEULA))
 	s.rt.Install(v, in.AcceptEULA)
 	v.InstallState = store.InstallInstalling
@@ -273,12 +287,41 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name     *string `json:"name"`
-		Hostname *string `json:"hostname"`
-		MemoryMB *int    `json:"memory_mb"`
+		Name        *string `json:"name"`
+		Hostname    *string `json:"hostname"`
+		MemoryMB    *int    `json:"memory_mb"`
+		Sleep       *bool   `json:"sleep"`
+		WakeMode    *string `json:"wake_mode"`
+		IdleMinutes *int    `json:"idle_minutes"`
+		OfflineMOTD *string `json:"offline_motd"`
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	sleep, wake, idle, motd := v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD
+	if in.Sleep != nil {
+		sleep = *in.Sleep
+	}
+	if in.WakeMode != nil {
+		wake = *in.WakeMode
+		if wake != store.WakeLimbo && wake != store.WakeHold && wake != store.WakeKick {
+			problem(w, http.StatusUnprocessableEntity, "Wake mode must be limbo, hold or kick.")
+			return
+		}
+	}
+	if in.IdleMinutes != nil {
+		idle = *in.IdleMinutes
+		if idle < 1 || idle > 24*60 {
+			problem(w, http.StatusUnprocessableEntity, "Idle time must be 1 minute to 24 hours.")
+			return
+		}
+	}
+	if in.OfflineMOTD != nil {
+		motd = strings.TrimRight(*in.OfflineMOTD, "\n ")
+		if utf8.RuneCountInString(motd) > 256 || strings.Count(motd, "\n") > 1 {
+			problem(w, http.StatusUnprocessableEntity, "The offline message is at most two lines and 256 characters.")
+			return
+		}
 	}
 	name, host, mem := v.Name, v.Hostname, v.MemoryMB
 	if in.Name != nil {
@@ -309,7 +352,14 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	if sleep != v.Sleep || wake != v.WakeMode || idle != v.IdleMinutes || motd != v.OfflineMOTD {
+		if err := s.store.UpdateServerSleep(r.Context(), v.ID, sleep, wake, idle, motd); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.updated", v.ID, "")
+	s.proxyChanged()
 	s.getServer(w, r)
 }
 
@@ -331,6 +381,7 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	s.proxyChanged()
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.deleted", v.ID, v.Name)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -496,4 +547,22 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ct)
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
+}
+
+// ProxyState is what the API needs from the built-in proxy.
+type ProxyState interface {
+	Invalidate()
+}
+
+// SetProxy wires the built-in proxy: routes are reloaded after changes, and
+// player counts are shown per server.
+func (s *Server) SetProxy(p ProxyState, players func(serverID string) int) {
+	s.proxy = p
+	s.players = players
+}
+
+func (s *Server) proxyChanged() {
+	if s.proxy != nil {
+		s.proxy.Invalidate()
+	}
 }

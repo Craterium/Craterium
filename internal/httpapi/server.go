@@ -49,6 +49,9 @@ type Server struct {
 
 	rt        *serverrt.Manager
 	localNode string
+
+	proxy   ProxyState // nil when the built-in proxy is off
+	players func(serverID string) int
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -187,6 +190,10 @@ func (s *Server) Handler() http.Handler {
 				r.Patch("/nodes/{id}", s.renameNode)
 				r.Post("/nodes/{id}/token", s.rotateNodeToken)
 				r.Delete("/nodes/{id}", s.deleteNode)
+
+				r.Get("/bans", s.listBans)
+				r.Post("/bans", s.createBan)
+				r.Delete("/bans/{id}", s.deleteBan)
 
 				r.Get("/users", s.listUsers)
 				r.Post("/users", s.createUser)

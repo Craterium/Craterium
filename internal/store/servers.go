@@ -101,11 +101,19 @@ func (s *Store) CreateServer(ctx context.Context, v *Server, eulaBy string) erro
 	if eulaBy != "" {
 		by, at = eulaBy, t
 	}
+	if v.WakeMode == "" {
+		v.WakeMode = WakeLimbo
+	}
+	if v.IdleMinutes == 0 {
+		v.IdleMinutes = 30
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO servers (id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port,
-		hostname, java_major, launch, install_state, install_error, eula_accepted_by, eula_accepted_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
+		hostname, java_major, launch, install_state, install_error, eula_accepted_by, eula_accepted_at, created_at, updated_at,
+		sleep, wake_mode, idle_minutes, offline_motd)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`,
 		v.ID, v.NodeID, v.Name, v.Runtime, v.Software, v.Kind, v.MCVersion, v.Build, v.MemoryMB, v.Port,
-		v.Hostname, v.JavaMajor, v.Launch, v.InstallState, by, at, t, t)
+		v.Hostname, v.JavaMajor, v.Launch, v.InstallState, by, at, t, t,
+		v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD)
 	if isUnique(err) {
 		return ErrConflict
 	}

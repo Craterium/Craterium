@@ -110,10 +110,16 @@ func run() error {
 			return fmt.Errorf("local node: %w", err)
 		}
 		rt = serverrt.New(st, srv.API(), log, cfg.Data.Dir, hello.Java, srv.CrateriumAPIURL)
+		rt.SetBehindProxy(cfg.Proxy.Enabled)
 		if servers, err := st.ServersOnNode(ctx, node.ID); err == nil {
 			rt.Restore(servers)
 		}
 		srv.SetRuntime(rt, node.ID)
+		if cfg.Proxy.Enabled {
+			if err := startProxy(ctx, cfg, st, rt, node.ID, srv, log); err != nil {
+				return err
+			}
+		}
 	}
 	code, err := srv.SetupCode(ctx)
 	if err != nil {
