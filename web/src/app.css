@@ -240,6 +240,9 @@ pre {
 input[type='text'],
 input[type='password'],
 input[type='url'],
+input[type='number'],
+input[type='email'],
+input[type='search'],
 input:not([type]),
 select {
   width: 100%;
@@ -261,6 +264,11 @@ select:focus {
   outline: none;
   border-color: var(--crt-accent);
 }
+/* a span that sits on its own line, e.g. a hint under a toggle label */
+.block {
+  display: block;
+}
+
 input.mono {
   font-family: var(--crt-font-mono);
   letter-spacing: 0.08em;

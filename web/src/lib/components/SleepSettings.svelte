@@ -128,9 +128,6 @@
   fieldset:disabled {
     opacity: 0.5;
   }
-  .block {
-    display: block;
-  }
   .mins {
     width: 96px;
   }

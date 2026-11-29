@@ -319,6 +319,7 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		WakeMode    *string `json:"wake_mode"`
 		IdleMinutes *int    `json:"idle_minutes"`
 		OfflineMOTD *string `json:"offline_motd"`
+		Autostart   *bool   `json:"autostart"`
 		// runtime; changing it needs a stopped server
 		Runtime       *string  `json:"runtime"`
 		CPULimit      *float64 `json:"cpu_limit"`
@@ -422,6 +423,12 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if sleep != v.Sleep || wake != v.WakeMode || idle != v.IdleMinutes || motd != v.OfflineMOTD {
 		if err := s.store.UpdateServerSleep(r.Context(), v.ID, sleep, wake, idle, motd); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
+	if in.Autostart != nil && *in.Autostart != v.Autostart {
+		if err := s.store.SetAutostart(r.Context(), v.ID, *in.Autostart); err != nil {
 			s.internal(w, r, err)
 			return
 		}

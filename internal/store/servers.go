@@ -38,10 +38,12 @@ type Server struct {
 	OfflineMOTD string `json:"offline_motd"`
 	// Docker runtime: CPU limit in cores (0 = unlimited), image override ("" =
 	// Craterium's image for JavaMajor), relaxed hardening.
-	CPULimit      float64   `json:"cpu_limit"`
-	DockerImage   string    `json:"docker_image"`
-	DockerRelaxed bool      `json:"docker_relaxed"`
-	CreatedAt     time.Time `json:"created_at"`
+	CPULimit      float64 `json:"cpu_limit"`
+	DockerImage   string  `json:"docker_image"`
+	DockerRelaxed bool    `json:"docker_relaxed"`
+	// Autostart starts the server when the panel starts.
+	Autostart bool      `json:"autostart"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Wake modes: what the proxy does with a player who joins a sleeping server.
@@ -51,13 +53,13 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -143,6 +145,11 @@ func (s *Store) UpdateServerSettings(ctx context.Context, id, name, hostname str
 func (s *Store) UpdateServerRuntime(ctx context.Context, id, runtime string, cpuLimit float64, image string, relaxed bool) error {
 	return s.execOne(ctx, `UPDATE servers SET runtime = ?, cpu_limit = ?, docker_image = ?, docker_relaxed = ?, updated_at = ? WHERE id = ?`,
 		runtime, cpuLimit, image, relaxed, now(), id)
+}
+
+// SetAutostart saves whether the server starts with the panel.
+func (s *Store) SetAutostart(ctx context.Context, id string, on bool) error {
+	return s.execOne(ctx, `UPDATE servers SET autostart = ?, updated_at = ? WHERE id = ?`, on, now(), id)
 }
 
 // UpdateServerSleep saves the proxy settings of a server.

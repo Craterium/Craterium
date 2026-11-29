@@ -117,15 +117,19 @@ func run() error {
 		if hello.Docker.Available {
 			rt.SetDocker(dockerapi.New(dockerapi.SocketPath(cfg.LocalNode.DockerSocket)), cfg.LocalNode.DockerDataDir)
 		}
-		if servers, err := st.ServersOnNode(ctx, node.ID); err == nil {
-			rt.Restore(servers)
+		servers, err := st.ServersOnNode(ctx, node.ID)
+		if err != nil {
+			return fmt.Errorf("local node servers: %w", err)
 		}
+		rt.Restore(servers)
 		srv.SetRuntime(rt, node.ID)
 		if cfg.Proxy.Enabled {
 			if err := startProxy(ctx, cfg, st, rt, node.ID, srv, log); err != nil {
 				return err
 			}
 		}
+		// after the proxy: a server behind it needs the PROXY header from the start
+		go rt.Autostart(ctx, servers)
 	}
 	code, err := srv.SetupCode(ctx)
 	if err != nil {

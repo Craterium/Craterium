@@ -48,8 +48,8 @@ Decisions are in docs/decisions.md ("Networking"). Done and pushed:
 
 The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 run as parallel agents in git worktrees (I merge their commits onto main, no pushed branches); 7 last.
 
-1. **Operator text** (`web/src/routes/users/+page.svelte`): it says operators manage "the servers they are added to", but operators can start/stop, use the console, and edit files/config/CoC of **every** server (see `internal/httpapi/server.go` routes). Fix the text now; per-server permissions come later.
-2. **Auto-start on boot**: per-server flag (migration **00006**), start flagged servers on panel start when they are not running (after `Restore`), staggered; UI toggle in Settings.
+1. ~~**Operator text**~~ **done** (`web/src/routes/users/+page.svelte`): it says operators manage "the servers they are added to", but operators can start/stop, use the console, and edit files/config/CoC of **every** server (see `internal/httpapi/server.go` routes). Fix the text now; per-server permissions come later.
+2. ~~**Auto-start on boot**~~ **done** (`serverrt/autostart.go`, "Start with the panel" in server settings; one server at a time, proxies first, waits up to 90 s for each to reach running; verified with a real Paper 26.3): per-server flag (migration **00006**), start flagged servers on panel start when they are not running (after `Restore`), staggered; UI toggle in Settings.
 3. **Backups and schedules** (agent, migration **00007**): tar.zst (`klauspost/compress`) to `<data>/backups/<server>`, consistent snapshot (`save-off`, `save-all flush`, archive, `save-on`), retention, restore (stop, safety backup, replace, keep `.craterium`), optional S3; one scheduler for backups, restarts and commands; UI tab.
 4. **CI and releases** (agent): `.github/workflows` mirroring `../api/.github` (pins only from there or verified with `git ls-remote`), go vet/test, svelte-check, GoReleaser binaries, signed multi-arch panel image, port `../api/tools/notices` for `THIRD_PARTY_NOTICES` and the AGPL-compatibility check.
 5. **Panel in Docker** (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
@@ -64,7 +64,6 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 4. **Backups and schedules** (node disk plus optional S3, tar.zst via `klauspost/compress`, retention, restore, timed restarts and commands).
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
 6. **Per-server metrics** (CPU, RAM, Spark for TPS and players) with rollups (10 s for 24 h, 1 min for 7 d, 1 h for 1 y), **per-server permissions** (presets plus individual rights), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
-7. Auto-start servers on boot (a per-server flag). Today servers are only reconnected, not started.
 8. Release work: CI, GoReleaser, signed images (mirror `API/.github`), a license check that all dependencies are AGPL-compatible, `THIRD_PARTY_NOTICES`.
 
 ## Gotchas learned the hard way

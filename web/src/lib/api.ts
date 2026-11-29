@@ -161,6 +161,8 @@ export interface Server {
   wake_mode: WakeMode;
   idle_minutes: number;
   offline_motd: string;
+  /** started when the panel starts */
+  autostart: boolean;
   /** what players type in the client; "" without a hostname or with the proxy off */
   address: string;
   /** players connected through the built-in proxy; -1 when the proxy is off */

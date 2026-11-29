@@ -33,6 +33,7 @@
   let fName = $state('');
   let fHost = $state('');
   let fMem = $state(0);
+  let fAuto = $state(false);
   let saved = $state(false);
   let busy = $state(false);
   let deleteOpen = $state(false);
@@ -79,6 +80,7 @@
     fName = server.name;
     fHost = server.hostname;
     fMem = server.memory_mb;
+    fAuto = server.autostart;
   }
   onMount(() => {
     load();
@@ -111,7 +113,7 @@
     busy = true;
     error = '';
     try {
-      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, memory_mb: fMem });
+      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, memory_mb: fMem, autostart: fAuto });
       saved = true;
       setTimeout(() => (saved = false), 2000);
     } catch (e) {
@@ -220,6 +222,13 @@
             <span>Memory (MB)</span>
             <input type="number" bind:value={fMem} min="256" step="256" />
             <span class="hint">Takes effect on the next start.</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" role="switch" bind:checked={fAuto} />
+            <span>
+              <strong>Start with the panel</strong>
+              <span class="hint block">When the panel starts (for example after a reboot), it starts this server unless it is already running. Servers start one after another.</span>
+            </span>
           </label>
           <div class="row">
             <button class="btn btn--primary" disabled={busy}>Save</button>
