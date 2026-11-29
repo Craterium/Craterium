@@ -342,7 +342,7 @@ func (s *Server) listSchedules(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"schedules": list, "timezone": s.sched.Location().String()})
+	writeJSON(w, http.StatusOK, map[string]any{"schedules": list, "timezone": schedule.ZoneName(s.sched.Location())})
 }
 
 func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
@@ -481,7 +481,7 @@ func (s *Server) previewCron(w http.ResponseWriter, r *http.Request) {
 		}
 		next = append(next, t)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "next": next, "timezone": loc.String()})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "next": next, "timezone": schedule.ZoneName(loc)})
 }
 
 // ---- settings: limits, time zone, S3 ----
@@ -497,7 +497,7 @@ func (s *Server) getBackupSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"max_per_server": max,
 		"timezone":       kv[store.SettingScheduleTZ],
-		"host_timezone":  time.Local.String(),
+		"host_timezone":  schedule.ZoneName(time.Local),
 		"s3": map[string]any{
 			"enabled":    c.Enabled,
 			"endpoint":   c.Config.Endpoint,

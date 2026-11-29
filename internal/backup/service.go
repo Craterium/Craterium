@@ -322,7 +322,7 @@ func (s *Service) begin(ctx context.Context, req Request) (*store.Backup, error)
 		}
 	}
 	b := &store.Backup{ServerID: req.Server.ID, ScheduleID: req.ScheduleID, Kind: req.Kind, Note: req.Note, CreatedBy: req.CreatedBy,
-		CreatedAt: s.now().UTC()}
+		CreatedAt: s.now().UTC().Truncate(time.Second), Warnings: []string{}}
 	if err := s.st.CreateBackup(ctx, b); err != nil {
 		return nil, err
 	}

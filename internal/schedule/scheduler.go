@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +79,23 @@ func LoadLocation(name string) (*time.Location, error) {
 		return nil, fmt.Errorf("unknown time zone %q; use a name like Europe/Berlin or UTC", name)
 	}
 	return loc, nil
+}
+
+// ZoneName names a time zone for people: the IANA name, also for the host's own
+// zone ("Local" says nothing), else its offset.
+func ZoneName(loc *time.Location) string {
+	if loc != time.Local {
+		return loc.String()
+	}
+	if tz := os.Getenv("TZ"); tz != "" && !strings.HasPrefix(tz, ":") {
+		return tz
+	}
+	if p, err := filepath.EvalSymlinks("/etc/localtime"); err == nil {
+		if _, name, ok := strings.Cut(p, "zoneinfo/"); ok {
+			return name
+		}
+	}
+	return time.Now().In(loc).Format("UTC-07:00")
 }
 
 // Location is the time zone cron expressions are evaluated in.
