@@ -33,7 +33,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM gcr.io/distroless/static-debian12
 COPY --from=build /out/craterium /app
+# license texts for this program and everything compiled into it
 COPY LICENSE /licenses/LICENSE
+COPY THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
 COPY --from=build /out/data /data
 WORKDIR /data
 ENV CRATERIUM_CONFIG=/data/config.toml \
