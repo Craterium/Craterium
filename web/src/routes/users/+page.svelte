@@ -19,8 +19,8 @@
 
   const roles: { id: Role; label: string; text: string }[] = [
     { id: 'admin', label: 'Admin', text: 'Everything, including users, nodes and settings.' },
-    { id: 'operator', label: 'Operator', text: 'Manages the servers they are added to.' },
-    { id: 'viewer', label: 'Viewer', text: 'Can look, cannot change anything.' },
+    { id: 'operator', label: 'Operator', text: 'Runs every server: start, stop, console, files and config. Cannot create or delete servers, or manage users, nodes, bans and settings.' },
+    { id: 'viewer', label: 'Viewer', text: 'Sees every server, its console and files. Cannot change anything.' },
   ];
 
   async function load() {
