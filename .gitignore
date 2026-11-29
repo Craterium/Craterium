@@ -4,3 +4,7 @@
 /config.toml
 /internal/webui/dist/*
 !/internal/webui/dist/.gitkeep
+
+# go build ./cmd/craterium in the repo root
+/craterium
+/craterium.exe
