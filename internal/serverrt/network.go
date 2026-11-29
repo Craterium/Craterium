@@ -2,7 +2,6 @@ package serverrt
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/Craterium/Craterium/internal/configedit"
@@ -55,7 +54,7 @@ func (m *Manager) managedProps(dir string, port int, bindLocal bool) map[string]
 }
 
 func readProperty(dir, key string) string {
-	b, err := os.ReadFile(filepath.Join(dir, "server.properties"))
+	b, err := readServerFile(dir, "server.properties")
 	if err != nil {
 		return ""
 	}
@@ -79,26 +78,21 @@ func (m *Manager) prepareNetwork(s *store.Server) (bool, error) {
 	}
 
 	// Paper, Folia, Purpur and forks: config/paper-global.yml
-	path := filepath.Join(dir, "config", "paper-global.yml")
-	if fileExists(path) {
-		return setPaperProxyProtocol(path, behind)
+	const paperGlobal = "config/paper-global.yml"
+	if serverFileExists(dir, paperGlobal) {
+		return setPaperProxyProtocol(dir, paperGlobal, behind)
 	}
 	if behind && paperGlobalConfig(s) {
 		// Paper writes the file on its first start; without it the first run would
 		// see the proxy's address for every player. Paper fills in the rest of a
 		// partial file ("didn't have a version set, assuming latest").
-		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-			return false, err
-		}
-		if err := os.WriteFile(path, []byte("proxies:\n  proxy-protocol: true\n"), 0o640); err != nil {
+		if err := writeServerFile(dir, paperGlobal, []byte("proxies:\n  proxy-protocol: true\n")); err != nil {
 			return false, err
 		}
 		return true, nil
 	}
-	if s.Software == "velocity" {
-		if path := filepath.Join(dir, "velocity.toml"); fileExists(path) {
-			return setVelocityNetwork(path, s.Port, behind, m.bindLocal(s))
-		}
+	if s.Software == "velocity" && serverFileExists(dir, "velocity.toml") {
+		return setVelocityNetwork(dir, "velocity.toml", s.Port, behind, m.bindLocal(s))
 	}
 	return false, nil
 }
@@ -117,19 +111,14 @@ func paperGlobalConfig(s *store.Server) bool {
 	return major > 1 || minor >= 19
 }
 
-func fileExists(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.Mode().IsRegular()
-}
-
-func setPaperProxyProtocol(path string, want bool) (bool, error) {
-	b, err := os.ReadFile(path)
+func setPaperProxyProtocol(dir, name string, want bool) (bool, error) {
+	b, err := readServerFile(dir, name)
 	if err != nil {
 		return false, err
 	}
 	vals, err := configedit.YAMLScalars(b)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", filepath.Base(path), err)
+		return false, fmt.Errorf("%s: %w", filepath.Base(name), err)
 	}
 	cur, found, behindVelocity := false, false, false
 	for _, v := range vals {
@@ -154,15 +143,15 @@ func setPaperProxyProtocol(path string, want bool) (bool, error) {
 		if err != nil {
 			return cur, err
 		}
-		if err := os.WriteFile(path, out, 0o640); err != nil {
+		if err := writeServerFile(dir, name, out); err != nil {
 			return cur, err
 		}
 	}
 	return want, nil
 }
 
-func setVelocityNetwork(path string, port int, behind, bindLocal bool) (bool, error) {
-	b, err := os.ReadFile(path)
+func setVelocityNetwork(dir, name string, port int, behind, bindLocal bool) (bool, error) {
+	b, err := readServerFile(dir, name)
 	if err != nil {
 		return false, err
 	}
@@ -197,7 +186,7 @@ func setVelocityNetwork(path string, port int, behind, bindLocal bool) (bool, er
 		if err != nil {
 			return false, err
 		}
-		if err := os.WriteFile(path, out, 0o640); err != nil {
+		if err := writeServerFile(dir, name, out); err != nil {
 			return false, err
 		}
 	}

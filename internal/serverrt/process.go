@@ -77,9 +77,11 @@ func (m *Manager) Start(s *store.Server) error {
 	}
 
 	meta := m.meta(s.ID)
-	if err := os.MkdirAll(meta, 0o750); err != nil {
+	if err := os.MkdirAll(meta, 0o700); err != nil {
 		return err
 	}
+	// an older panel kept its state in the server folder; nothing uses it now
+	_ = os.RemoveAll(filepath.Join(m.Dir(s.ID), legacyMeta))
 	logf, err := os.OpenFile(m.logPath(s.ID), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
 	if err != nil {
 		return err
@@ -185,11 +187,15 @@ func (m *Manager) adopt(s *store.Server, i *instance) {
 		return
 	}
 	var pf pidfile
-	if json.Unmarshal(b, &pf) == nil && pf.Container != "" {
+	if json.Unmarshal(b, &pf) != nil || (pf.Container != "") != (s.Runtime == "docker") {
+		_ = os.Remove(m.pidPath(s.ID))
+		return
+	}
+	if pf.Container != "" {
 		m.adoptDocker(s, i, pf)
 		return
 	}
-	if json.Unmarshal(b, &pf) != nil || pf.PID <= 0 {
+	if pf.PID <= 0 {
 		_ = os.Remove(m.pidPath(s.ID))
 		return
 	}
@@ -508,5 +514,6 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	m.mu.Lock()
 	delete(m.insts, id)
 	m.mu.Unlock()
+	_ = os.RemoveAll(m.meta(id))
 	return os.RemoveAll(m.Dir(id))
 }

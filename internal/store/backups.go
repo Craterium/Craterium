@@ -126,7 +126,7 @@ func (s *Store) Backup(ctx context.Context, id string) (*Backup, error) {
 
 // Backups returns a server's backups, newest first.
 func (s *Store) Backups(ctx context.Context, serverID string) ([]*Backup, error) {
-	return s.queryBackups(ctx, `WHERE server_id = ? ORDER BY created_at DESC, id DESC`, serverID)
+	return s.queryBackups(ctx, `WHERE server_id = ? ORDER BY created_at DESC, rowid DESC`, serverID)
 }
 
 // RunningBackups returns backups that never finished, on every server.

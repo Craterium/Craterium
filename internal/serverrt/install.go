@@ -140,7 +140,7 @@ func (m *Manager) install(ctx context.Context, i *instance, s *store.Server, acc
 	i.note("Downloading %s%s", art.FileName, sizeHint(art.Size))
 	i.step("download", "active", art.FileName+sizeHint(art.Size), 0)
 	lastPct := -1
-	err = m.api.Download(ctx, base, art, acceptEULA, file, func(done, total int64) {
+	err = m.api.Download(ctx, base, art, acceptEULA, dir, filepath.Base(file), func(done, total int64) {
 		if total > 0 {
 			p := float64(done) / float64(total)
 			i.step("download", "active", fmt.Sprintf("%s · %.1f of %.1f MB", art.FileName, float64(done)/1e6, float64(total)/1e6), p)
@@ -194,8 +194,8 @@ func (m *Manager) install(ctx context.Context, i *instance, s *store.Server, acc
 			return nil, fmt.Errorf("installer finished but no launch arguments file was found")
 		}
 		res.launch = Launch{ArgsUnix: unix, ArgsWindows: win}
-		_ = os.Remove(file)
-		_ = os.Remove(file + ".log")
+		_ = removeServerFile(dir, filepath.Base(file))
+		_ = removeServerFile(dir, filepath.Base(file)+".log")
 		i.step("installer", "done", "", -1)
 	}
 
@@ -248,14 +248,13 @@ func findArgsFiles(dir string) (unix, win string) {
 
 func writeEULA(dir string, accepted bool) error {
 	content := fmt.Sprintf("# Accepted in Craterium on %s: https://aka.ms/MinecraftEULA\neula=%t\n", time.Now().UTC().Format(time.RFC3339), accepted)
-	return os.WriteFile(filepath.Join(dir, "eula.txt"), []byte(content), 0o640)
+	return writeServerFile(dir, "eula.txt", []byte(content))
 }
 
 // ensureProperties sets the given keys in server.properties, creating the file if
 // needed, and keeps every other line (and comment) as it is.
 func ensureProperties(dir string, set map[string]string) error {
-	path := filepath.Join(dir, "server.properties")
-	b, err := os.ReadFile(path)
+	b, err := readServerFile(dir, "server.properties")
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -275,7 +274,7 @@ func ensureProperties(dir string, set map[string]string) error {
 			out = append(out, k+"="+v)
 		}
 	}
-	return os.WriteFile(path, []byte(strings.TrimLeft(strings.Join(out, "\n"), "\n")+"\n"), 0o640)
+	return writeServerFile(dir, "server.properties", []byte(strings.TrimLeft(strings.Join(out, "\n"), "\n")+"\n"))
 }
 
 // pickJava returns the smallest installed Java whose major is at least min.

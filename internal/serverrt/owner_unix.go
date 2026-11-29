@@ -36,3 +36,12 @@ func chownTree(dir string, uid, gid int) error {
 		return os.Lchown(p, uid, gid)
 	})
 }
+
+// singleLink rejects hard links: a regular file with more than one name might
+// be a link to something the panel should not take over.
+func singleLink(fi fs.FileInfo) bool {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return st.Nlink == 1
+	}
+	return true
+}

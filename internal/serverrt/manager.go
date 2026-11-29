@@ -1,7 +1,7 @@
 // Package serverrt runs Minecraft servers as native Java processes on the panel host
 // (the "local" node). The agent will reuse the same logic on remote nodes.
 //
-// Servers outlive the panel: output goes to <server>/.craterium/console.log, commands
+// Servers outlive the panel: output goes to <data>/run/<id>/console.log, commands
 // go through a FIFO (Unix), and a pidfile lets a restarted panel reconnect.
 package serverrt
 
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -73,6 +74,7 @@ type Manager struct {
 	api    *craterapi.Client
 	log    *slog.Logger
 	dir    string // base folder: <data>/servers
+	runDir string // <data>/run, the panel's own per-server state (0700)
 	javas  []protocol.JavaRuntime
 	apiURL func(context.Context) string
 
@@ -115,17 +117,25 @@ type instance struct {
 
 // New creates a manager. apiURL returns the Craterium API currently configured.
 func New(st *store.Store, api *craterapi.Client, log *slog.Logger, dataDir string, javas []protocol.JavaRuntime, apiURL func(context.Context) string) *Manager {
-	return &Manager{
-		st: st, api: api, log: log, dir: filepath.Join(dataDir, "servers"), javas: javas, apiURL: apiURL,
+	m := &Manager{
+		st: st, api: api, log: log, dir: filepath.Join(dataDir, "servers"), runDir: filepath.Join(dataDir, "run"),
+		javas: javas, apiURL: apiURL,
 		insts: map[string]*instance{},
 	}
+	if err := os.MkdirAll(m.runDir, 0o700); err == nil {
+		_ = os.Chmod(m.runDir, 0o700)
+	}
+	return m
 }
 
 // Dir is the folder holding a server's files.
 func (m *Manager) Dir(id string) string { return filepath.Join(m.dir, id) }
 
-// meta is Craterium's own folder inside a server: console log, pidfile, stdin FIFO.
-func (m *Manager) meta(id string) string { return filepath.Join(m.Dir(id), ".craterium") }
+// meta is Craterium's own folder for a server: console log, pidfile, stdin FIFO.
+// It is outside the server folder on purpose: the server (a plugin, or anything
+// in its container) can write there, and would replace these files with
+// symlinks to make the panel write or read files elsewhere on the host.
+func (m *Manager) meta(id string) string { return filepath.Join(m.runDir, id) }
 
 func (m *Manager) inst(id string) *instance {
 	m.mu.Lock()
@@ -252,6 +262,7 @@ func (m *Manager) Restore(servers []*store.Server) {
 		switch s.InstallState {
 		case store.InstallInstalled:
 			i.state = StateStopped
+			m.migrateLegacyMeta(s.ID)
 			m.adopt(s, i)
 		case store.InstallFailed:
 			i.state = StateFailed

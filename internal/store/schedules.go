@@ -92,7 +92,7 @@ func (s *Store) Schedule(ctx context.Context, id string) (*Schedule, error) {
 
 // Schedules returns a server's schedules, oldest first.
 func (s *Store) Schedules(ctx context.Context, serverID string) ([]*Schedule, error) {
-	return s.querySchedules(ctx, `WHERE server_id = ? ORDER BY created_at, id`, serverID)
+	return s.querySchedules(ctx, `WHERE server_id = ? ORDER BY created_at, rowid`, serverID)
 }
 
 // EnabledSchedules returns every enabled schedule on every server.

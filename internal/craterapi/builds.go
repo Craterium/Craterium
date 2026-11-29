@@ -1,12 +1,14 @@
 package craterapi
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -78,9 +80,11 @@ func (c *Client) JavaFor(ctx context.Context, baseURL, mcVersion string) (int, e
 // Progress is called while downloading with bytes done and the total (0 if unknown).
 type Progress func(done, total int64)
 
-// Download fetches an artifact into path, following the proxy redirect, and verifies
-// its sha256 when the API provides one. acceptEULA is passed on behalf of the user.
-func (c *Client) Download(ctx context.Context, baseURL string, a *Artifact, acceptEULA bool, path string, progress Progress) error {
+// Download fetches an artifact into the file name inside dir, following the proxy
+// redirect, and verifies its sha256 when the API provides one. acceptEULA is
+// passed on behalf of the user. dir is opened as an os.Root: it is a server
+// folder, and a symlink a server left there must not redirect the download.
+func (c *Client) Download(ctx context.Context, baseURL string, a *Artifact, acceptEULA bool, dir, name string, progress Progress) error {
 	u := a.DownloadURL
 	if strings.HasPrefix(u, "/") {
 		u = baseURL + u
@@ -92,12 +96,20 @@ func (c *Client) Download(ctx context.Context, baseURL string, a *Artifact, acce
 		}
 		u += sep + "accept_eula=true"
 	}
+	if err := secureURL(u); err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", c.userAgent)
-	dl := &http.Client{Timeout: 30 * time.Minute}
+	dl := &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		return secureURL(r.URL.String())
+	}}
 	res, err := dl.Do(req)
 	if err != nil {
 		return err
@@ -106,8 +118,14 @@ func (c *Client) Download(ctx context.Context, baseURL string, a *Artifact, acce
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("download %s: %s", a.FileName, res.Status)
 	}
-	tmp := path + ".part"
-	f, err := os.Create(tmp)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	tmp := name + ".part"
+	_ = root.Remove(tmp)
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
 	if err != nil {
 		return err
 	}
@@ -122,16 +140,16 @@ func (c *Client) Download(ctx context.Context, baseURL string, a *Artifact, acce
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(tmp)
+		root.Remove(tmp)
 		return err
 	}
 	if want := a.Checksums["sha256"]; want != "" {
 		if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, want) {
-			os.Remove(tmp)
+			root.Remove(tmp)
 			return fmt.Errorf("checksum mismatch for %s: got sha256 %s, want %s", a.FileName, got, want)
 		}
 	}
-	return os.Rename(tmp, path)
+	return root.Rename(tmp, name)
 }
 
 type progressReader struct {
@@ -167,4 +185,22 @@ func (c *Client) Raw(ctx context.Context, baseURL, pathAndQuery string) (int, []
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	return res.StatusCode, b, err
+}
+
+// secureURL refuses plain-http downloads, except from this machine (a Craterium
+// API run locally for development): server jars run with the server's rights.
+func secureURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		if h := u.Hostname(); h == "localhost" || net.ParseIP(h).IsLoopback() {
+			return nil
+		}
+	}
+	return fmt.Errorf("refusing to download over %s: %s", cmp.Or(u.Scheme, "no scheme"), u.Redacted())
 }
