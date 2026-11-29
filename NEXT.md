@@ -52,9 +52,22 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 2. ~~**Auto-start on boot**~~ **done** (`serverrt/autostart.go`, "Start with the panel" in server settings; one server at a time, proxies first, waits up to 90 s for each to reach running; verified with a real Paper 26.3): per-server flag (migration **00006**), start flagged servers on panel start when they are not running (after `Restore`), staggered; UI toggle in Settings.
 3. **Backups and schedules** (agent, migration **00007**): tar.zst (`klauspost/compress`) to `<data>/backups/<server>`, consistent snapshot (`save-off`, `save-all flush`, archive, `save-on`), retention, restore (stop, safety backup, replace, keep `.craterium`), optional S3; one scheduler for backups, restarts and commands; UI tab.
 4. ~~**CI and releases**~~ **done 2026-11-29** (see "Releases and CI" in docs/decisions.md and "Before the first release" below).
-5. **Panel in Docker** (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
+5. ~~**Panel in Docker**~~ **done 2026-11-29** (see "Panel in Docker: status" below) (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
 6. **Security review** (agent, read-only): auth/sessions/CSRF, files sandbox, Docker socket and container config, proxy (bans, PROXY header, limbo), config editor; report findings with file:line.
 7. **The agent** (separate repo `Craterium/Agent`, the user creates it empty): extract the shared runtime from `internal/serverrt` first, then the agent; then proxy routing to remote nodes.
+
+### Panel in Docker: status (2026-11-29)
+
+Verified end to end in the sandbox with the image built from `Dockerfile` and `docker-compose.yml`: build; compose with the host socket; data dir mapped automatically (different path `./data:/data`, same path inside and outside, explicit `docker_data_dir`, anonymous volume); hostinfo sees Docker inside the container; Paper 1.21.11 in Docker created through the API, installed (falls back to `eclipse-temurin:21-jre` because `ghcr.io/craterium/java` is not published), started, status ping through the panel's proxy with PROXY v2 (a direct connection without the header is refused), console commands, graceful stop, re-adoption after `docker restart` and after recreating the panel container (log appended, console reattached), delete of a running server (container and folder gone). The panel was tested as root (folders chowned to 10001) and as `user: 1000:1000` + `group_add` (servers run as 1000). Both networking modes were tested: host networking with the isolated `craterium` network (another container on it cannot reach a server), and the bridge fallback with `craterium-panel`. Design: docs/decisions.md, "Panel in Docker".
+
+How to run: `docker compose up -d` with the shipped compose file (host networking; set `CRATERIUM_SERVER_PUBLIC_URL`). Sandbox build: Docker Hub rate-limits anonymous pulls (pull `node:24-alpine` from `mirror.gcr.io/library/...` and tag it), and TLS goes through the sandbox's intercepting proxy, so build local base images with the CA appended and pass `--network host --build-arg GO_VERSION=<tag> --build-arg NODE_VERSION=<tag>`. The panel container also needs a relay to the host-loopback HTTPS proxy to reach the Craterium API.
+
+Still open:
+- Not verified here: a real player login through the proxy (no client), Docker Desktop (macOS/Windows), rootless Docker and Podman (the self-detection skips daemons that do not know the container), SELinux hosts (bind mounts may need `:z`).
+- When Docker is turned off because the data dir is on no mount, the API still says "Docker is not available on this node. Install Docker …": surface the real reason (the log has it).
+- The bridge fallback cannot see host ports, so with the proxy **off** a port clash only shows on start.
+- Every start of a server without a custom image tries to pull `ghcr.io/craterium/java` first and falls back: one registry round trip per start until the images are published.
+- A server container can still reach the panel's own ports on the host (as with a native panel); bind the panel to 127.0.0.1 behind a reverse proxy if that matters.
 
 ## After that (priority order)
 
@@ -90,5 +103,5 @@ Run the first release as a pre-release (`v0.1.0-rc.1`) to check the workflow bef
 - **Windows:** `x/sys` does not wrap `GetSystemTimes`/`GlobalMemoryStatusEx`, so `internal/hostinfo` calls kernel32 directly. Reconnected servers on Windows cannot receive console commands (no FIFO) and are killed instead of stopped gracefully.
 - **A force-killed panel leaves servers running on purpose** (they are reconnected next start). When testing, check `netstat -ano | grep :30000`.
 - **Dev mode** (`-dev`, `make dev`) seeds `dev` / `craterium-dev`, refuses non-localhost `public_url`, and exposes `/api/v1/dev/login`. Never expose it.
-- **Docker in this cloud sandbox:** start `dockerd` by hand; containers have no internet (the sandbox's HTTPS proxy is on the host loopback), so Paper's first start cannot download the Mojang jar. Copy `cache/` from a native server of the same version.
+- **Docker in this cloud sandbox:** start `dockerd` by hand; containers have no internet (the sandbox's HTTPS proxy is on the host loopback), so Paper's first start cannot download the Mojang jar. Copy `cache/`, `libraries/` and `versions/` from a native server of the same version. Other agents may run servers on host ports 30000+ at the same time. For image builds, see "Panel in Docker: status".
 - **Version-control rules:** commits use `git commit -s` and carry no `Co-Authored-By` trailer.
