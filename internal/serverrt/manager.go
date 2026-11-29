@@ -107,6 +107,7 @@ type instance struct {
 	stopping bool
 	stopCmd  string // "stop" for game servers, "end" for proxies
 	adopted  bool   // started by an earlier panel process
+	held     string // why Start is refused for now (see Hold); "" = not held
 
 	proxyProtocol bool   // expects a PROXY v2 header (see ProxyProtocol)
 	containerIP   string // Docker: the container's address on the panel's network (see BackendAddr)

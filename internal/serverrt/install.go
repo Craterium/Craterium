@@ -26,7 +26,7 @@ type Launch struct {
 func (m *Manager) Install(s *store.Server, acceptEULA bool) {
 	i := m.inst(s.ID)
 	i.mu.Lock()
-	if i.state == StateRunning || i.state == StateStarting || i.state == StateStopping || i.state == StateInstalling {
+	if i.state == StateRunning || i.state == StateStarting || i.state == StateStopping || i.state == StateInstalling || i.held != "" {
 		i.mu.Unlock()
 		return
 	}

@@ -43,6 +43,10 @@ func (m *Manager) Start(s *store.Server) error {
 	}
 	i := m.inst(s.ID)
 	i.mu.Lock()
+	if err := i.heldErr(); err != nil {
+		i.mu.Unlock()
+		return err
+	}
 	switch i.state {
 	case StateRunning, StateStarting:
 		i.mu.Unlock()
@@ -414,6 +418,9 @@ func (m *Manager) Kill(id string) error {
 
 // Restart stops (if running) and starts again.
 func (m *Manager) Restart(s *store.Server) error {
+	if err := m.inst(s.ID).heldErr(); err != nil {
+		return err
+	}
 	if st, _ := m.Status(s.ID); st == StateRunning || st == StateStarting {
 		if err := m.Stop(s.ID); err != nil {
 			return err
@@ -492,7 +499,7 @@ func (m *Manager) CanCommand(id string) bool {
 
 // Delete stops the server and removes its files.
 func (m *Manager) Delete(ctx context.Context, id string) error {
-	if st, _ := m.Status(id); st == StateInstalling {
+	if st, _ := m.Status(id); st == StateInstalling || m.Held(id) != "" {
 		return ErrBusy
 	}
 	_ = m.Kill(id)
