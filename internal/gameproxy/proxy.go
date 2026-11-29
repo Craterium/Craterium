@@ -62,7 +62,12 @@ const (
 	holdTimeout = 25 * time.Second
 	// startTimeout bounds how long a waking server may take before players are told.
 	startTimeout = 3 * time.Minute
-	maxPerIP     = 16
+	// maxPerIP bounds connections from one IPv4 address or one IPv6 /64 (one
+	// host usually owns the whole /64).
+	maxPerIP = 16
+	// maxConns bounds all connections, players included, so a flood from many
+	// addresses cannot take the panel process down with it.
+	maxConns = 8192
 )
 
 type Proxy struct {
@@ -74,7 +79,8 @@ type Proxy struct {
 	LimboSupports func(protocol int32) bool
 
 	mu       sync.Mutex
-	perIP    map[netip.Addr]int
+	perIP    map[netip.Addr]int // by limitKey
+	total    int
 	players  map[string]int       // forwarded logins per server
 	idleFrom map[string]time.Time // when a running server last had no players
 
@@ -128,23 +134,37 @@ func addrOf(a net.Addr) netip.AddrPort {
 	return ap
 }
 
+// limitKey is what the per-address limit counts: the IPv4 address, or the /64
+// of an IPv6 address.
+func limitKey(a netip.Addr) netip.Addr {
+	a = a.Unmap()
+	if a.Is6() {
+		if pf, err := a.Prefix(64); err == nil {
+			return pf.Addr()
+		}
+	}
+	return a
+}
+
 func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
 	client := addrOf(conn.RemoteAddr())
-	ip := client.Addr().Unmap()
+	ip := limitKey(client.Addr())
 
 	p.mu.Lock()
-	if p.perIP[ip] >= maxPerIP {
+	if p.perIP[ip] >= maxPerIP || p.total >= maxConns {
 		p.mu.Unlock()
 		return
 	}
 	p.perIP[ip]++
+	p.total++
 	p.mu.Unlock()
 	defer func() {
 		p.mu.Lock()
 		if p.perIP[ip]--; p.perIP[ip] <= 0 {
 			delete(p.perIP, ip)
 		}
+		p.total--
 		p.mu.Unlock()
 	}()
 

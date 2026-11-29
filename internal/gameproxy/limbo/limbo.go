@@ -40,6 +40,10 @@ type IDs struct {
 	PlayDisconnect, PlayTeleportAck                        int32
 }
 
+// maxClientPacket bounds what the limbo reads from a client (a plugin message
+// is at most 32 KiB).
+const maxClientPacket = 64 << 10
+
 // Supports reports whether the limbo knows this protocol version.
 func Supports(protocol int32) bool {
 	_, ok := protocols[protocol]
@@ -51,6 +55,8 @@ var (
 	MaxWait = 3 * time.Minute
 	// keepAliveEvery is well under the client's 30 s read timeout.
 	keepAliveEvery = 10 * time.Second
+	// clientSilence ends a limbo connection that sent nothing for this long.
+	clientSilence = 45 * time.Second
 	// updateEvery is how often the dialog is redrawn with the elapsed time.
 	updateEvery = 5 * time.Second
 )
@@ -84,7 +90,10 @@ func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Hand
 	go func() {
 		defer close(gone)
 		for {
-			if _, err := gameproxy.ReadPacket(br, gameproxy.MaxPacket); err != nil {
+			// the client answers the keep-alive every 10 s; a silent one is gone.
+			// Its packets here are small (settings, brand, keep-alives, movement).
+			_ = conn.SetReadDeadline(time.Now().Add(clientSilence))
+			if _, err := gameproxy.ReadPacket(br, maxClientPacket); err != nil {
 				return
 			}
 		}

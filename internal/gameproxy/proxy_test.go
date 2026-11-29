@@ -474,3 +474,31 @@ func TestStatusMOTD(t *testing.T) {
 		}
 	}
 }
+
+func TestLimitKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"203.0.113.7":             "203.0.113.7",
+		"::ffff:203.0.113.7":      "203.0.113.7",
+		"2001:db8:1:2:aaaa::1":    "2001:db8:1:2::",
+		"2001:db8:1:2:ffff:1:2:3": "2001:db8:1:2::",
+		"2001:db8:1:3::1":         "2001:db8:1:3::",
+	} {
+		if got := limitKey(netip.MustParseAddr(in)).String(); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}
+
+// A packet announced as large is read as it arrives: a short body is an error
+// and the full one comes back intact.
+func TestReadPacketLarge(t *testing.T) {
+	body := append([]byte{0x05}, bytes.Repeat([]byte{7}, 100_000)...)
+	frame := append(AppendVarInt(nil, int32(len(body))), body...)
+	p, err := ReadPacket(bufio.NewReader(bytes.NewReader(frame)), MaxPacket)
+	if err != nil || p.ID != 5 || len(p.Data) != 100_000 {
+		t.Fatalf("got id %d, %d bytes, %v", p.ID, len(p.Data), err)
+	}
+	if _, err := ReadPacket(bufio.NewReader(bytes.NewReader(frame[:5000])), MaxPacket); err == nil {
+		t.Fatal("a truncated packet was accepted")
+	}
+}

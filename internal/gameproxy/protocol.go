@@ -10,6 +10,7 @@ package gameproxy
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -84,9 +85,22 @@ func ReadPacket(r *bufio.Reader, max int) (Packet, error) {
 	if n <= 0 || int(n) > max {
 		return Packet{}, ErrTooLarge
 	}
-	buf := make([]byte, n)
-	if _, err := io.ReadFull(r, buf); err != nil {
-		return Packet{}, err
+	// allocate as the bytes arrive, not up front: a client announcing a large
+	// packet and then stalling must not hold max bytes per connection
+	var buf []byte
+	if n <= 4096 {
+		buf = make([]byte, n)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return Packet{}, err
+		}
+	} else {
+		var b bytes.Buffer
+		if m, err := b.ReadFrom(io.LimitReader(r, int64(n))); err != nil {
+			return Packet{}, err
+		} else if m < int64(n) {
+			return Packet{}, io.ErrUnexpectedEOF
+		}
+		buf = b.Bytes()
 	}
 	br := &sliceReader{b: buf}
 	id, err := ReadVarInt(br)
