@@ -1,0 +1,129 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # reused by release.yml so a tag is only published after the same checks pass
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          out=$(gofmt -l cmd internal pkg tools)
+          if [ -n "$out" ]; then echo "not gofmt'ed:"; echo "$out"; exit 1; fi
+      - name: go mod tidy
+        run: go mod tidy -diff
+      - run: go vet ./...
+      # release targets with their own code paths (internal/hostinfo calls kernel32 on Windows)
+      - name: go vet (windows, darwin)
+        run: |
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=darwin GOARCH=arm64 go vet ./...
+      - run: go test -race -cover ./...
+
+  # web UI checks, third-party notices, and the binary with the UI embedded
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # web/icons
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: npm ci
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: svelte-check
+        working-directory: web
+        run: npm run check
+      # a source-mapped build shows which npm packages really end up in the bundle
+      - name: build with source maps
+        working-directory: web
+        run: npx vite build --sourcemap true
+      - name: third-party notices up to date and licenses allowed
+        run: go run ./tools/notices -check -bundle web/.svelte-kit/output/client
+      - name: build UI
+        working-directory: web
+        run: npm run build
+      - name: build binary with the UI embedded
+        run: |
+          find internal/webui/dist -mindepth 1 ! -name .gitkeep -exec rm -rf {} +
+          cp -r web/build/. internal/webui/dist/
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=ci-${GITHUB_SHA::12}" -o bin/craterium ./cmd/craterium
+      - name: smoke test
+        run: |
+          ./bin/craterium -version
+          CRATERIUM_DATA_DIR="$RUNNER_TEMP/data" CRATERIUM_SERVER_ADDR=127.0.0.1:18420 CRATERIUM_PROXY_ADDR=127.0.0.1:18565 \
+            ./bin/craterium -config "$RUNNER_TEMP/config.toml" > "$RUNNER_TEMP/panel.log" 2>&1 &
+          for i in $(seq 1 30); do
+            if ./bin/craterium -healthcheck 127.0.0.1:18420; then break; fi
+            sleep 1
+          done
+          ./bin/craterium -healthcheck 127.0.0.1:18420
+          # the embedded SPA is served, not the empty placeholder
+          curl -fsS http://127.0.0.1:18420/ | grep -q '_app/immutable/'
+      - name: panel log
+        if: failure()
+        run: cat "$RUNNER_TEMP/panel.log" || true
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # web/icons
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # node and go stages run on the build host (--platform=$BUILDPLATFORM) and cross-compile,
+      # so no QEMU is needed for arm64
+      - name: build (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          build-args: VERSION=ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: build amd64 for smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: craterium:smoke
+          cache-from: type=gha
+      - name: smoke test
+        run: |
+          docker run -d --name smoke -p 18420:8420 -v smoke:/data craterium:smoke
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18420/healthz; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18420/healthz
+          curl -fsS http://127.0.0.1:18420/ | grep -q '_app/immutable/'
+          docker run --rm -v smoke:/data busybox test -f /data/config.toml
+          test "$(docker inspect -f '{{.State.Running}}' smoke)" = true
+      - name: smoke test logs
+        if: failure()
+        run: docker logs smoke || true
