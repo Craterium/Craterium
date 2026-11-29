@@ -22,7 +22,7 @@ DIST    := internal/webui/dist
 
 .DEFAULT_GOAL := help
 .PHONY: help dev craterium creterium dev-fresh dev-onboarding dev-panel dev-panel-onboarding dev-ui dev-all api website \
-        web web-deps build run test vet fmt check docker icons clean
+        web web-deps build run test vet fmt check notices docker icons clean
 
 help: ## show this help
 	@grep -hE '^[a-z -]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[1m%-22s\033[0m %s\n", $$1, $$2}'
@@ -93,12 +93,16 @@ vet:
 fmt: ## format Go and web code
 	gofmt -s -w cmd internal pkg
 
-check: vet test ## vet, Go tests and svelte-check
+check: vet test web-deps ## vet, Go tests, third-party notices up to date, svelte-check
+	go run ./tools/notices -check
 	cd web && npm run check
+
+notices: web-deps ## regenerate THIRD_PARTY_NOTICES.txt (fails on licenses not compatible with AGPL-3.0)
+	go run ./tools/notices
 
 docker: ## local image craterium:latest
 	docker build --build-arg VERSION=$(VERSION) -t craterium:latest .
 
 clean:
-	rm -rf bin web/build web/.svelte-kit
+	rm -rf bin dist web/build web/.svelte-kit
 	find $(DIST) -mindepth 1 ! -name .gitkeep -exec rm -rf {} +
