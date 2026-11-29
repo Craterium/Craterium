@@ -539,6 +539,26 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 	}
 	u := userFrom(r)
 	canWrite := u.Role == store.RoleAdmin || u.Role == store.RoleOperator
+	ss, _ := r.Context().Value(ctxSession).(*store.Session)
+	if ss == nil {
+		problem(w, http.StatusUnauthorized, "Sign in first.")
+		return
+	}
+	// a socket stays open for hours: logout, a password change, a demotion or a
+	// deleted user must end it (security review M2). Checked before every
+	// command and on every ping.
+	// a changed role closes the socket; the console reconnects with the new rights
+	allowed := func() bool {
+		cur, err := s.store.SessionByHash(context.WithoutCancel(r.Context()), ss.TokenHash)
+		if err != nil || cur.MFAPending || cur.UserID != u.ID {
+			return false
+		}
+		now, err := s.store.UserByID(context.WithoutCancel(r.Context()), u.ID)
+		if err != nil {
+			return false
+		}
+		return (now.Role == store.RoleAdmin || now.Role == store.RoleOperator) == canWrite
+	}
 
 	var patterns []string
 	for _, o := range append(s.allowedOrigins(r), requestOrigin(r)) {
@@ -573,6 +593,10 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if msg.Type == "command" && canWrite && len(msg.Line) <= 1024 {
+				if !allowed() {
+					ws.Close(websocket.StatusPolicyViolation, "signed out or rights changed")
+					return
+				}
 				if err := s.rt.Command(v.ID, msg.Line); err == nil {
 					s.store.Audit(context.WithoutCancel(ctx), u.ID, "server.command", v.ID, msg.Line)
 				} else if !errors.Is(err, serverrt.ErrNotRunning) {
@@ -593,6 +617,10 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-ping.C:
+			if !allowed() {
+				ws.Close(websocket.StatusPolicyViolation, "signed out or rights changed")
+				return
+			}
 			if err := ws.Ping(ctx); err != nil {
 				return
 			}
