@@ -44,6 +44,18 @@ Decisions are in docs/decisions.md ("Networking"). Done and pushed:
 2. After every Minecraft release: `go run ./tools/limbogen -java <java25>` (ids and recordings, ~5 min), then compare the play-packet layouts (ClientboundLoginPacket, CommonPlayerSpawnInfo, ClientboundPlayerPositionPacket/PositionMoveRotation, titles, transfer) with `javap -c -p` against the previous release and raise `maxVerifiedWorld` in `limbo/world.go`.
 3. ~~Serve the limbo data from the Craterium API~~: skipped for now (user, 2026-11-25); the data stays compiled in, one panel release per Minecraft version.
 
+## Now (user, 2026-11-29): the road to a first usable release, in this order
+
+The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 run as parallel agents in git worktrees (I merge their commits onto main, no pushed branches); 7 last.
+
+1. **Operator text** (`web/src/routes/users/+page.svelte`): it says operators manage "the servers they are added to", but operators can start/stop, use the console, and edit files/config/CoC of **every** server (see `internal/httpapi/server.go` routes). Fix the text now; per-server permissions come later.
+2. **Auto-start on boot**: per-server flag (migration **00006**), start flagged servers on panel start when they are not running (after `Restore`), staggered; UI toggle in Settings.
+3. **Backups and schedules** (agent, migration **00007**): tar.zst (`klauspost/compress`) to `<data>/backups/<server>`, consistent snapshot (`save-off`, `save-all flush`, archive, `save-on`), retention, restore (stop, safety backup, replace, keep `.craterium`), optional S3; one scheduler for backups, restarts and commands; UI tab.
+4. **CI and releases** (agent): `.github/workflows` mirroring `../api/.github` (pins only from there or verified with `git ls-remote`), go vet/test, svelte-check, GoReleaser binaries, signed multi-arch panel image, port `../api/tools/notices` for `THIRD_PARTY_NOTICES` and the AGPL-compatibility check.
+5. **Panel in Docker** (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
+6. **Security review** (agent, read-only): auth/sessions/CSRF, files sandbox, Docker socket and container config, proxy (bans, PROXY header, limbo), config editor; report findings with file:line.
+7. **The agent** (separate repo `Craterium/Agent`, the user creates it empty): extract the shared runtime from `internal/serverrt` first, then the agent; then proxy routing to remote nodes.
+
 ## After that (priority order)
 
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
