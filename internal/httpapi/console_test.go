@@ -49,3 +49,16 @@ func TestConsoleClosesAfterLogout(t *testing.T) {
 		return
 	}
 }
+
+func TestAuditCommand(t *testing.T) {
+	for in, want := range map[string]string{
+		"say hello":                   "say hello",
+		"authme register bob hunter2": "authme [arguments hidden]",
+		"/changepassword old new":     "/changepassword [arguments hidden]",
+		"login":                       "login",
+	} {
+		if got := auditCommand(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

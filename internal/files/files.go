@@ -46,7 +46,7 @@ func Clean(p string) (string, error) {
 	if p == "" {
 		return ".", nil
 	}
-	if first, _, _ := strings.Cut(p, "/"); first == metaDir {
+	if first, _, _ := strings.Cut(p, "/"); strings.EqualFold(first, metaDir) {
 		return "", ErrHidden
 	}
 	return p, nil
@@ -101,7 +101,7 @@ func List(root *os.Root, p string) ([]Entry, error) {
 	}
 	out := make([]Entry, 0, len(infos))
 	for _, fi := range infos {
-		if p == "." && fi.Name() == metaDir {
+		if p == "." && strings.EqualFold(fi.Name(), metaDir) {
 			continue
 		}
 		out = append(out, entryOf(p, fi))
@@ -299,7 +299,7 @@ func Search(root *os.Root, q string, limit int) ([]Entry, error) {
 		if err != nil {
 			return nil // unreadable folder: skip
 		}
-		if p == metaDir {
+		if strings.EqualFold(p, metaDir) {
 			return fs.SkipDir
 		}
 		if p != "." && strings.Contains(strings.ToLower(d.Name()), q) {

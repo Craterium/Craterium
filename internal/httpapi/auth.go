@@ -45,8 +45,19 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Username = strings.TrimSpace(in.Username)
 	ip := truncatedIP(r)
-	if !s.loginLimit.Allow("ip:"+ip) || !s.loginLimit.Allow("user:"+strings.ToLower(in.Username)) {
+	name := strings.ToLower(in.Username)
+	// per address, per account from that address, and per account overall with
+	// a much larger budget: someone hammering an account from one address
+	// cannot lock its owner out, a distributed guesser is still slowed down
+	if !s.loginLimit.Allow("ip:"+ip) || !s.loginLimit.Allow("user:"+name+"|"+ip) || !s.accountLimit.Allow(name) {
 		problem(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+		return
+	}
+	// argon2id takes 64 MiB per check: bound how many run at once
+	select {
+	case s.hashSlots <- struct{}{}:
+		defer func() { <-s.hashSlots }()
+	case <-r.Context().Done():
 		return
 	}
 	u, err := s.store.UserByUsername(r.Context(), in.Username)
@@ -95,6 +106,8 @@ func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.checkTOTP(r.Context(), u, in.Code) {
+		// the password was right: worth a trace in the audit log
+		s.store.Audit(r.Context(), u.ID, "login.totp_failed", "", truncatedIP(r))
 		problem(w, http.StatusUnauthorized, "That code is not valid. Codes change every 30 seconds.")
 		return
 	}

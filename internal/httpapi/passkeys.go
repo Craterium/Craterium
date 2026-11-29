@@ -81,9 +81,14 @@ type ceremony struct {
 }
 
 type ceremonyStore struct {
-	mu sync.Mutex
-	m  map[string]ceremony
+	mu        sync.Mutex
+	m         map[string]ceremony
+	lastSweep time.Time
 }
+
+// maxCeremonies bounds the store: beginning a passkey login needs no account,
+// so anyone can add entries.
+const maxCeremonies = 10000
 
 func newCeremonyStore() *ceremonyStore { return &ceremonyStore{m: map[string]ceremony{}} }
 
@@ -91,10 +96,22 @@ func (c *ceremonyStore) put(v ceremony) string {
 	id, _ := auth.NewToken("")
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for k, e := range c.m {
-		if time.Now().After(e.until) {
-			delete(c.m, k)
+	now := time.Now()
+	if now.Sub(c.lastSweep) > 10*time.Second || len(c.m) >= maxCeremonies {
+		c.lastSweep = now
+		for k, e := range c.m {
+			if now.After(e.until) {
+				delete(c.m, k)
+			}
 		}
+	}
+	// still full: drop an arbitrary entry (map order is random), so a flood
+	// cannot lock everyone out for the whole ceremony lifetime
+	for k := range c.m {
+		if len(c.m) < maxCeremonies {
+			break
+		}
+		delete(c.m, k)
 	}
 	c.m[id] = v
 	return id
@@ -224,6 +241,10 @@ func (s *Server) deletePasskey(w http.ResponseWriter, r *http.Request) {
 // ---- passwordless login ----
 
 func (s *Server) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) {
+	if !s.loginLimit.Allow("pkbegin:" + truncatedIP(r)) {
+		problem(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+		return
+	}
 	wa, err := s.webAuthn(r)
 	if err != nil {
 		s.internal(w, r, err)

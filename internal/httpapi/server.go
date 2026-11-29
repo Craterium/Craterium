@@ -38,8 +38,10 @@ type Server struct {
 	version string
 	ips     *clientIPs
 
-	loginLimit *auth.Limiter
-	setupLimit *auth.Limiter
+	loginLimit   *auth.Limiter
+	accountLimit *auth.Limiter
+	hashSlots    chan struct{} // concurrent password checks during login
+	setupLimit   *auth.Limiter
 
 	mu        sync.Mutex
 	setupCode string
@@ -69,9 +71,12 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		cfg: cfg, store: st, hub: hub, log: log, version: version, ips: ips,
 		api:        craterapi.New(version),
 		loginLimit: auth.NewLimiter(10, 30*time.Second),
-		setupLimit: auth.NewLimiter(5, time.Minute),
-		ceremonies: newCeremonyStore(),
-		totpSetup:  &pendingTOTP{m: map[string]pendingSecret{}},
+		// an account over all addresses: 100 tries, then one every 10 s
+		accountLimit: auth.NewLimiter(100, 10*time.Second),
+		hashSlots:    make(chan struct{}, 4),
+		setupLimit:   auth.NewLimiter(5, time.Minute),
+		ceremonies:   newCeremonyStore(),
+		totpSetup:    &pendingTOTP{m: map[string]pendingSecret{}},
 	}, nil
 }
 

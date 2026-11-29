@@ -598,7 +598,7 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if err := s.rt.Command(v.ID, msg.Line); err == nil {
-					s.store.Audit(context.WithoutCancel(ctx), u.ID, "server.command", v.ID, msg.Line)
+					s.store.Audit(context.WithoutCancel(ctx), u.ID, "server.command", v.ID, auditCommand(msg.Line))
 				} else if !errors.Is(err, serverrt.ErrNotRunning) {
 					_ = wsjson.Write(ctx, ws, serverrt.Event{Type: "line", Line: "[31m" + err.Error() + "[0m"})
 				}
@@ -687,4 +687,22 @@ func (s *Server) proxyChanged() {
 	if s.proxy != nil {
 		s.proxy.Invalidate()
 	}
+}
+
+// secretCommands take a password as an argument (AuthMe and similar login
+// plugins). The audit log keeps only their name.
+var secretCommands = map[string]bool{
+	"login": true, "l": true, "log": true, "register": true, "reg": true,
+	"changepassword": true, "changepass": true, "changepw": true, "cp": true,
+	"authme": true, "unregister": true, "unreg": true, "password": true, "passwd": true,
+}
+
+// auditCommand is a console command as written to the audit log.
+func auditCommand(line string) string {
+	line = strings.TrimSpace(line)
+	name, _, hasArgs := strings.Cut(line, " ")
+	if hasArgs && secretCommands[strings.ToLower(strings.TrimPrefix(name, "/"))] {
+		return name + " [arguments hidden]"
+	}
+	return line
 }

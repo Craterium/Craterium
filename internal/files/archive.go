@@ -126,7 +126,7 @@ func (w *extractor) target(name string) (string, error) {
 	if w.dest != "." {
 		c = w.dest + "/" + c
 	}
-	if first, _, _ := strings.Cut(c, "/"); first == metaDir {
+	if first, _, _ := strings.Cut(c, "/"); strings.EqualFold(first, metaDir) {
 		return "", ErrHidden
 	}
 	return c, nil
@@ -207,7 +207,7 @@ func Zip(root *os.Root, paths []string, out io.Writer) error {
 			if err != nil {
 				return err
 			}
-			if p == metaDir {
+			if strings.EqualFold(p, metaDir) {
 				return fs.SkipDir
 			}
 			rel := strings.TrimPrefix(p, base+"/")
