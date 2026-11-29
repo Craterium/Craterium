@@ -70,7 +70,7 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 3. ~~**Backups and schedules**~~ **done 2026-11-29** (migration 00007, see "Backups and schedules: done" below).
 4. ~~**CI and releases**~~ **done 2026-11-29** (see "Releases and CI" in docs/decisions.md and "Before the first release" below).
 5. ~~**Panel in Docker**~~ **done 2026-11-29** (see "Panel in Docker: status" below) (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
-6. **Security review** (agent, read-only): auth/sessions/CSRF, files sandbox, Docker socket and container config, proxy (bans, PROXY header, limbo), config editor; report findings with file:line.
+6. ~~**Security review**~~ **done 2026-11-29**, fixes in (see "Security review: status" below).
 7. **The agent** (separate repo `Craterium/Agent`, the user creates it empty): extract the shared runtime from `internal/serverrt` first, then the agent; then proxy routing to remote nodes.
 
 ### Panel in Docker: status (2026-11-29)
@@ -85,6 +85,21 @@ Still open:
 - The bridge fallback cannot see host ports, so with the proxy **off** a port clash only shows on start.
 - Every start of a server without a custom image tries to pull `ghcr.io/craterium/java` first and falls back: one registry round trip per start until the images are published.
 - A server container can still reach the panel's own ports on the host (as with a native panel); bind the panel to 127.0.0.1 behind a reverse proxy if that matters.
+
+### Security review: status (2026-11-29)
+
+The report (`/home/user/craterium-security-review.md`, outside the repo) found 1 critical, 1 high, 3 medium, 10 low. Fixed on main, with tests:
+
+- **C1** container escape through symlinks/forged pidfile in `<server>/.craterium`: state moved to `<data>/run/<id>` (0700), all panel file access in server folders via `os.Root`, legacy folder migrated safely, pidfile kind must match the runtime.
+- **H1** native runtime = panel user: file writes on native servers are admin-only (user's choice), Docker is the wizard default, native servers get a minimal environment.
+- **M1** dev mode: loopback only (listen address and Host header), open redirect fixed. **M2** console sockets re-check session and role. **M3** proxy: IPv6 /64 limit, global cap, lazy packet allocation, limbo read limits and deadline.
+- **L1** login limits per account+address plus a large per-account budget, 4 concurrent argon2 checks, failed TOTP audited. **L2** passkey store capped and rate-limited. **L3/L4** done by the panel-in-Docker work (host networking, ICC off on the server network, no broad trusted_proxies). **L5** catalog escapes refused. **L6** `.craterium` case-insensitive. **L7** DB 0600, minimal JVM env, login-plugin commands redacted in the audit log. **L8** https-only downloads (loopback http allowed). **L9** image ref path-escaped.
+
+Still open:
+- **L8 rest:** downloads without a sha256 from the API are accepted; refuse them unless an admin confirms.
+- **L10:** turning TOTP off needs only the password. Requiring a code needs an admin "reset authenticator" for lost phones first (does not exist yet).
+- HSTS only behind a trusted proxy; Host header is not validated against `public_url` outside dev mode (cookies are host-bound, so rebinding gets no session; setup still needs the setup code).
+- Not assessed: govulncheck (add to CI), Windows/macOS behavior, load tests of the proxy, the agent (not written).
 
 ## After that (priority order)
 
