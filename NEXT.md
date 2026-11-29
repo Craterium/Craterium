@@ -51,7 +51,7 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 1. ~~**Operator text**~~ **done** (`web/src/routes/users/+page.svelte`): it says operators manage "the servers they are added to", but operators can start/stop, use the console, and edit files/config/CoC of **every** server (see `internal/httpapi/server.go` routes). Fix the text now; per-server permissions come later.
 2. ~~**Auto-start on boot**~~ **done** (`serverrt/autostart.go`, "Start with the panel" in server settings; one server at a time, proxies first, waits up to 90 s for each to reach running; verified with a real Paper 26.3): per-server flag (migration **00006**), start flagged servers on panel start when they are not running (after `Restore`), staggered; UI toggle in Settings.
 3. **Backups and schedules** (agent, migration **00007**): tar.zst (`klauspost/compress`) to `<data>/backups/<server>`, consistent snapshot (`save-off`, `save-all flush`, archive, `save-on`), retention, restore (stop, safety backup, replace, keep `.craterium`), optional S3; one scheduler for backups, restarts and commands; UI tab.
-4. **CI and releases** (agent): `.github/workflows` mirroring `../api/.github` (pins only from there or verified with `git ls-remote`), go vet/test, svelte-check, GoReleaser binaries, signed multi-arch panel image, port `../api/tools/notices` for `THIRD_PARTY_NOTICES` and the AGPL-compatibility check.
+4. ~~**CI and releases**~~ **done 2026-11-29** (see "Releases and CI" in docs/decisions.md and "Before the first release" below).
 5. **Panel in Docker** (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
 6. **Security review** (agent, read-only): auth/sessions/CSRF, files sandbox, Docker socket and container config, proxy (bans, PROXY header, limbo), config editor; report findings with file:line.
 7. **The agent** (separate repo `Craterium/Agent`, the user creates it empty): extract the shared runtime from `internal/serverrt` first, then the agent; then proxy routing to remote nodes.
@@ -64,7 +64,21 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 4. **Backups and schedules** (node disk plus optional S3, tar.zst via `klauspost/compress`, retention, restore, timed restarts and commands).
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
 6. **Per-server metrics** (CPU, RAM, Spark for TPS and players) with rollups (10 s for 24 h, 1 min for 7 d, 1 h for 1 y), **per-server permissions** (presets plus individual rights), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
-8. Release work: CI, GoReleaser, signed images (mirror `API/.github`), a license check that all dependencies are AGPL-compatible, `THIRD_PARTY_NOTICES`.
+8. ~~Release work~~ **done 2026-11-29**: CI, GoReleaser, signed images, `THIRD_PARTY_NOTICES.txt` and the AGPL license check.
+
+## Before the first release (on GitHub, by the user)
+
+CI and releases are in `.github/` but have never run: nothing could be tested on GitHub from the sandbox. On `Craterium/Craterium`:
+
+1. **Actions:** Settings, Actions, General: allow actions (all, or GitHub plus the pinned `docker/*`, `sigstore/*`, `goreleaser/*`, `aquasecurity/*`, `github/codeql-action`). Leave "Workflow permissions" at read-only; the workflows ask for `packages: write`, `contents: write` and `id-token: write` themselves.
+2. **Dependabot:** Settings, Code security: enable Dependabot version updates (config in `.github/dependabot.yml`) and alerts.
+3. **Code scanning** must be available for the Trivy upload (free for public repos); otherwise that step fails after the image is already pushed and signed.
+4. **Icons submodule:** `Craterium/icons` must be public, or the checkout in CI fails (the default token cannot read other private repos).
+5. **First release:** push a tag (`git tag v0.1.0 && git push origin v0.1.0`). Then in the org's Packages, open `craterium`, Package settings: **change visibility to public** and link it to the repo (so `docker compose pull` works without login).
+6. **Branch protection** for `main` (Settings, Rules): block force pushes and deletion; protect `v*` tags against deletion. (Work is committed straight to `main`, so do not require pull requests; require the status checks `go`, `web` and `docker` only if direct pushes stay allowed for maintainers.)
+7. Dependabot PRs that change Go or npm dependencies fail the notices check until someone runs `make notices` and commits `THIRD_PARTY_NOTICES.txt` on the PR branch (same as in the API repo).
+
+Run the first release as a pre-release (`v0.1.0-rc.1`) to check the workflow before announcing anything.
 
 ## Gotchas learned the hard way
 
@@ -72,7 +86,7 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 - **TypeScript is pinned to 6**: `svelte-check` does not support 7 yet.
 - **Icons** come from the `web/icons` git submodule (Craterium/icons) through its sprites; run `git submodule update --init` (or `make icons`) after cloning. The five status glyphs are not in that repo, so they live in `web/static/brand/status/`. Render icons at multiples of 12 px only.
 - **Design rules:** pixel-brutalist and Minecraft-like. Flat surfaces, 2px borders, hard offset shadows. No hairlines, glows, gradients (except the slider track's hard color stop), blur, or animated logos.
-- **Tests:** `make check` runs go vet, Go tests and svelte-check. The end-to-end test in `internal/httpapi/flow_test.go` covers setup, TOTP login, nodes and a fake agent.
+- **Tests:** `make check` runs go vet, Go tests, the third-party notices check and svelte-check. After changing Go or npm dependencies run `make notices` and commit `THIRD_PARTY_NOTICES.txt`; it fails on licenses that are not AGPL-compatible or not recognised (allow list in `tools/notices/main.go`). The end-to-end test in `internal/httpapi/flow_test.go` covers setup, TOTP login, nodes and a fake agent.
 - **Windows:** `x/sys` does not wrap `GetSystemTimes`/`GlobalMemoryStatusEx`, so `internal/hostinfo` calls kernel32 directly. Reconnected servers on Windows cannot receive console commands (no FIFO) and are killed instead of stopped gracefully.
 - **A force-killed panel leaves servers running on purpose** (they are reconnected next start). When testing, check `netstat -ano | grep :30000`.
 - **Dev mode** (`-dev`, `make dev`) seeds `dev` / `craterium-dev`, refuses non-localhost `public_url`, and exposes `/api/v1/dev/login`. Never expose it.

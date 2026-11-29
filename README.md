@@ -47,7 +47,8 @@ make dev                      # panel :8420 + UI dev server :5173
 | `make api` / `make website` | run the sibling `../API` (:8080) or `../Website` (:4321) |
 | `make dev-all` | website, API, panel and UI together; the panel uses the local API |
 | `make build` | `bin/craterium` with the UI embedded |
-| `make check` | go vet, Go tests, svelte-check |
+| `make check` | go vet, Go tests, third-party notices check, svelte-check |
+| `make notices` | regenerate `THIRD_PARTY_NOTICES.txt` after changing dependencies |
 | `make docker` | local image |
 
 Layout: `cmd/craterium` (entry point), `internal/` (HTTP API, auth, store, agent hub, local node), `pkg/protocol` (panel to agent messages, imported by the agent), `web/` (SvelteKit UI).

@@ -102,3 +102,14 @@ After v1: MCP server, companion plugin/mod, CurseForge API.
 
 - `make dev` / `make craterium` start with a seeded admin, `dev` / `craterium-dev`, with onboarding skipped and a `local` node. This only happens with `-dev`, and the panel refuses to start that way when `public_url` is not localhost.
 - `make dev-fresh` starts from an empty database to test onboarding.
+
+## Releases and CI
+
+Set up 2026-11-29, mirroring the Craterium API repo (`.github/workflows`, `.goreleaser.yaml`, `tools/notices`).
+
+- **CI** (`.github/workflows/ci.yml`, on push to main and on pull requests): gofmt, `go mod tidy -diff`, `go vet` (also for Windows and macOS), `go test -race`; svelte-check, the web build, the binary with the UI embedded plus a start-up smoke test; a multi-arch Docker build (no push) and a smoke test of the amd64 image. staticcheck and govulncheck are not run, like in the API repo.
+- **Releases** (`release.yml`, on `v*` tags) run CI first, then:
+  - **Binaries** via GoReleaser for linux/amd64, linux/arm64, windows/amd64 and darwin/arm64 (no Intel Mac, no Windows on ARM, no 32-bit ARM). Archives carry LICENSE, README.md and THIRD_PARTY_NOTICES.txt. `checksums.txt` is signed keyless with cosign (`checksums.txt.sigstore.json`); there is no SBOM for the archives, like in the API repo.
+  - **Image** `ghcr.io/craterium/craterium` for linux/amd64 and linux/arm64, with BuildKit SBOM and provenance (`mode=max`) attestations, signed keyless with cosign by digest, and a Trivy scan uploaded to code scanning (report only). Tags: `1.2.3`, `1.2`, `1` (not for 0.x) and `latest`; pre-releases only get their own tag.
+- **Action pins** are full commit SHAs with the version in a comment, taken from the API and images repos or checked with `git ls-remote`. Dependabot updates them weekly, together with Go modules, npm (TypeScript majors ignored), the icons submodule and Docker base images.
+- **Third-party notices and license check** (`tools/notices`, `make notices`): `THIRD_PARTY_NOTICES.txt` lists the license of every Go module compiled into the binary (all release platforms), every npm package bundled into the web UI, and the fonts and icons. CI fails when it is stale and when any license is not on the AGPL-3.0-compatible allow list (MIT, BSD, ISC, 0BSD, Apache-2.0, MPL-2.0, public domain, OFL-1.1 for fonts, CC-BY/CC-BY-SA-4.0 for icons and data) or not recognised. Which npm packages are bundled is checked against a source-mapped build, so a package that slips into the bundle without being listed fails CI too.
