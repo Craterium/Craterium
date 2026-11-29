@@ -8,6 +8,10 @@ Decisions made with the maintainer on 2026-11-11. "v1" means the first usable re
 - **Panel + node agents.** The panel (this repo, Go + chi, AGPL-3.0) holds the UI, API, database and the game proxy. Each machine runs an agent ([Craterium/Agent](https://github.com/Craterium/Agent), separate repo) that dials out to the panel over a TLS WebSocket with a node token. Nodes need no open ports.
 - **Runtimes:** Docker or native Java, chosen per server.
   - Docker uses our own minimal images, `ghcr.io/craterium/java:<distro>-<major>`. Admins may set a custom image per server.
+  - Decided 2026-11-25: until our images are published, the default falls back to the official `eclipse-temurin:<major>-jre`. Images are built from `images/java` (Temurin base, non-root, tini) by CI.
+  - **Strict by default:** non-root user, all capabilities dropped, `no-new-privileges`, read-only root filesystem with a tmpfs `/tmp`, PID limit. The server folder is the only writable mount. Admins can loosen this per server.
+  - Memory limit = heap + overhead. An optional **CPU limit** per server (cores, unlimited by default); native servers ignore it for now.
+  - Containers outlive the panel like native servers do; the console reattaches through the Docker API.
   - Native Java: the distribution (Temurin, Zulu, GraalVM, Corretto) can be picked per server. Downloads are checksum-verified.
 - **Database:** SQLite now (pure Go, `modernc.org/sqlite`), PostgreSQL later. Migrations use goose and the SQL is kept portable.
 - **Frontend:** SvelteKit (static SPA) embedded in the Go binary. No CDNs; fonts, icons and logos are bundled.

@@ -42,7 +42,7 @@ Decisions are in docs/decisions.md ("Networking"). Done and pushed:
 
 1. **The user checks the limbo once with a real client** (void world on 1.21.11 or 26.x, waiting room by lowering `maxVerifiedWorld`). Tested so far with the minecraft-protocol client (strict parser) for 1.20.6, 1.21.1, 1.21.4, 1.21.11 and 26.1 against a real Paper wake; 26.2/26.3 layouts checked with `javap` only.
 2. After every Minecraft release: `go run ./tools/limbogen -java <java25>` (ids and recordings, ~5 min), then compare the play-packet layouts (ClientboundLoginPacket, CommonPlayerSpawnInfo, ClientboundPlayerPositionPacket/PositionMoveRotation, titles, transfer) with `javap -c -p` against the previous release and raise `maxVerifiedWorld` in `limbo/world.go`.
-3. Serve the id tables from the Craterium API instead of compiling them in, so new releases need no panel update.
+3. ~~Serve the limbo data from the Craterium API~~: skipped for now (user, 2026-11-25); the data stays compiled in, one panel release per Minecraft version.
 
 ## After that (priority order)
 
