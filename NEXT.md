@@ -99,7 +99,7 @@ Still open:
 - **L8 rest:** downloads without a sha256 from the API are accepted; refuse them unless an admin confirms.
 - **L10:** turning TOTP off needs only the password. Requiring a code needs an admin "reset authenticator" for lost phones first (does not exist yet).
 - HSTS only behind a trusted proxy; Host header is not validated against `public_url` outside dev mode (cookies are host-bound, so rebinding gets no session; setup still needs the setup code).
-- Not assessed: govulncheck (add to CI), Windows/macOS behavior, load tests of the proxy, the agent (not written).
+- govulncheck runs in CI (not run in the sandbox: running a downloaded tool was not permitted here). Not assessed: Windows/macOS behavior, load tests of the proxy, the agent (not written).
 
 ## After that (priority order)
 
