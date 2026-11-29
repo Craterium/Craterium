@@ -3,16 +3,34 @@ services:
     image: ghcr.io/craterium/craterium:latest   # pin a version for deliberate updates
     container_name: craterium
     restart: unless-stopped
-    ports:
-      - "8420:8420"
+    # Host networking: the panel listens on the host's 8420 (panel, agents) and
+    # 25565 (built-in Minecraft proxy), and game servers publish their ports on
+    # the host's 127.0.0.1 only, where just the proxy reaches them. Servers run
+    # on an isolated Docker network and cannot reach each other.
+    # Without host networking (e.g. Docker Desktop: remove this line and add
+    # ports "8420:8420" and "25565:25565") it still works, but the panel then
+    # shares a network with its servers, so they can reach it and each other.
+    network_mode: host
     volumes:
+      # Server containers bind-mount their folders from here. The panel finds the
+      # host path itself by inspecting its own container, so any bind mount or
+      # named volume works.
       - ./data:/data
       # lets the built-in "local" node run servers in Docker on this host
       - /var/run/docker.sock:/var/run/docker.sock
+    # The panel runs as root by default and hands server folders to UID 10001.
+    # To run it unprivileged instead, give it a user that owns ./data and the
+    # group of the Docker socket (`stat -c %g /var/run/docker.sock`); servers
+    # then run as that user. Access to the socket is root-equivalent either way.
+    # user: "1000:1000"
+    # group_add: ["988"]
     environment:
       # the URL people open; put a reverse proxy (Nginx Proxy Manager, Caddy, ...) in front for TLS
       CRATERIUM_SERVER_PUBLIC_URL: "https://panel.example.com"
-      # CRATERIUM_SERVER_TRUSTED_PROXIES: "172.16.0.0/12"
+      # The reverse proxy's address only: 127.0.0.1/32 when it runs on the host,
+      # its container's IP when it runs in Docker. Never a whole Docker range:
+      # game containers live there too and could forge X-Forwarded-For.
+      # CRATERIUM_SERVER_TRUSTED_PROXIES: "127.0.0.1/32"
     logging:
       driver: json-file
       options:

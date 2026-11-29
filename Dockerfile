@@ -41,7 +41,7 @@ WORKDIR /data
 ENV CRATERIUM_CONFIG=/data/config.toml \
     CRATERIUM_DATA_DIR=/data
 VOLUME ["/data"]
-# 8420: panel + agents. The game proxy (25565) and port pools come later.
-EXPOSE 8420
+# 8420: panel + agents; 25565: the built-in Minecraft proxy
+EXPOSE 8420 25565
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/app", "-healthcheck", ":8420"]
 ENTRYPOINT ["/app"]
