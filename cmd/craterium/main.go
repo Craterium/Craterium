@@ -21,6 +21,8 @@ import (
 
 	"github.com/Craterium/Craterium/internal/agentlink"
 	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/dockerapi"
+	"github.com/Craterium/Craterium/internal/hostinfo"
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/localnode"
 	"github.com/Craterium/Craterium/internal/serverrt"
@@ -105,12 +107,16 @@ func run() error {
 	srv.Dev = *dev
 	var rt *serverrt.Manager
 	if cfg.LocalNode.Enabled {
+		hostinfo.DockerSocket = cfg.LocalNode.DockerSocket
 		node, hello, err := localnode.Start(ctx, st, hub, log, cfg.LocalNode.Name, version, cfg.Data.Dir)
 		if err != nil {
 			return fmt.Errorf("local node: %w", err)
 		}
 		rt = serverrt.New(st, srv.API(), log, cfg.Data.Dir, hello.Java, srv.CrateriumAPIURL)
 		rt.SetBehindProxy(cfg.Proxy.Enabled)
+		if hello.Docker.Available {
+			rt.SetDocker(dockerapi.New(dockerapi.SocketPath(cfg.LocalNode.DockerSocket)), cfg.LocalNode.DockerDataDir)
+		}
 		if servers, err := st.ServersOnNode(ctx, node.ID); err == nil {
 			rt.Restore(servers)
 		}

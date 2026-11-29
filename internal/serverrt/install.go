@@ -117,12 +117,24 @@ func (m *Manager) install(ctx context.Context, i *instance, s *store.Server, acc
 	if java == 0 {
 		java = 21
 	}
-	javaPath, err := m.pickJava(java)
-	if err != nil {
-		return nil, err
+	var javaPath, image string
+	var ownImg bool
+	if s.Runtime == "docker" {
+		// the image is pulled on every install, so a reinstall picks up Java patches
+		withJava := *s
+		withJava.JavaMajor = java
+		if image, ownImg, err = m.image(ctx, &withJava, i, true); err != nil {
+			return nil, fmt.Errorf("Java image: %w", err)
+		}
+		i.note("Needs Java %d, using the image %s", java, image)
+		i.step("java", "done", fmt.Sprintf("Java %d in Docker: %s", java, image), -1)
+	} else {
+		if javaPath, err = m.pickJava(java); err != nil {
+			return nil, err
+		}
+		i.note("Needs Java %d, using %s", java, javaPath)
+		i.step("java", "done", fmt.Sprintf("Java %d or newer: %s", java, javaPath), -1)
 	}
-	i.note("Needs Java %d, using %s", java, javaPath)
-	i.step("java", "done", fmt.Sprintf("Java %d or newer: %s", java, javaPath), -1)
 
 	file := filepath.Join(dir, sanitizeFile(art.FileName))
 	i.note("Downloading %s%s", art.FileName, sizeHint(art.Size))
@@ -155,9 +167,20 @@ func (m *Manager) install(ctx context.Context, i *instance, s *store.Server, acc
 		i.step("installer", "active", strings.Join(b.Install.Args, " "), -1)
 		i.note("Running the installer (%s)", strings.Join(b.Install.Args, " "))
 		args := append([]string{"-jar", filepath.Base(file)}, b.Install.Args...)
-		cmd := exec.CommandContext(ctx, javaPath, args...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
+		var out []byte
+		if s.Runtime == "docker" {
+			withJava := *s
+			withJava.JavaMajor = java
+			o, code, rerr := m.runOnce(ctx, &withJava, image, ownImg, append([]string{"java"}, args...))
+			out, err = []byte(o), rerr
+			if err == nil && code != 0 {
+				err = fmt.Errorf("exit code %d", code)
+			}
+		} else {
+			cmd := exec.CommandContext(ctx, javaPath, args...)
+			cmd.Dir = dir
+			out, err = cmd.CombinedOutput()
+		}
 		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			if l = strings.TrimRight(l, "\r"); l != "" {
 				i.line(l)
@@ -181,7 +204,7 @@ func (m *Manager) install(ctx context.Context, i *instance, s *store.Server, acc
 		if err := writeEULA(dir, acceptEULA); err != nil {
 			return nil, err
 		}
-		if err := ensureProperties(dir, m.managedProps(dir, s.Port)); err != nil {
+		if err := ensureProperties(dir, m.managedProps(dir, s.Port, m.bindLocal(s))); err != nil {
 			return nil, err
 		}
 		i.step("configure", "done", fmt.Sprintf("EULA accepted, port %d", s.Port), -1)

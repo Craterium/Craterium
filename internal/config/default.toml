@@ -42,6 +42,16 @@ name = "local"
 # In Docker, servers of the local node always stop with the container.
 keep_servers_running = true
 
+# Docker runtime: the Docker Engine socket. Empty means DOCKER_HOST, else
+# /var/run/docker.sock. The panel user needs access to it (group "docker").
+docker_socket = ""
+
+# Only when the panel itself runs in a container and starts servers through the
+# host's Docker socket: the data dir as the host sees it, e.g. "/srv/craterium/data".
+# Bind mounts are resolved on the host, so the paths inside the panel container
+# do not work there.
+docker_data_dir = ""
+
 [craterium_api]
 # Where server software (Paper, Fabric, ...) comes from. The public instance by default;
 # point it at your own Craterium API if you run one. Can be changed in the panel.

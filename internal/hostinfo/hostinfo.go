@@ -5,11 +5,10 @@ package hostinfo
 import (
 	"context"
 	"os"
-	"os/exec"
 	"runtime"
-	"strings"
 	"time"
 
+	"github.com/Craterium/Craterium/internal/dockerapi"
 	"github.com/Craterium/Craterium/pkg/protocol"
 )
 
@@ -68,12 +67,15 @@ func (s *Sampler) Sample() Usage {
 	return u
 }
 
+// DockerSocket is the Docker Engine socket to probe ("" = DOCKER_HOST or the default).
+var DockerSocket string
+
 func dockerInfo(ctx context.Context) protocol.DockerInfo {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Version}}").Output()
+	v, err := dockerapi.New(dockerapi.SocketPath(DockerSocket)).Version(ctx)
 	if err != nil {
 		return protocol.DockerInfo{}
 	}
-	return protocol.DockerInfo{Available: true, Version: strings.TrimSpace(string(out))}
+	return protocol.DockerInfo{Available: true, Version: v.Version}
 }

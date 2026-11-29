@@ -10,13 +10,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"context"
 	"github.com/Craterium/Craterium/internal/craterapi"
+	"github.com/Craterium/Craterium/internal/dockerapi"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/protocol"
 )
@@ -79,6 +79,17 @@ type Manager struct {
 	mu          sync.Mutex
 	insts       map[string]*instance
 	behindProxy bool // see SetBehindProxy
+
+	docker        *dockerapi.Client // nil: no Docker runtime on this node
+	dockerDataDir string            // m.dir's parent as the Docker host sees it ("" = the same)
+}
+
+// SetDocker enables the Docker runtime. hostDataDir is the panel's data dir as
+// the Docker host sees it ("" when the panel does not run in a container).
+func (m *Manager) SetDocker(c *dockerapi.Client, hostDataDir string) {
+	m.mu.Lock()
+	m.docker, m.dockerDataDir = c, hostDataDir
+	m.mu.Unlock()
 }
 
 type instance struct {
@@ -90,9 +101,9 @@ type instance struct {
 	install   []InstallStep
 
 	stdin    io.WriteCloser // nil when commands cannot be sent
-	proc     *os.Process
-	pid      int
-	done     chan struct{} // closed when the process exits
+	kill     func() error   // ends the server at once; nil when it is not running
+	pid      int            // native only
+	done     chan struct{}  // closed when the process exits
 	stopping bool
 	stopCmd  string // "stop" for game servers, "end" for proxies
 	adopted  bool   // started by an earlier panel process

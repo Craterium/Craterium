@@ -24,7 +24,8 @@ var doneRe = regexp.MustCompile(`Done \(\d+[.,]?\d*s\)!`)
 
 // pidfile ties a running process to a server across panel restarts.
 type pidfile struct {
-	PID       int       `json:"pid"`
+	PID       int       `json:"pid,omitempty"`
+	Container string    `json:"container,omitempty"` // Docker runtime
 	Token     string    `json:"token"`
 	StartedAt time.Time `json:"started_at"`
 	Kind      string    `json:"kind"`
@@ -52,35 +53,16 @@ func (m *Manager) Start(s *store.Server) error {
 	}
 	i.mu.Unlock()
 
-	var launch Launch
-	_ = json.Unmarshal([]byte(s.Launch), &launch)
-	java, err := m.pickJava(s.JavaMajor)
+	docker := s.Runtime == "docker"
+	args, err := javaArgs(s, docker)
 	if err != nil {
 		return err
 	}
-
-	mem := max(s.MemoryMB, 256)
-	args := []string{fmt.Sprintf("-Xms%dM", min(mem, 1024)), fmt.Sprintf("-Xmx%dM", mem)}
-	if s.Kind != "proxy" {
-		// colored, line-based console without a TTY
-		args = append(args, "-Dterminal.jline=false", "-Dterminal.ansi=true")
-	}
-	switch {
-	case launch.Jar != "":
-		args = append(args, "-jar", launch.Jar)
-	case runtime.GOOS == "windows" && launch.ArgsWindows != "":
-		args = append(args, "@"+launch.ArgsWindows)
-	case launch.ArgsUnix != "":
-		args = append(args, "@"+launch.ArgsUnix)
-	default:
-		return errors.New("no launch information; reinstall the server")
-	}
-	switch {
-	case s.Kind != "proxy":
-		args = append(args, "nogui")
-	case s.Software == "velocity":
-		// Velocity reads its port from velocity.toml; the flag overrides it
-		args = append(args, "--port", fmt.Sprint(s.Port))
+	java := "java"
+	if !docker {
+		if java, err = m.pickJava(s.JavaMajor); err != nil {
+			return err
+		}
 	}
 
 	// port, bind address and PROXY protocol are managed: the file editor or an
@@ -97,6 +79,9 @@ func (m *Manager) Start(s *store.Server) error {
 	logf, err := os.OpenFile(m.logPath(s.ID), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
 	if err != nil {
 		return err
+	}
+	if docker {
+		return m.startDocker(s, i, args, proxyProtocol, logf)
 	}
 	childIn, panelIn, closeChild, err := openStdin(meta)
 	if err != nil {
@@ -128,7 +113,8 @@ func (m *Manager) Start(s *store.Server) error {
 	i.install = nil // the install screen is only for servers that never ran
 	i.stdin = panelIn
 	i.stopCmd = stopCommand(s.Kind)
-	i.proc = cmd.Process
+	proc := cmd.Process
+	i.kill = proc.Kill
 	i.pid = pid
 	i.done = make(chan struct{})
 	i.stopping = false
@@ -137,7 +123,7 @@ func (m *Manager) Start(s *store.Server) error {
 	i.startedAt = time.Now()
 	done := i.done
 	i.mu.Unlock()
-	i.note("Starting with %d MB RAM: java %s", mem, strings.Join(args, " "))
+	i.note("Starting with %d MB RAM: java %s", max(s.MemoryMB, 256), strings.Join(args, " "))
 	i.setState(StateStarting)
 	m.log.Info("server started", "server", s.Name, "pid", pid)
 
@@ -148,6 +134,37 @@ func (m *Manager) Start(s *store.Server) error {
 		m.exited(s, i, cmd.ProcessState.ExitCode(), err, tailed)
 	}()
 	return nil
+}
+
+// javaArgs are the arguments after "java". inContainer: the server runs on Linux
+// whatever the panel's OS is.
+func javaArgs(s *store.Server, inContainer bool) ([]string, error) {
+	var launch Launch
+	_ = json.Unmarshal([]byte(s.Launch), &launch)
+	mem := max(s.MemoryMB, 256)
+	args := []string{fmt.Sprintf("-Xms%dM", min(mem, 1024)), fmt.Sprintf("-Xmx%dM", mem)}
+	if s.Kind != "proxy" {
+		// colored, line-based console without a TTY
+		args = append(args, "-Dterminal.jline=false", "-Dterminal.ansi=true")
+	}
+	switch {
+	case launch.Jar != "":
+		args = append(args, "-jar", launch.Jar)
+	case runtime.GOOS == "windows" && !inContainer && launch.ArgsWindows != "":
+		args = append(args, "@"+launch.ArgsWindows)
+	case launch.ArgsUnix != "":
+		args = append(args, "@"+launch.ArgsUnix)
+	default:
+		return nil, errors.New("no launch information; reinstall the server")
+	}
+	switch {
+	case s.Kind != "proxy":
+		args = append(args, "nogui")
+	case s.Software == "velocity":
+		// Velocity reads its port from velocity.toml; the flag overrides it
+		args = append(args, "--port", fmt.Sprint(s.Port))
+	}
+	return args, nil
 }
 
 func stopCommand(kind string) string {
@@ -164,6 +181,10 @@ func (m *Manager) adopt(s *store.Server, i *instance) {
 		return
 	}
 	var pf pidfile
+	if json.Unmarshal(b, &pf) == nil && pf.Container != "" {
+		m.adoptDocker(s, i, pf)
+		return
+	}
 	if json.Unmarshal(b, &pf) != nil || pf.PID <= 0 {
 		_ = os.Remove(m.pidPath(s.ID))
 		return
@@ -193,7 +214,7 @@ func (m *Manager) adopt(s *store.Server, i *instance) {
 	i.state = state
 	i.stdin = stdin
 	i.stopCmd = stopCommand(s.Kind)
-	i.proc = proc
+	i.kill = proc.Kill
 	i.pid = pf.PID
 	i.done = make(chan struct{})
 	i.adopted = true
@@ -230,7 +251,7 @@ func (m *Manager) exited(s *store.Server, i *instance, code int, err error, tail
 		i.stdin.Close()
 	}
 	i.stdin = nil
-	i.proc = nil
+	i.kill = nil
 	i.pid = 0
 	close(i.done)
 	i.mu.Unlock()
@@ -344,7 +365,7 @@ func capitalizeFirst(s string) string {
 func (m *Manager) Stop(id string) error {
 	i := m.inst(id)
 	i.mu.Lock()
-	if i.proc == nil {
+	if i.kill == nil {
 		i.mu.Unlock()
 		return ErrNotRunning
 	}
@@ -380,15 +401,15 @@ func (m *Manager) Stop(id string) error {
 func (m *Manager) Kill(id string) error {
 	i := m.inst(id)
 	i.mu.Lock()
-	p := i.proc
-	if p != nil {
+	kill := i.kill
+	if kill != nil {
 		i.stopping = true
 	}
 	i.mu.Unlock()
-	if p == nil {
+	if kill == nil {
 		return ErrNotRunning
 	}
-	return p.Kill()
+	return kill()
 }
 
 // Restart stops (if running) and starts again.
@@ -414,16 +435,28 @@ func (m *Manager) wait(id string, d time.Duration) bool {
 	i := m.inst(id)
 	i.mu.Lock()
 	done := i.done
-	running := i.proc != nil
+	running := i.kill != nil
 	i.mu.Unlock()
 	if !running || done == nil {
 		return true
 	}
+	deadline := time.After(d)
 	select {
 	case <-done:
-		return true
-	case <-time.After(d):
+	case <-deadline:
 		return false
+	}
+	// exited() closes done before it settles the state (it lets the console drain
+	// first); a Start in between would be refused as busy
+	for {
+		if st, _ := m.Status(id); st != StateStopping && st != StateRunning && st != StateStarting {
+			return true
+		}
+		select {
+		case <-deadline:
+			return false
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 }
 
@@ -436,7 +469,7 @@ func (m *Manager) Command(id, line string) error {
 	i := m.inst(id)
 	i.mu.Lock()
 	stdin := i.stdin
-	running := i.proc != nil
+	running := i.kill != nil
 	i.mu.Unlock()
 	if !running {
 		return ErrNotRunning
@@ -454,7 +487,7 @@ func (m *Manager) CanCommand(id string) bool {
 	i := m.inst(id)
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return i.proc == nil || i.stdin != nil
+	return i.kill == nil || i.stdin != nil
 }
 
 // Delete stops the server and removes its files.
@@ -464,6 +497,7 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	}
 	_ = m.Kill(id)
 	m.wait(id, 10*time.Second)
+	m.removeContainer(id)
 	m.mu.Lock()
 	delete(m.insts, id)
 	m.mu.Unlock()

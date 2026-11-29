@@ -34,13 +34,21 @@ func (m *Manager) ProxyProtocol(id string) bool {
 	return i.proxyProtocol
 }
 
+// bindLocal reports whether the server itself should listen on 127.0.0.1 only.
+// In a container it listens on every interface of its own network namespace;
+// Docker publishes the port on the host's 127.0.0.1 instead.
+func (m *Manager) bindLocal(s *store.Server) bool {
+	return m.isBehindProxy() && s.Runtime != "docker"
+}
+
 // managedProps are the server.properties values Craterium owns.
-func (m *Manager) managedProps(dir string, port int) map[string]string {
+func (m *Manager) managedProps(dir string, port int, bindLocal bool) map[string]string {
 	set := map[string]string{"server-port": fmt.Sprint(port)}
-	if m.isBehindProxy() {
+	if bindLocal {
 		set["server-ip"] = "127.0.0.1"
 	} else if cur := readProperty(dir, "server-ip"); cur == "127.0.0.1" {
-		// the proxy was turned off: listen on every interface again
+		// the proxy was turned off, or the server moved into a container:
+		// listen on every interface again
 		set["server-ip"] = ""
 	}
 	return set
@@ -65,7 +73,7 @@ func (m *Manager) prepareNetwork(s *store.Server) (bool, error) {
 	dir := m.Dir(s.ID)
 	behind := m.isBehindProxy()
 	if s.Kind != "proxy" {
-		if err := ensureProperties(dir, m.managedProps(dir, s.Port)); err != nil {
+		if err := ensureProperties(dir, m.managedProps(dir, s.Port, m.bindLocal(s))); err != nil {
 			return false, fmt.Errorf("server.properties: %w", err)
 		}
 	}
@@ -89,7 +97,7 @@ func (m *Manager) prepareNetwork(s *store.Server) (bool, error) {
 	}
 	if s.Software == "velocity" {
 		if path := filepath.Join(dir, "velocity.toml"); fileExists(path) {
-			return setVelocityNetwork(path, s.Port, behind)
+			return setVelocityNetwork(path, s.Port, behind, m.bindLocal(s))
 		}
 	}
 	return false, nil
@@ -153,7 +161,7 @@ func setPaperProxyProtocol(path string, want bool) (bool, error) {
 	return want, nil
 }
 
-func setVelocityNetwork(path string, port int, behind bool) (bool, error) {
+func setVelocityNetwork(path string, port int, behind, bindLocal bool) (bool, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return false, err
@@ -168,7 +176,7 @@ func setVelocityNetwork(path string, port int, behind bool) (bool, error) {
 	}
 	set := map[string]any{}
 	host := "0.0.0.0"
-	if behind {
+	if bindLocal {
 		host = "127.0.0.1"
 	}
 	if _, ok := have["bind"]; ok {

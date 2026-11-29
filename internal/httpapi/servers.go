@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -132,6 +133,10 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		MemoryMB   int    `json:"memory_mb"`
 		Hostname   string `json:"hostname"`
 		AcceptEULA bool   `json:"accept_eula"`
+		// Docker runtime
+		CPULimit      float64 `json:"cpu_limit"`
+		DockerImage   string  `json:"docker_image"`
+		DockerRelaxed bool    `json:"docker_relaxed"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -168,8 +173,8 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnprocessableEntity, "Runtime must be docker or native.")
 		return
 	}
-	if in.Runtime == "docker" {
-		problem(w, http.StatusConflict, "The Docker runtime is coming next. Use native Java for now.")
+	if msg := validDocker(in.CPULimit, &in.DockerImage); msg != "" {
+		problem(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
 
@@ -183,6 +188,10 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.rt == nil || node.ID != s.localNode {
 		problem(w, http.StatusConflict, "Servers on remote nodes need the Craterium agent, which is not released yet. Use the local node.")
+		return
+	}
+	if in.Runtime == "docker" && !s.rt.HasDocker() {
+		problem(w, http.StatusConflict, "Docker is not available on this node. Install Docker and give the panel access to its socket, or use native Java.")
 		return
 	}
 
@@ -242,6 +251,7 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		NodeID: node.ID, Name: in.Name, Runtime: in.Runtime, Software: in.Software, Kind: kind,
 		MCVersion: in.Version, Build: in.Build, MemoryMB: in.MemoryMB, Port: port, Hostname: in.Hostname,
 		InstallState: store.InstallPending,
+		CPULimit:     in.CPULimit, DockerImage: in.DockerImage, DockerRelaxed: in.DockerRelaxed,
 	}
 	eulaBy := ""
 	if in.AcceptEULA {
@@ -281,6 +291,21 @@ func (s *Server) freePort(ctx context.Context, nodeID string) (int, error) {
 	return 0, errors.New("no free port left in 30000-39999")
 }
 
+// imageRe is a Docker image reference: [registry[:port]/]path[:tag][@sha256:digest]
+var imageRe = regexp.MustCompile(`^([a-z0-9.-]+(:[0-9]+)?/)?[a-z0-9]+([._/-][a-z0-9]+)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[a-f0-9]{64})?$`)
+
+// validDocker checks the Docker settings; it trims the image in place.
+func validDocker(cpu float64, image *string) string {
+	*image = strings.TrimSpace(*image)
+	if cpu < 0 || cpu > 512 || math.IsNaN(cpu) {
+		return "The CPU limit is a number of cores, e.g. 2 or 1.5; 0 means unlimited."
+	}
+	if *image != "" && (len(*image) > 255 || !imageRe.MatchString(*image)) {
+		return "That is not a Docker image reference, e.g. eclipse-temurin:21-jre."
+	}
+	return ""
+}
+
 func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 	v := s.loadServer(w, r)
 	if v == nil {
@@ -294,9 +319,46 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		WakeMode    *string `json:"wake_mode"`
 		IdleMinutes *int    `json:"idle_minutes"`
 		OfflineMOTD *string `json:"offline_motd"`
+		// runtime; changing it needs a stopped server
+		Runtime       *string  `json:"runtime"`
+		CPULimit      *float64 `json:"cpu_limit"`
+		DockerImage   *string  `json:"docker_image"`
+		DockerRelaxed *bool    `json:"docker_relaxed"`
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	rtName, cpu, image, relaxed := v.Runtime, v.CPULimit, v.DockerImage, v.DockerRelaxed
+	if in.Runtime != nil {
+		rtName = *in.Runtime
+	}
+	if in.CPULimit != nil {
+		cpu = *in.CPULimit
+	}
+	if in.DockerImage != nil {
+		image = *in.DockerImage
+	}
+	if in.DockerRelaxed != nil {
+		relaxed = *in.DockerRelaxed
+	}
+	runtimeChanged := rtName != v.Runtime || cpu != v.CPULimit || image != v.DockerImage || relaxed != v.DockerRelaxed
+	if runtimeChanged {
+		if rtName != "native" && rtName != "docker" {
+			problem(w, http.StatusUnprocessableEntity, "Runtime must be docker or native.")
+			return
+		}
+		if msg := validDocker(cpu, &image); msg != "" {
+			problem(w, http.StatusUnprocessableEntity, msg)
+			return
+		}
+		if rtName == "docker" && (s.rt == nil || v.NodeID != s.localNode || !s.rt.HasDocker()) {
+			problem(w, http.StatusConflict, "Docker is not available on this node.")
+			return
+		}
+		if st, _ := s.rt.Status(v.ID); st != serverrt.StateStopped && st != serverrt.StateCrashed && st != serverrt.StateFailed {
+			problem(w, http.StatusConflict, "Stop the server before changing its runtime or limits.")
+			return
+		}
 	}
 	sleep, wake, idle, motd := v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD
 	if in.Sleep != nil {
@@ -351,6 +413,12 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		s.internal(w, r, err)
 		return
+	}
+	if runtimeChanged {
+		if err := s.store.UpdateServerRuntime(r.Context(), v.ID, rtName, cpu, image, relaxed); err != nil {
+			s.internal(w, r, err)
+			return
+		}
 	}
 	if sleep != v.Sleep || wake != v.WakeMode || idle != v.IdleMinutes || motd != v.OfflineMOTD {
 		if err := s.store.UpdateServerSleep(r.Context(), v.ID, sleep, wake, idle, motd); err != nil {

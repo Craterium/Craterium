@@ -32,11 +32,16 @@ type Server struct {
 	InstallState string `json:"install_state"`
 	InstallError string `json:"install_error"`
 	// Sleep stops the server after IdleMinutes without players; joining wakes it.
-	Sleep       bool      `json:"sleep"`
-	WakeMode    string    `json:"wake_mode"` // limbo, hold, kick
-	IdleMinutes int       `json:"idle_minutes"`
-	OfflineMOTD string    `json:"offline_motd"`
-	CreatedAt   time.Time `json:"created_at"`
+	Sleep       bool   `json:"sleep"`
+	WakeMode    string `json:"wake_mode"` // limbo, hold, kick
+	IdleMinutes int    `json:"idle_minutes"`
+	OfflineMOTD string `json:"offline_motd"`
+	// Docker runtime: CPU limit in cores (0 = unlimited), image override ("" =
+	// Craterium's image for JavaMajor), relaxed hardening.
+	CPULimit      float64   `json:"cpu_limit"`
+	DockerImage   string    `json:"docker_image"`
+	DockerRelaxed bool      `json:"docker_relaxed"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 // Wake modes: what the proxy does with a player who joins a sleeping server.
@@ -46,13 +51,13 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -109,11 +114,11 @@ func (s *Store) CreateServer(ctx context.Context, v *Server, eulaBy string) erro
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO servers (id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port,
 		hostname, java_major, launch, install_state, install_error, eula_accepted_by, eula_accepted_at, created_at, updated_at,
-		sleep, wake_mode, idle_minutes, offline_motd)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		v.ID, v.NodeID, v.Name, v.Runtime, v.Software, v.Kind, v.MCVersion, v.Build, v.MemoryMB, v.Port,
 		v.Hostname, v.JavaMajor, v.Launch, v.InstallState, by, at, t, t,
-		v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD)
+		v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.CPULimit, v.DockerImage, v.DockerRelaxed)
 	if isUnique(err) {
 		return ErrConflict
 	}
@@ -132,6 +137,12 @@ func (s *Store) SetInstallState(ctx context.Context, id, state string) error {
 
 func (s *Store) UpdateServerSettings(ctx context.Context, id, name, hostname string, memoryMB int) error {
 	return s.execOne(ctx, `UPDATE servers SET name = ?, hostname = ?, memory_mb = ?, updated_at = ? WHERE id = ?`, name, hostname, memoryMB, now(), id)
+}
+
+// UpdateServerRuntime saves the runtime and its Docker settings.
+func (s *Store) UpdateServerRuntime(ctx context.Context, id, runtime string, cpuLimit float64, image string, relaxed bool) error {
+	return s.execOne(ctx, `UPDATE servers SET runtime = ?, cpu_limit = ?, docker_image = ?, docker_relaxed = ?, updated_at = ? WHERE id = ?`,
+		runtime, cpuLimit, image, relaxed, now(), id)
 }
 
 // UpdateServerSleep saves the proxy settings of a server.

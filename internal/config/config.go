@@ -45,6 +45,12 @@ type LocalNode struct {
 	// KeepServersRunning leaves servers up when the panel exits; the next panel
 	// process reconnects to them. Off: servers are stopped gracefully with the panel.
 	KeepServersRunning bool `toml:"keep_servers_running"`
+	// DockerSocket is the Docker Engine socket for the Docker runtime ("" = DOCKER_HOST
+	// or /var/run/docker.sock).
+	DockerSocket string `toml:"docker_socket"`
+	// DockerDataDir is the data dir as the Docker host sees it, when the panel itself
+	// runs in a container (bind mounts are host paths). "" = the same as data.dir.
+	DockerDataDir string `toml:"docker_data_dir"`
 }
 
 type Server struct {
@@ -173,6 +179,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Auth.SessionTTL.Duration < time.Minute {
 		errs = append(errs, errors.New("auth.session_ttl must be at least 1m"))
+	}
+	if c.LocalNode.DockerDataDir != "" && !filepath.IsAbs(c.LocalNode.DockerDataDir) {
+		errs = append(errs, errors.New("local_node.docker_data_dir must be an absolute path"))
 	}
 	if c.LocalNode.Enabled && (c.LocalNode.Name == "" || len(c.LocalNode.Name) > 48) {
 		errs = append(errs, errors.New("local_node.name must be 1 to 48 characters"))
