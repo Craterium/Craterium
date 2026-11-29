@@ -11,6 +11,12 @@ class Session {
     return this.me?.user.role === 'admin';
   }
 
+  /** admins and operators: power, console, files, backups, schedules */
+  get canOperate() {
+    const r = this.me?.user.role;
+    return r === 'admin' || r === 'operator';
+  }
+
   async refresh() {
     this.instance = await get<Instance>('/instance');
     try {

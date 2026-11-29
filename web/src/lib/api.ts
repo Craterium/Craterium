@@ -209,3 +209,92 @@ export interface ApiTest {
   latency_ms?: number;
   software?: { id: string; name: string; category: string; downloadable: boolean }[];
 }
+
+// ---- backups and schedules ----
+
+export type BackupKind = 'manual' | 'scheduled' | 'safety';
+
+export interface Backup {
+  id: string;
+  server_id: string;
+  schedule_id: string;
+  kind: BackupKind;
+  status: 'running' | 'done' | 'failed';
+  /** where the archive is: the node disk and/or S3 */
+  storage: ('local' | 's3')[];
+  size: number;
+  sha256: string;
+  note: string;
+  error: string;
+  warnings: string[];
+  created_by: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
+/** the task running for a server: one at a time */
+export interface BackupOperation {
+  kind: 'backup' | 'restore' | 'restart' | 'delete';
+  backup_id?: string;
+  step: string;
+  started_at: string;
+}
+
+export interface BackupList {
+  backups: Backup[];
+  operation: BackupOperation | null;
+  /** paths left out of backups, one pattern per line */
+  ignore: string;
+  s3_enabled: boolean;
+  /** 0 = no limit */
+  max_per_server: number;
+  safety_keep: number;
+}
+
+export type ScheduleKind = 'backup' | 'restart' | 'command';
+
+export interface Schedule {
+  id: string;
+  server_id: string;
+  name: string;
+  kind: ScheduleKind;
+  cron: string;
+  /** command: console commands, one per line */
+  payload: string;
+  /** restart: in-game countdown */
+  warn_seconds: number;
+  /** backup: newest backups of this schedule to keep, 0 = all */
+  keep: number;
+  enabled: boolean;
+  last_run: string | null;
+  last_status: '' | 'ok' | 'failed' | 'skipped';
+  last_error: string;
+  next_run: string | null;
+  created_at: string;
+}
+
+export interface CronPreview {
+  ok: boolean;
+  error?: string;
+  next?: string[];
+  timezone?: string;
+}
+
+export interface BackupSettings {
+  max_per_server: number;
+  /** IANA name; "" = the panel host's zone */
+  timezone: string;
+  host_timezone: string;
+  s3: {
+    enabled: boolean;
+    endpoint: string;
+    region: string;
+    bucket: string;
+    prefix: string;
+    access_key: string;
+    /** the secret is never sent back */
+    secret_set: boolean;
+    path_style: boolean;
+    keep_local: boolean;
+  };
+}

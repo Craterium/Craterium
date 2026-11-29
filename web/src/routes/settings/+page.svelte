@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { get, put, post, message, type ApiTest } from '#lib/api.ts';
+  import { get, put, post, message, type ApiTest, type BackupSettings } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
@@ -23,16 +23,59 @@
   let test = $state<ApiTest | null>(null);
   let testing = $state(false);
 
+  // backups, schedules and S3
+  let b = $state<BackupSettings | null>(null);
+  let maxPer = $state(0);
+  let tz = $state('');
+  let s3 = $state({ enabled: false, endpoint: '', region: '', bucket: '', prefix: '', access_key: '', secret_key: '', path_style: true, keep_local: true });
+  let s3Test = $state<{ ok: boolean; error?: string; latency_ms?: number } | null>(null);
+  let s3Testing = $state(false);
+
+  function fillBackups(v: BackupSettings) {
+    b = v;
+    maxPer = v.max_per_server;
+    tz = v.timezone;
+    s3 = { ...v.s3, secret_key: '' };
+  }
+
   onMount(async () => {
     try {
       s = await get<Settings>('/settings');
       name = s.instance_name;
       url = s.public_url;
       apiURL = s.craterium_api_url;
+      fillBackups(await get<BackupSettings>('/settings/backups'));
     } catch (e) {
       error = message(e);
     }
   });
+
+  async function saveBackups(e: SubmitEvent) {
+    e.preventDefault();
+    busy = true;
+    error = saved = '';
+    try {
+      fillBackups(await put<BackupSettings>('/settings/backups', { max_per_server: maxPer, timezone: tz, s3 }));
+      saved = 'backups';
+      setTimeout(() => saved === 'backups' && (saved = ''), 2000);
+    } catch (err) {
+      error = message(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function testS3() {
+    s3Testing = true;
+    s3Test = null;
+    try {
+      s3Test = await post('/settings/backups/s3/test', s3);
+    } catch (err) {
+      s3Test = { ok: false, error: message(err) };
+    } finally {
+      s3Testing = false;
+    }
+  }
 
   async function save(section: string, body: Record<string, string>) {
     busy = true;
@@ -117,12 +160,106 @@
         {#if saved === 'api'}<Status state="running" label="Saved" />{/if}
       </div>
     </form>
+
+    {#if b}
+      <form class="card" onsubmit={saveBackups}>
+        <header class="row"><Icon name="backup" size={36} duotone /><h2>Backups and schedules</h2></header>
+        <div class="grid2">
+          <label class="field">
+            <span>Backups per server</span>
+            <input type="number" bind:value={maxPer} min="0" max="10000" />
+            <span class="hint">0 = no limit. Over the limit, the oldest scheduled and safety backups are deleted; manual ones never are.</span>
+          </label>
+          <label class="field">
+            <span>Schedule time zone</span>
+            <input bind:value={tz} placeholder={b.host_timezone} spellcheck="false" />
+            <span class="hint">An IANA name like Europe/Berlin. Empty uses the panel host's zone ({b.host_timezone}).</span>
+          </label>
+        </div>
+
+        <h3 class="sub"><Icon name="cloud-upload" /> S3-compatible storage</h3>
+        <p class="small muted">Upload every backup to AWS S3, MinIO, Garage, SeaweedFS, Backblaze B2, Cloudflare R2 or any other S3-compatible service.</p>
+        <label class="toggle">
+          <input type="checkbox" role="switch" bind:checked={s3.enabled} />
+          <span>Upload backups to S3</span>
+        </label>
+        <fieldset disabled={!s3.enabled}>
+          <label class="field">
+            <span>Endpoint</span>
+            <input type="url" bind:value={s3.endpoint} placeholder="https://s3.eu-central-1.amazonaws.com" spellcheck="false" oninput={() => (s3Test = null)} />
+            <span class="hint">Empty means AWS for the region.</span>
+          </label>
+          <div class="grid2">
+            <label class="field"><span>Bucket</span><input bind:value={s3.bucket} spellcheck="false" oninput={() => (s3Test = null)} /></label>
+            <label class="field"><span>Region</span><input bind:value={s3.region} placeholder="us-east-1" spellcheck="false" /></label>
+          </div>
+          <div class="grid2">
+            <label class="field"><span>Access key</span><input bind:value={s3.access_key} spellcheck="false" autocomplete="off" /></label>
+            <label class="field">
+              <span>Secret key</span>
+              <input type="password" bind:value={s3.secret_key} autocomplete="new-password" placeholder={b.s3.secret_set ? 'Saved; type to replace' : ''} />
+            </label>
+          </div>
+          <label class="field">
+            <span>Path prefix</span>
+            <input bind:value={s3.prefix} placeholder="craterium" spellcheck="false" />
+            <span class="hint">Backups go to &lt;prefix&gt;/&lt;server id&gt;/&lt;file&gt;.</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" role="switch" bind:checked={s3.path_style} />
+            <span>Path-style addressing <span class="hint block">Needed by most self-hosted servers (MinIO, Garage, SeaweedFS).</span></span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" role="switch" bind:checked={s3.keep_local} />
+            <span>Keep a copy on the node disk <span class="hint block">Off: the local file is removed after a successful upload; restores download it.</span></span>
+          </label>
+          <div class="row">
+            <button type="button" class="btn btn--secondary" onclick={testS3} disabled={s3Testing}>Test connection</button>
+            {#if s3Testing}
+              <Status state="starting" label="Checking" />
+            {:else if s3Test?.ok}
+              <Status state="running" label="Write, read and delete work" /><span class="muted small">{s3Test.latency_ms} ms</span>
+            {/if}
+          </div>
+          {#if s3Test && !s3Test.ok}<p class="error"><Icon name="alert" size={24} /> {s3Test.error}</p>{/if}
+        </fieldset>
+        <div class="row">
+          <button class="btn btn--primary" disabled={busy}>Save</button>
+          {#if saved === 'backups'}<Status state="running" label="Saved" />{/if}
+        </div>
+      </form>
+    {/if}
   </div>
 {/if}
 
 <style>
   .wide {
     max-width: 720px;
+  }
+  .grid2 {
+    display: grid;
+    gap: var(--crt-space-4);
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  }
+  .sub {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: var(--crt-space-2) 0 0;
+  }
+  .block {
+    display: block;
+  }
+  fieldset {
+    display: grid;
+    gap: var(--crt-space-4);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  fieldset:disabled {
+    opacity: 0.5;
   }
   .url-row {
     display: grid;

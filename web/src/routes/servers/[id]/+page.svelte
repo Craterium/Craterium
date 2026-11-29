@@ -18,16 +18,18 @@
   import SleepSettings from '#lib/components/SleepSettings.svelte';
   import RuntimeSettings from '#lib/components/RuntimeSettings.svelte';
   import CopyText from '#lib/components/CopyText.svelte';
+  import BackupsTab from '#lib/components/BackupsTab.svelte';
+  import SchedulesTab from '#lib/components/SchedulesTab.svelte';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'files' | 'config' | 'coc' | 'settings';
+  type Tab = 'console' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'settings';
   let tab = $state<Tab>('console');
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
   const hasFiles = $derived(!!server && server.install_state === 'installed');
-  const wide = $derived(tab === 'files' || tab === 'config' || tab === 'coc');
+  const wide = $derived(tab === 'files' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules');
 
   // settings form
   let fName = $state('');
@@ -162,6 +164,12 @@
           <Icon name="shield" /> Code of Conduct
         </button>
       {/if}
+      <button role="tab" aria-selected={tab === 'backups'} class:on={tab === 'backups'} onclick={() => (tab = 'backups')}>
+        <Icon name="backup" /> Backups
+      </button>
+      <button role="tab" aria-selected={tab === 'schedules'} class:on={tab === 'schedules'} onclick={() => (tab = 'schedules')}>
+        <Icon name="calendar" /> Schedules
+      </button>
     {/if}
     {#if session.isAdmin}
       <button role="tab" aria-selected={tab === 'settings'} class:on={tab === 'settings'} onclick={() => ((tab = 'settings'), resetForm())}>
@@ -211,6 +219,10 @@
         <ConfigTab serverID={server.id} running={isUp(server.state)} onraw={(p) => ((openFile = p), (tab = 'files'))} />
       {:else if tab === 'coc'}
         <CodeOfConduct serverID={server.id} />
+      {:else if tab === 'backups'}
+        <BackupsTab serverID={server.id} running={isUp(server.state)} />
+      {:else if tab === 'schedules'}
+        <SchedulesTab serverID={server.id} isProxy={server.kind === 'proxy'} />
       {:else}
         <form class="card" onsubmit={save}>
           <label class="field"><span>Name</span><input bind:value={fName} maxlength="48" required /></label>
@@ -256,7 +268,7 @@
           <div class="row">
             <div class="grow">
               <strong>Delete server</strong>
-              <p class="small muted">Stops it and deletes all its files, including worlds. There is no undo.</p>
+              <p class="small muted">Stops it and deletes all its files, including worlds and backups. There is no undo.</p>
             </div>
             <button class="btn btn--danger" onclick={() => (deleteOpen = true)}><Icon name="trash" /> Delete</button>
           </div>
@@ -325,7 +337,7 @@
   </Modal>
 
   <Modal bind:open={deleteOpen} title="Delete {server.name}?" icon="trash">
-    <p>This stops the server and deletes all of its files, including every world. There is no undo.</p>
+    <p>This stops the server and deletes all of its files, including every world and every backup. There is no undo.</p>
     {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
     {#snippet actions()}
       <button class="btn btn--ghost" onclick={() => (deleteOpen = false)}>Cancel</button>
