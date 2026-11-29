@@ -1,0 +1,359 @@
+// Package dockerapi is a small client for the Docker Engine API over its Unix
+// socket: just what the server runtime needs (images, containers, attach, logs).
+// It talks HTTP directly instead of pulling in the Docker SDK.
+package dockerapi
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+// ErrNotFound is returned for missing images and containers.
+var ErrNotFound = errors.New("not found")
+
+type Client struct {
+	socket string
+	hc     *http.Client
+}
+
+// SocketPath returns the socket from DOCKER_HOST (unix:// only) or the default.
+func SocketPath(configured string) string {
+	if configured != "" {
+		return strings.TrimPrefix(configured, "unix://")
+	}
+	if h := os.Getenv("DOCKER_HOST"); strings.HasPrefix(h, "unix://") {
+		return strings.TrimPrefix(h, "unix://")
+	}
+	return "/var/run/docker.sock"
+}
+
+func New(socket string) *Client {
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", socket)
+	}
+	return &Client{socket: socket, hc: &http.Client{Transport: &http.Transport{DialContext: dial, MaxIdleConns: 4}}}
+}
+
+// Error is an error answer from the daemon.
+type Error struct {
+	Status  int
+	Message string
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("docker: %s (%d)", e.Message, e.Status) }
+
+func (c *Client) do(ctx context.Context, method, path string, q url.Values, body any, out any) error {
+	res, err := c.request(ctx, method, path, q, body)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if out != nil {
+		return json.NewDecoder(res.Body).Decode(out)
+	}
+	_, _ = io.Copy(io.Discard, res.Body)
+	return nil
+}
+
+func (c *Client) request(ctx context.Context, method, path string, q url.Values, body any) (*http.Response, error) {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rd = strings.NewReader(string(b))
+	}
+	u := "http://docker" + path
+	if len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, rd)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode >= 300 && res.StatusCode != http.StatusNotModified {
+		defer res.Body.Close()
+		var e struct{ Message string }
+		_ = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&e)
+		if res.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("%w: %s", ErrNotFound, e.Message)
+		}
+		return nil, &Error{Status: res.StatusCode, Message: e.Message}
+	}
+	return res, nil
+}
+
+// Version describes the daemon.
+type Version struct {
+	Version    string
+	APIVersion string `json:"ApiVersion"`
+	Os, Arch   string
+}
+
+func (c *Client) Version(ctx context.Context) (Version, error) {
+	var v Version
+	err := c.do(ctx, http.MethodGet, "/version", nil, nil, &v)
+	return v, err
+}
+
+// ImageExists reports whether the image is present locally.
+func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
+	err := c.do(ctx, http.MethodGet, "/images/"+ref+"/json", nil, nil, nil)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Pull downloads an image. progress gets one line per status change.
+func (c *Client) Pull(ctx context.Context, ref string, progress func(string)) error {
+	name, tag := ref, "latest"
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		name, tag = ref[:i], ref[i+1:]
+	}
+	res, err := c.request(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {name}, "tag": {tag}}, nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	dec := json.NewDecoder(res.Body)
+	last := ""
+	for {
+		var m struct {
+			Status, Error, ID string
+			ErrorDetail       struct{ Message string }
+		}
+		if err := dec.Decode(&m); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if m.Error != "" {
+			return errors.New(m.Error)
+		}
+		// per-layer progress is noise; report the overall steps ("Pulling from",
+		// "Digest", "Downloaded newer image")
+		if progress != nil && m.ID == "" && m.Status != "" && m.Status != last {
+			progress(m.Status)
+			last = m.Status
+		}
+	}
+}
+
+// ---- containers ----
+
+type ContainerConfig struct {
+	Image        string
+	Cmd          []string            `json:",omitempty"`
+	Entrypoint   []string            `json:",omitempty"`
+	Env          []string            `json:",omitempty"`
+	User         string              `json:",omitempty"`
+	WorkingDir   string              `json:",omitempty"`
+	Labels       map[string]string   `json:",omitempty"`
+	ExposedPorts map[string]struct{} `json:",omitempty"`
+	OpenStdin    bool
+	StdinOnce    bool
+	AttachStdin  bool
+	AttachStdout bool
+	AttachStderr bool
+	Tty          bool
+	StopSignal   string `json:",omitempty"`
+	HostConfig   HostConfig
+}
+
+type HostConfig struct {
+	Binds          []string                 `json:",omitempty"`
+	PortBindings   map[string][]PortBinding `json:",omitempty"`
+	Memory         int64                    `json:",omitempty"`
+	MemorySwap     int64                    `json:",omitempty"`
+	NanoCPUs       int64                    `json:"NanoCpus,omitempty"`
+	PidsLimit      int64                    `json:",omitempty"`
+	ReadonlyRootfs bool                     `json:",omitempty"`
+	Tmpfs          map[string]string        `json:",omitempty"`
+	CapDrop        []string                 `json:",omitempty"`
+	SecurityOpt    []string                 `json:",omitempty"`
+	Init           *bool                    `json:",omitempty"`
+	LogConfig      *LogConfig               `json:",omitempty"`
+	RestartPolicy  *RestartPolicy           `json:",omitempty"`
+	AutoRemove     bool                     `json:",omitempty"`
+}
+
+type PortBinding struct {
+	HostIP   string `json:"HostIp"`
+	HostPort string
+}
+
+type LogConfig struct {
+	Type   string
+	Config map[string]string `json:",omitempty"`
+}
+
+type RestartPolicy struct{ Name string }
+
+// Create creates a container and returns its id.
+func (c *Client) Create(ctx context.Context, name string, cfg ContainerConfig) (string, error) {
+	var out struct {
+		ID string `json:"Id"`
+	}
+	q := url.Values{}
+	if name != "" {
+		q.Set("name", name)
+	}
+	err := c.do(ctx, http.MethodPost, "/containers/create", q, cfg, &out)
+	return out.ID, err
+}
+
+func (c *Client) Start(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil)
+}
+
+// Kill sends SIGKILL.
+func (c *Client) Kill(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodPost, "/containers/"+id+"/kill", nil, nil, nil)
+}
+
+// Remove deletes a container (force: even if it is running).
+func (c *Client) Remove(ctx context.Context, id string, force bool) error {
+	q := url.Values{}
+	if force {
+		q.Set("force", "1")
+	}
+	err := c.do(ctx, http.MethodDelete, "/containers/"+id, q, nil, nil)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// Wait blocks until the container stops and returns its exit code.
+func (c *Client) Wait(ctx context.Context, id string) (int, error) {
+	var out struct {
+		StatusCode int
+		Error      *struct{ Message string }
+	}
+	if err := c.do(ctx, http.MethodPost, "/containers/"+id+"/wait", url.Values{"condition": {"not-running"}}, nil, &out); err != nil {
+		return -1, err
+	}
+	if out.Error != nil && out.Error.Message != "" {
+		return out.StatusCode, errors.New(out.Error.Message)
+	}
+	return out.StatusCode, nil
+}
+
+type Container struct {
+	ID    string `json:"Id"`
+	Name  string
+	Image string
+	State struct {
+		Status     string
+		Running    bool
+		ExitCode   int
+		StartedAt  time.Time
+		FinishedAt time.Time
+		OOMKilled  bool
+	}
+	Config struct {
+		Image  string
+		Labels map[string]string
+	}
+}
+
+func (c *Client) Inspect(ctx context.Context, id string) (Container, error) {
+	var out Container
+	err := c.do(ctx, http.MethodGet, "/containers/"+id+"/json", nil, nil, &out)
+	return out, err
+}
+
+// Logs returns the container's output since the given time (zero: all of it),
+// stdout and stderr merged in order.
+func (c *Client) Logs(ctx context.Context, id string, since time.Time, w io.Writer) error {
+	q := url.Values{"stdout": {"1"}, "stderr": {"1"}}
+	if !since.IsZero() {
+		q.Set("since", fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond()))
+	}
+	res, err := c.request(ctx, http.MethodGet, "/containers/"+id+"/logs", q, nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	return Demux(res.Body, w)
+}
+
+// Attach connects to the container's stdin, stdout and stderr. Output is
+// demultiplexed into one stream; write commands to the returned conn.
+type Attachment struct {
+	conn net.Conn
+	br   *bufio.Reader
+}
+
+func (a *Attachment) Write(p []byte) (int, error) { return a.conn.Write(p) }
+func (a *Attachment) Close() error                { return a.conn.Close() }
+
+// CopyOutput copies the container's output to w until the stream ends.
+func (a *Attachment) CopyOutput(w io.Writer) error { return Demux(a.br, w) }
+
+func (c *Client) Attach(ctx context.Context, id string) (*Attachment, error) {
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", c.socket)
+	if err != nil {
+		return nil, err
+	}
+	path := "/containers/" + id + "/attach?stream=1&stdin=1&stdout=1&stderr=1"
+	req := "POST " + path + " HTTP/1.1\r\nHost: docker\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: 0\r\n\r\n"
+	if _, err := io.WriteString(conn, req); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	br := bufio.NewReader(conn)
+	res, err := http.ReadResponse(br, nil)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if res.StatusCode != http.StatusSwitchingProtocols && res.StatusCode != http.StatusOK {
+		conn.Close()
+		if res.StatusCode == http.StatusNotFound {
+			return nil, ErrNotFound
+		}
+		return nil, &Error{Status: res.StatusCode, Message: "attach failed"}
+	}
+	return &Attachment{conn: conn, br: br}, nil
+}
+
+// Demux turns Docker's multiplexed stream (8-byte headers: stream, 0, 0, 0,
+// big-endian size) into plain output. Used when the container has no TTY.
+func Demux(r io.Reader, w io.Writer) error {
+	var hdr [8]byte
+	for {
+		if _, err := io.ReadFull(r, hdr[:]); err != nil {
+			if err == io.EOF || errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return err
+		}
+		n := int64(binary.BigEndian.Uint32(hdr[4:]))
+		if _, err := io.CopyN(w, r, n); err != nil {
+			return err
+		}
+	}
+}
