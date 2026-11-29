@@ -1,0 +1,347 @@
+package backup
+
+import (
+	"archive/tar"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/klauspost/compress/zstd"
+)
+
+// MetaDir is Craterium's own folder in a server (console log, pidfile, FIFO).
+// It is never archived and never restored.
+const MetaDir = ".craterium"
+
+// maxWindow bounds the decoder's memory for an archive that claims a huge window.
+const maxWindow = 128 << 20
+
+// Stats describe an archive that was written or extracted.
+type Stats struct {
+	Files    int
+	Dirs     int
+	Symlinks int
+	Bytes    int64 // uncompressed file contents
+	Warnings []string
+}
+
+func (s *Stats) warn(format string, a ...any) {
+	// a broken world can produce thousands; keep the list readable
+	const maxWarnings = 50
+	switch {
+	case len(s.Warnings) < maxWarnings:
+		s.Warnings = append(s.Warnings, fmt.Sprintf(format, a...))
+	case len(s.Warnings) == maxWarnings:
+		s.Warnings = append(s.Warnings, "more warnings were left out")
+	}
+}
+
+// encoderConcurrency leaves CPU for the game server that keeps running.
+func encoderConcurrency() int { return max(1, min(4, runtime.NumCPU()/2)) }
+
+// Write archives the folder dir as tar.zst to out, streaming: memory use does not
+// depend on the size of the server. The .craterium folder and ignored paths are
+// left out. Modes and modification times are kept. Symlinks are stored as links,
+// never followed; links that point outside the folder are left out with a warning.
+// Files are opened through os.Root, so a symlink swapped in while the archive is
+// written cannot make it read anything outside the folder either.
+func Write(dir string, ig *Ignore, out io.Writer) (Stats, error) {
+	var st Stats
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return st, err
+	}
+	defer root.Close()
+	zw, err := zstd.NewWriter(out, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderConcurrency(encoderConcurrency()))
+	if err != nil {
+		return st, err
+	}
+	tw := tar.NewWriter(zw)
+	walkErr := fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if rel == "." {
+			return err
+		}
+		if err != nil {
+			// a folder that vanished or cannot be read: keep going without it
+			st.warn("%s: %v", rel, unwrapPath(err))
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if rel == MetaDir || ig.Match(rel, d.IsDir()) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		return addEntry(root, tw, rel, d, &st)
+	})
+	if walkErr != nil {
+		zw.Close()
+		return st, walkErr
+	}
+	if err := tw.Close(); err != nil {
+		zw.Close()
+		return st, err
+	}
+	return st, zw.Close()
+}
+
+func addEntry(root *os.Root, tw *tar.Writer, rel string, d fs.DirEntry, st *Stats) error {
+	fi, err := d.Info()
+	if err != nil {
+		st.warn("%s: %v", rel, unwrapPath(err))
+		return nil
+	}
+	hdr := &tar.Header{
+		Name:    rel,
+		Mode:    int64(fi.Mode().Perm()),
+		ModTime: fi.ModTime(),
+		Format:  tar.FormatPAX,
+	}
+	switch {
+	case fi.IsDir():
+		hdr.Typeflag, hdr.Name = tar.TypeDir, rel+"/"
+		st.Dirs++
+		return tw.WriteHeader(hdr)
+	case fi.Mode()&fs.ModeSymlink != 0:
+		target, err := root.Readlink(rel)
+		if err != nil {
+			st.warn("%s: %v", rel, unwrapPath(err))
+			return nil
+		}
+		if !linkInside(rel, target) {
+			st.warn("%s: left out, the symlink points outside the server folder (%s)", rel, target)
+			return nil
+		}
+		hdr.Typeflag, hdr.Linkname = tar.TypeSymlink, target
+		st.Symlinks++
+		return tw.WriteHeader(hdr)
+	case fi.Mode().IsRegular():
+		return addFile(root, tw, rel, hdr, st)
+	default:
+		st.warn("%s: left out, not a regular file (%s)", rel, fi.Mode().Type())
+		return nil
+	}
+}
+
+func addFile(root *os.Root, tw *tar.Writer, rel string, hdr *tar.Header, st *Stats) error {
+	f, err := root.Open(rel)
+	if err != nil {
+		// deleted since the listing (logs, temp files) or unreadable
+		st.warn("%s: %v", rel, unwrapPath(err))
+		return nil
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		st.warn("%s: changed while the backup ran, left out", rel)
+		return nil
+	}
+	hdr.Typeflag = tar.TypeReg
+	hdr.Size = fi.Size()
+	hdr.ModTime = fi.ModTime()
+	if err := tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+	n, err := io.CopyN(tw, f, hdr.Size)
+	if err != nil && !errors.Is(err, io.EOF) {
+		var pe *fs.PathError
+		if !errors.As(err, &pe) {
+			return err // the archive itself failed
+		}
+	}
+	if n < hdr.Size {
+		// the file shrank while it was read: pad, so the archive stays valid
+		st.warn("%s: changed while the backup ran, the copy may be incomplete", rel)
+		if _, err := io.CopyN(tw, zeros{}, hdr.Size-n); err != nil {
+			return err
+		}
+	}
+	st.Files++
+	st.Bytes += hdr.Size
+	return nil
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+func unwrapPath(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}
+
+// linkInside reports whether a symlink at name (slash separated, relative to the
+// server folder) with this target stays inside the folder, judged by the path
+// alone. Extract additionally refuses links below other links, so the path is
+// also where the link really ends up.
+func linkInside(name, target string) bool {
+	if target == "" || path.IsAbs(target) || strings.ContainsAny(target, "\\\x00") || (runtime.GOOS == "windows" && strings.Contains(target, ":")) {
+		return false
+	}
+	j := path.Join(path.Dir(name), target)
+	if j == ".." || strings.HasPrefix(j, "../") {
+		return false
+	}
+	first, _, _ := strings.Cut(j, "/")
+	return first != MetaDir
+}
+
+// ErrUnsafeArchive is returned for archives with entries that would land outside
+// the target folder or in .craterium.
+var ErrUnsafeArchive = errors.New("the backup contains unsafe paths")
+
+// cleanName validates a tar entry name and returns it without a trailing slash.
+func cleanName(name string) (string, error) {
+	n := strings.TrimSuffix(name, "/")
+	bad := func() (string, error) { return "", fmt.Errorf("%w: %q", ErrUnsafeArchive, name) }
+	if n == "" || strings.HasPrefix(n, "/") || strings.ContainsAny(n, "\\\x00") || (runtime.GOOS == "windows" && strings.Contains(n, ":")) {
+		return bad()
+	}
+	for seg := range strings.SplitSeq(n, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return bad()
+		}
+	}
+	if first, _, _ := strings.Cut(n, "/"); first == MetaDir {
+		return bad()
+	}
+	return n, nil
+}
+
+type pendingLink struct{ name, target string }
+
+type pendingDir struct {
+	name  string
+	mode  fs.FileMode
+	mtime time.Time
+}
+
+// Extract unpacks a tar.zst stream into dest, which must be an empty folder.
+// Every write goes through os.Root. Entries with absolute paths, ".." or a
+// .craterium prefix make it fail with ErrUnsafeArchive; symlinks must point
+// inside dest and are created last, and no entry may lie below a symlink, so a
+// link cannot redirect a later entry. Hard links and devices are skipped.
+func Extract(r io.Reader, dest string) (Stats, error) {
+	var st Stats
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return st, err
+	}
+	defer root.Close()
+	zr, err := zstd.NewReader(r, zstd.WithDecoderMaxWindow(maxWindow), zstd.WithDecoderConcurrency(1))
+	if err != nil {
+		return st, err
+	}
+	defer zr.Close()
+	tr := tar.NewReader(zr)
+
+	var links []pendingLink
+	var dirs []pendingDir
+	linkSet := map[string]bool{}
+	seen := map[string]bool{}
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return st, fmt.Errorf("read the backup: %w", err)
+		}
+		name, err := cleanName(hdr.Name)
+		if err != nil {
+			return st, err
+		}
+		if seen[name] && hdr.Typeflag != tar.TypeDir {
+			return st, fmt.Errorf("%w: %q appears twice", ErrUnsafeArchive, name)
+		}
+		seen[name] = true
+		mode := fs.FileMode(hdr.Mode).Perm()
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := root.MkdirAll(name, 0o750); err != nil {
+				return st, err
+			}
+			dirs = append(dirs, pendingDir{name, mode, hdr.ModTime})
+			st.Dirs++
+		case tar.TypeReg:
+			if err := extractFile(root, name, tr, hdr.Size, mode, hdr.ModTime); err != nil {
+				return st, err
+			}
+			st.Files++
+			st.Bytes += hdr.Size
+		case tar.TypeSymlink:
+			if !linkInside(name, hdr.Linkname) {
+				return st, fmt.Errorf("%w: the symlink %q points outside the server folder", ErrUnsafeArchive, name)
+			}
+			links = append(links, pendingLink{name, hdr.Linkname})
+			linkSet[name] = true
+		default:
+			st.warn("%s: skipped, unsupported entry type %q", name, hdr.Typeflag)
+		}
+	}
+
+	// nothing may sit below a symlink: it would have been written through the
+	// link's target, not where the archive says
+	for name := range seen {
+		for p := path.Dir(name); p != "."; p = path.Dir(p) {
+			if linkSet[p] {
+				return st, fmt.Errorf("%w: %q lies below the symlink %q", ErrUnsafeArchive, name, p)
+			}
+		}
+	}
+	for _, l := range links {
+		if err := root.MkdirAll(path.Dir(l.name), 0o750); err != nil {
+			return st, err
+		}
+		if err := root.Symlink(l.target, l.name); err != nil {
+			return st, err
+		}
+		st.Symlinks++
+	}
+	// deepest first: setting a folder's time after its contents keeps it
+	sort.Slice(dirs, func(a, b int) bool { return dirs[a].name > dirs[b].name })
+	for _, d := range dirs {
+		_ = root.Chmod(d.name, d.mode|0o700) // the owner must keep access to restore into it
+		_ = root.Chtimes(d.name, d.mtime, d.mtime)
+	}
+	return st, nil
+}
+
+func extractFile(root *os.Root, name string, r io.Reader, size int64, mode fs.FileMode, mtime time.Time) error {
+	if dir := path.Dir(name); dir != "." {
+		if err := root.MkdirAll(dir, 0o750); err != nil {
+			return err
+		}
+	}
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.CopyN(f, r, size); err != nil {
+		f.Close()
+		return fmt.Errorf("read the backup: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := root.Chmod(name, mode); err != nil {
+		return err
+	}
+	return root.Chtimes(name, mtime, mtime)
+}
