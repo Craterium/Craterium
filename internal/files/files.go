@@ -168,6 +168,7 @@ func WriteText(root *os.Root, p, content string) error {
 		_ = root.Remove(tmp)
 		return mapErr(err)
 	}
+	keepOwner(root, p)
 	return nil
 }
 
@@ -200,6 +201,7 @@ func Upload(root *os.Root, p string, r io.Reader, max int64) (int64, error) {
 		_ = root.Remove(tmp)
 		return 0, mapErr(err)
 	}
+	keepOwner(root, p)
 	return n, nil
 }
 
@@ -219,7 +221,11 @@ func Mkdir(root *os.Root, p string) error {
 	if _, err := root.Lstat(p); err == nil {
 		return ErrExists
 	}
-	return mapErr(root.MkdirAll(p, 0o750))
+	if err := root.MkdirAll(p, 0o750); err != nil {
+		return mapErr(err)
+	}
+	keepOwner(root, p)
+	return nil
 }
 
 // CreateFile makes an empty file; it fails if the name is taken.
@@ -238,6 +244,7 @@ func CreateFile(root *os.Root, p string) error {
 	if err != nil {
 		return mapErr(err)
 	}
+	keepOwner(root, p)
 	return f.Close()
 }
 
@@ -260,7 +267,11 @@ func Rename(root *os.Root, from, to string) error {
 	if err := root.MkdirAll(path.Dir(to), 0o750); err != nil {
 		return mapErr(err)
 	}
-	return mapErr(root.Rename(from, to))
+	if err := root.Rename(from, to); err != nil {
+		return mapErr(err)
+	}
+	keepOwner(root, path.Dir(to)) // folders created for the move
+	return nil
 }
 
 // Delete removes files and folders (recursively).

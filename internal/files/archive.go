@@ -137,7 +137,11 @@ func (w *extractor) dir(name string) error {
 	if err != nil || t == "" {
 		return err
 	}
-	return mapErr(w.root.MkdirAll(t, 0o750))
+	if err := w.root.MkdirAll(t, 0o750); err != nil {
+		return mapErr(err)
+	}
+	keepOwner(w.root, t)
+	return nil
 }
 
 func (w *extractor) file(name string, r io.Reader, mode fs.FileMode) error {
@@ -164,6 +168,7 @@ func (w *extractor) file(name string, r io.Reader, mode fs.FileMode) error {
 	if err == nil && w.bytes > maxExtractBytes {
 		err = errors.New("archive unpacks to more than 64 GB")
 	}
+	keepOwner(w.root, t)
 	return err
 }
 
@@ -273,5 +278,9 @@ func Compress(root *os.Root, paths []string, dest string) error {
 		_ = root.Remove(tmp)
 		return err
 	}
-	return mapErr(root.Rename(tmp, dest))
+	if err := root.Rename(tmp, dest); err != nil {
+		return mapErr(err)
+	}
+	keepOwner(root, dest)
+	return nil
 }
