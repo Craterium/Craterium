@@ -2,7 +2,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { get, patch, post, del, message, type Server, type ServerState } from '#lib/api.ts';
+  import { get, patch, post, del, message, type Node, type Server, type ServerState } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
   import { stateInfo, mb, isUp } from '#lib/servers.ts';
   import { ago } from '#lib/format.ts';
@@ -16,6 +16,7 @@
   import ConfigTab from '#lib/components/ConfigTab.svelte';
   import CodeOfConduct from '#lib/components/CodeOfConduct.svelte';
   import SleepSettings from '#lib/components/SleepSettings.svelte';
+  import RuntimeSettings from '#lib/components/RuntimeSettings.svelte';
   import CopyText from '#lib/components/CopyText.svelte';
 
   const id = $derived(page.params.id!);
@@ -63,9 +64,11 @@
     }
   }
 
+  let node = $state<Node | null>(null);
   async function load() {
     try {
       server = await get<Server>('/servers/' + id);
+      if (!node || node.id !== server.node_id) node = await get<Node>('/nodes/' + server.node_id).catch(() => null);
       if (!fName) resetForm();
     } catch (e) {
       error = message(e);
@@ -224,6 +227,8 @@
           </div>
         </form>
 
+        <RuntimeSettings {server} hasDocker={!!node?.info.docker?.available} cpus={node?.info.cpus} onsaved={(s) => (server = s)} />
+
         {#if server.kind !== 'proxy'}
           <SleepSettings {server} onsaved={(s) => (server = s)} />
         {/if}
@@ -271,7 +276,9 @@
         <dt>Java</dt>
         <dd>{server.java_major || '–'}</dd>
         <dt>Runtime</dt>
-        <dd>{server.runtime === 'native' ? 'Native Java' : 'Docker'}</dd>
+        <dd>
+          {server.runtime === 'native' ? 'Native Java' : 'Docker'}{server.runtime === 'docker' && server.cpu_limit > 0 ? `, ${server.cpu_limit} CPUs` : ''}
+        </dd>
         <dt>Internal port</dt>
         <dd>{server.port}</dd>
         <dt>Created</dt>

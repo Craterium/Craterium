@@ -165,6 +165,13 @@ export interface Server {
   address: string;
   /** players connected through the built-in proxy; -1 when the proxy is off */
   players: number;
+  // Docker runtime
+  /** cores, 0 = unlimited */
+  cpu_limit: number;
+  /** "" = Craterium's image for the server's Java */
+  docker_image: string;
+  /** writable root filesystem and default capabilities */
+  docker_relaxed: boolean;
 }
 
 export type WakeMode = 'limbo' | 'hold' | 'kick';

@@ -47,7 +47,7 @@ Decisions are in docs/decisions.md ("Networking"). Done and pushed:
 ## After that (priority order)
 
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
-2. **Docker runtime** (own `ghcr.io/craterium/java:<distro>-<major>` images, limits). Needs Docker running on the dev machine; it was not running when this was written, and the wizard shows Docker disabled.
+2. ~~Docker runtime~~ **done 2026-11-29** (`internal/dockerapi`, `serverrt/docker.go`; images in the separate repo Craterium/images, built weekly by CI). Open: publish the images once (run the workflow, make the `java` package public); re-pull images that are older than N days on start (today: only on install); Bedrock/UDP ports; Docker on remote nodes comes with the agent.
 3. **Agent** in a separate repo (`github.com/Craterium/Agent`, folder `F:\Zed\craterium\Agent` not created yet). The wire protocol is in `pkg/protocol`; the panel side is `internal/agentlink`. The agent should reuse the logic in `internal/serverrt` (extract it into a shared package first).
 4. **Backups and schedules** (node disk plus optional S3, tar.zst via `klauspost/compress`, retention, restore, timed restarts and commands).
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
@@ -65,4 +65,5 @@ Decisions are in docs/decisions.md ("Networking"). Done and pushed:
 - **Windows:** `x/sys` does not wrap `GetSystemTimes`/`GlobalMemoryStatusEx`, so `internal/hostinfo` calls kernel32 directly. Reconnected servers on Windows cannot receive console commands (no FIFO) and are killed instead of stopped gracefully.
 - **A force-killed panel leaves servers running on purpose** (they are reconnected next start). When testing, check `netstat -ano | grep :30000`.
 - **Dev mode** (`-dev`, `make dev`) seeds `dev` / `craterium-dev`, refuses non-localhost `public_url`, and exposes `/api/v1/dev/login`. Never expose it.
+- **Docker in this cloud sandbox:** start `dockerd` by hand; containers have no internet (the sandbox's HTTPS proxy is on the host loopback), so Paper's first start cannot download the Mojang jar. Copy `cache/` from a native server of the same version.
 - **Version-control rules:** commits use `git commit -s` and carry no `Co-Authored-By` trailer.

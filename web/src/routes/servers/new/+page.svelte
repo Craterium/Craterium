@@ -43,6 +43,7 @@
   let version = $state('');
   let nodeID = $state('');
   let runtime = $state<'native' | 'docker'>('native');
+  let cpuLimit = $state(0);
   let memory = $state(4096);
   let name = $state('');
   let nameTouched = $state(false);
@@ -115,6 +116,12 @@
   const maxRAM = $derived(Math.max(1024, Math.floor((nodeRAM || 16384) / 512) * 512));
   const freeAfter = $derived(nodeRAM - assigned - memory);
   const needsEULA = $derived(sw?.category !== 'proxy');
+  const hasDocker = $derived(!!node?.info.docker?.available);
+  // mirrors serverrt.containerMemoryMB: heap plus max(512 MB, 25 %)
+  const containerMB = $derived(memory + Math.max(512, Math.floor(memory / 4)));
+  $effect(() => {
+    if (runtime === 'docker' && node && !hasDocker) runtime = 'native';
+  });
   const hostOK = $derived(!hostname || /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(hostname.toLowerCase()));
 
   async function create() {
@@ -130,6 +137,7 @@
         memory_mb: memory,
         hostname,
         accept_eula: needsEULA ? eula : false,
+        cpu_limit: runtime === 'docker' ? Number(cpuLimit) || 0 : 0,
       });
       goto(`/servers/${s.id}`);
     } catch (e) {
@@ -255,13 +263,28 @@
                   <Icon name="cpu" size={24} />
                   <span><strong>Native Java</strong><span class="small muted">Runs directly on the node</span></span>
                 </button>
-                <button class="node" disabled>
-                  <Icon name="package" size={24} />
-                  <span><strong>Docker</strong><span class="small muted">Isolated container, coming next</span></span>
+                <button class="node" class:on={runtime === 'docker'} disabled={!hasDocker} onclick={() => (runtime = 'docker')}>
+                  <Icon name="container" size={24} />
+                  <span>
+                    <strong>Docker</strong>
+                    <span class="small muted">{hasDocker ? 'Isolated container, no Java needed on the node' : 'Docker is not available on this node'}</span>
+                  </span>
                 </button>
               </div>
             </div>
           </div>
+          {#if runtime === 'docker'}
+            <label class="field cpu">
+              <span>CPU limit <span class="muted">(optional)</span></span>
+              <div class="row">
+                <input type="number" min="0" max={node?.info.cpus ?? 64} step="0.5" bind:value={cpuLimit} />
+                <span class="muted">cores{node?.info.cpus ? ` of ${node.info.cpus}` : ''}, 0 = unlimited</span>
+              </div>
+              <span class="hint">
+                The container also gets a memory limit of {mb(containerMB)}: the heap below plus room for Java itself.
+              </span>
+            </label>
+          {/if}
 
           <div class="ram">
             <div class="ram-head">
@@ -319,7 +342,7 @@
             <input bind:value={hostname} placeholder="survival.example.com" spellcheck="false" class:bad={!hostOK} />
             <span class="hint">
               Players join with this address through Craterium's built-in proxy, without a port. Point the domain's DNS at this
-              machine. The proxy ships in an upcoming release; the hostname is saved now.
+              machine.
             </span>
           </label>
           <div class="note small"><Icon name="info" /> The internal port is picked for you from 30000 to 39999.</div>
@@ -333,7 +356,11 @@
             <span class="label">What happens next</span>
             <ol>
               <li>Craterium finds {sw?.name} {version} on your Craterium API.</li>
-              <li>It picks a Java runtime that fits this version.</li>
+              {#if runtime === 'docker'}
+                <li>It pulls the Java image that fits this version.</li>
+              {:else}
+                <li>It picks a Java runtime installed on the node that fits this version.</li>
+              {/if}
               <li>It downloads the server and verifies the checksum.</li>
               {#if sw?.category === 'loader' && /forge/.test(sw.id)}<li>It runs the {sw.name} installer.</li>{/if}
               {#if needsEULA}<li>It writes eula.txt and server.properties.</li>{/if}
@@ -373,6 +400,7 @@
       <div class:current={step === 'software'}><dt>Software</dt><dd>{sw?.name ?? '–'}</dd></div>
       <div class:current={step === 'version'}><dt>Version</dt><dd>{version || '–'}</dd></div>
       <div class:current={step === 'resources'}><dt>Node</dt><dd>{node?.name ?? '–'}</dd></div>
+      <div class:current={step === 'resources'}><dt>Runtime</dt><dd>{index >= 2 ? (runtime === 'docker' ? `Docker${Number(cpuLimit) > 0 ? `, ${cpuLimit} CPUs` : ''}` : 'Native Java') : '–'}</dd></div>
       <div class:current={step === 'resources'}><dt>Memory</dt><dd>{index >= 2 ? mb(memory) : '–'}</dd></div>
       <div class:current={step === 'network'}><dt>Address</dt><dd>{hostname || '–'}</dd></div>
     </dl>
@@ -380,6 +408,12 @@
 </div>
 
 <style>
+  .cpu {
+    max-width: 520px;
+  }
+  .cpu input {
+    width: 96px;
+  }
   .crumb a {
     color: var(--crt-text-2);
   }
@@ -486,6 +520,7 @@
     display: grid;
     gap: var(--crt-space-4);
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    align-items: start;
   }
   .between {
     justify-content: space-between;
