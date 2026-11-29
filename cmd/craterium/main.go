@@ -6,6 +6,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -115,7 +116,18 @@ func run() error {
 		rt = serverrt.New(st, srv.API(), log, cfg.Data.Dir, hello.Java, srv.CrateriumAPIURL)
 		rt.SetBehindProxy(cfg.Proxy.Enabled)
 		if hello.Docker.Available {
-			rt.SetDocker(dockerapi.New(dockerapi.SocketPath(cfg.LocalNode.DockerSocket)), cfg.LocalNode.DockerDataDir)
+			dc := dockerapi.New(dockerapi.SocketPath(cfg.LocalNode.DockerSocket))
+			dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			dh, err := serverrt.DetectDockerHost(dctx, dc, cfg.Data.Dir, cfg.LocalNode.DockerDataDir, log)
+			cancel()
+			if err != nil {
+				log.Error("Docker runtime disabled", "err", err)
+			} else {
+				if dh.Container != "" {
+					log.Info("panel runs in a container", "container", dh.Container[:12], "host_data_dir", cmp.Or(dh.DataDir, cfg.Data.Dir), "server_network", dh.Network, "shared", dh.Shared)
+				}
+				rt.SetDocker(dc, dh)
+			}
 		}
 		servers, err := st.ServersOnNode(ctx, node.ID)
 		if err != nil {

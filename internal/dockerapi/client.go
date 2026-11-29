@@ -196,6 +196,9 @@ type HostConfig struct {
 	LogConfig      *LogConfig               `json:",omitempty"`
 	RestartPolicy  *RestartPolicy           `json:",omitempty"`
 	AutoRemove     bool                     `json:",omitempty"`
+	// NetworkMode is "bridge" (the default), "host", "none", "container:<id>"
+	// or the name of a network to join.
+	NetworkMode string `json:",omitempty"`
 }
 
 type PortBinding struct {
@@ -276,12 +279,70 @@ type Container struct {
 		Image  string
 		Labels map[string]string
 	}
+	HostConfig struct {
+		NetworkMode string
+	}
+	Mounts          []Mount
+	NetworkSettings struct {
+		Networks map[string]Endpoint
+	}
+}
+
+// Mount is a volume or bind mount of a container. Source is the path on the
+// Docker host (for volumes, the volume's folder there).
+type Mount struct {
+	Type        string
+	Name        string
+	Source      string
+	Destination string
+	RW          bool
+}
+
+// Endpoint is a container's attachment to a network.
+type Endpoint struct {
+	NetworkID string
+	IPAddress string
 }
 
 func (c *Client) Inspect(ctx context.Context, id string) (Container, error) {
 	var out Container
 	err := c.do(ctx, http.MethodGet, "/containers/"+id+"/json", nil, nil, &out)
 	return out, err
+}
+
+// ---- networks ----
+
+// NetworkInfo describes a network.
+type NetworkInfo struct {
+	ID      string `json:"Id"`
+	Name    string
+	Driver  string
+	Options map[string]string
+	Labels  map[string]string
+}
+
+// Network inspects a network by name or id; ErrNotFound when there is none.
+func (c *Client) Network(ctx context.Context, name string) (NetworkInfo, error) {
+	var out NetworkInfo
+	err := c.do(ctx, http.MethodGet, "/networks/"+url.PathEscape(name), nil, nil, &out)
+	return out, err
+}
+
+// CreateNetwork creates a bridge network with driver options. A network that
+// already exists is not an error (two panels racing, or a restart).
+func (c *Client) CreateNetwork(ctx context.Context, name string, labels, options map[string]string) error {
+	body := map[string]any{"Name": name, "Driver": "bridge", "Labels": labels, "Options": options}
+	err := c.do(ctx, http.MethodPost, "/networks/create", nil, body, nil)
+	var de *Error
+	if errors.As(err, &de) && de.Status == http.StatusConflict {
+		return nil
+	}
+	return err
+}
+
+// ConnectNetwork attaches a container to a network.
+func (c *Client) ConnectNetwork(ctx context.Context, network, container string) error {
+	return c.do(ctx, http.MethodPost, "/networks/"+url.PathEscape(network)+"/connect", nil, map[string]string{"Container": container}, nil)
 }
 
 // Logs returns the container's output since the given time (zero: all of it),

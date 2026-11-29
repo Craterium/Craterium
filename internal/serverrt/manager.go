@@ -80,15 +80,15 @@ type Manager struct {
 	insts       map[string]*instance
 	behindProxy bool // see SetBehindProxy
 
-	docker        *dockerapi.Client // nil: no Docker runtime on this node
-	dockerDataDir string            // m.dir's parent as the Docker host sees it ("" = the same)
+	docker     *dockerapi.Client // nil: no Docker runtime on this node
+	dockerHost DockerHost        // see DetectDockerHost
 }
 
-// SetDocker enables the Docker runtime. hostDataDir is the panel's data dir as
-// the Docker host sees it ("" when the panel does not run in a container).
-func (m *Manager) SetDocker(c *dockerapi.Client, hostDataDir string) {
+// SetDocker enables the Docker runtime. h says how the Docker host sees the
+// panel (all empty when the panel does not run in a container).
+func (m *Manager) SetDocker(c *dockerapi.Client, h DockerHost) {
 	m.mu.Lock()
-	m.docker, m.dockerDataDir = c, hostDataDir
+	m.docker, m.dockerHost = c, h
 	m.mu.Unlock()
 }
 
@@ -108,7 +108,8 @@ type instance struct {
 	stopCmd  string // "stop" for game servers, "end" for proxies
 	adopted  bool   // started by an earlier panel process
 
-	proxyProtocol bool // expects a PROXY v2 header (see ProxyProtocol)
+	proxyProtocol bool   // expects a PROXY v2 header (see ProxyProtocol)
+	containerIP   string // Docker: the container's address on the panel's network (see BackendAddr)
 }
 
 // New creates a manager. apiURL returns the Craterium API currently configured.

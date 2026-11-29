@@ -7,7 +7,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -129,7 +128,7 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 	return gameproxy.Target{
 		ServerID:      v.ID,
 		Name:          v.Name,
-		Addr:          fmt.Sprintf("127.0.0.1:%d", v.Port),
+		Addr:          s.rt.BackendAddr(v),
 		State:         string(st),
 		Installed:     v.InstallState == store.InstallInstalled,
 		ProxyProtocol: s.rt.ProxyProtocol(v.ID),

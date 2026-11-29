@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,17 +36,17 @@ var errNoDocker = errors.New("Docker is not available on this node")
 
 func containerName(id string) string { return "craterium-" + id }
 
-func (m *Manager) dockerClient() (*dockerapi.Client, string) {
+func (m *Manager) dockerClient() (*dockerapi.Client, DockerHost) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.docker, m.dockerDataDir
+	return m.docker, m.dockerHost
 }
 
 // hostDir is the server folder as the Docker host sees it.
 func (m *Manager) hostDir(id string) string {
-	_, hostData := m.dockerClient()
-	if hostData != "" {
-		return filepath.Join(hostData, "servers", id)
+	_, h := m.dockerClient()
+	if h.DataDir != "" {
+		return filepath.Join(h.DataDir, "servers", id)
 	}
 	// bind mounts need absolute paths; data.dir may be relative
 	if abs, err := filepath.Abs(m.Dir(id)); err == nil {
@@ -153,16 +154,65 @@ func (m *Manager) containerConfig(s *store.Server, image string, ownImg bool, us
 		cfg.HostConfig.Tmpfs = map[string]string{"/tmp": "rw,nosuid,nodev,size=512m"}
 		cfg.HostConfig.CapDrop = []string{"ALL"}
 	}
-	if publish {
+	_, h := m.dockerClient()
+	cfg.HostConfig.NetworkMode = h.Network // see dockerhost.go
+	behind := m.isBehindProxy()
+	if publish && !(behind && h.Shared) {
+		// Without the proxy players connect to the host port. Behind it the port is
+		// published on the host's 127.0.0.1, where only the proxy reaches it; a
+		// panel sharing a network with its servers dials them there instead.
 		port := fmt.Sprintf("%d/tcp", s.Port)
 		hostIP := "0.0.0.0"
-		if m.isBehindProxy() {
-			hostIP = "127.0.0.1" // only the built-in proxy reaches it
+		if behind {
+			hostIP = "127.0.0.1"
 		}
 		cfg.ExposedPorts = map[string]struct{}{port: {}}
 		cfg.HostConfig.PortBindings = map[string][]dockerapi.PortBinding{port: {{HostIP: hostIP, HostPort: fmt.Sprint(s.Port)}}}
 	}
 	return cfg
+}
+
+// containerIP is the container's address on the network it shares with the
+// panel, or "" when they share none (or Docker does not say).
+func (m *Manager) containerIP(ctx context.Context, id string) string {
+	dc, h := m.dockerClient()
+	if dc == nil || !h.Shared {
+		return ""
+	}
+	info, err := dc.Inspect(ctx, id)
+	if err != nil {
+		return ""
+	}
+	if _, ok := info.NetworkSettings.Networks[h.Network]; !ok {
+		// started before the panel moved into a container: join it to the network
+		if dc.ConnectNetwork(ctx, h.Network, id) != nil {
+			return ""
+		}
+		if info, err = dc.Inspect(ctx, id); err != nil {
+			return ""
+		}
+	}
+	return info.NetworkSettings.Networks[h.Network].IPAddress
+}
+
+// BackendAddr is where the built-in proxy reaches a server: 127.0.0.1 on this
+// host, or the server container on the network it shares with a panel
+// container that is not on the host's network (see dockerhost.go).
+func (m *Manager) BackendAddr(s *store.Server) string {
+	port := fmt.Sprint(s.Port)
+	if s.Runtime == "docker" {
+		if _, h := m.dockerClient(); h.Shared {
+			i := m.inst(s.ID)
+			i.mu.Lock()
+			ip := i.containerIP
+			i.mu.Unlock()
+			if ip == "" {
+				ip = containerName(s.ID) // Docker's DNS, on user-defined networks
+			}
+			return net.JoinHostPort(ip, port)
+		}
+	}
+	return net.JoinHostPort("127.0.0.1", port)
 }
 
 // startDocker runs the server in a container. logf is the truncated console log.
@@ -217,6 +267,7 @@ func (m *Manager) startDocker(s *store.Server, i *instance, args []string, proxy
 	}
 
 	startedAt := time.Now()
+	ip := m.containerIP(ctx, id)
 	pf, _ := json.Marshal(pidfile{Container: id, StartedAt: startedAt, Kind: s.Kind, ProxyProtocol: proxyProtocol})
 	_ = os.WriteFile(m.pidPath(s.ID), pf, 0o640)
 
@@ -230,6 +281,7 @@ func (m *Manager) startDocker(s *store.Server, i *instance, args []string, proxy
 	i.stopping = false
 	i.adopted = false
 	i.proxyProtocol = proxyProtocol
+	i.containerIP = ip
 	i.startedAt = startedAt
 	done := i.done
 	i.mu.Unlock()
@@ -329,6 +381,7 @@ func (m *Manager) adoptDocker(s *store.Server, i *instance, pf pidfile) {
 	i.adopted = true
 	i.startedAt = pf.StartedAt
 	i.proxyProtocol = pf.ProxyProtocol
+	i.containerIP = m.containerIP(ctx, id)
 	done := i.done
 	i.mu.Unlock()
 	if err != nil {

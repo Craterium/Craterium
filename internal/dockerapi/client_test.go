@@ -3,6 +3,7 @@ package dockerapi
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -100,5 +101,66 @@ func TestContainerLifecycle(t *testing.T) {
 	}
 	if _, err := c.Inspect(ctx, id); err == nil {
 		t.Fatal("still there after remove")
+	}
+}
+
+func TestNetworks(t *testing.T) {
+	c := testClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const img = "busybox:latest"
+	if ok, _ := c.ImageExists(ctx, img); !ok {
+		t.Skip("no busybox image")
+	}
+	suffix := strings.ReplaceAll(time.Now().Format("150405.000000"), ".", "")
+	netName := "craterium-test-net-" + suffix
+	if _, err := c.Network(ctx, netName); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	const icc = "com.docker.network.bridge.enable_icc"
+	if err := c.CreateNetwork(ctx, netName, map[string]string{"test": "1"}, map[string]string{icc: "false"}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.do(context.Background(), "DELETE", "/networks/"+netName, nil, nil, nil)
+	if err := c.CreateNetwork(ctx, netName, nil, nil); err != nil {
+		t.Fatal("second create:", err)
+	}
+	if n, err := c.Network(ctx, netName); err != nil || n.Options[icc] != "false" || n.Labels["test"] != "1" {
+		t.Fatalf("%+v %v", n, err)
+	}
+
+	// created on the network
+	id, err := c.Create(ctx, "craterium-test-a-"+suffix, ContainerConfig{Image: img, Cmd: []string{"sleep", "30"}, HostConfig: HostConfig{NetworkMode: netName}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Remove(context.Background(), id, true)
+	if err := c.Start(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	ins, err := c.Inspect(ctx, id)
+	if err != nil || ins.HostConfig.NetworkMode != netName || ins.NetworkSettings.Networks[netName].IPAddress == "" {
+		t.Fatalf("%+v %+v %v", ins.HostConfig, ins.NetworkSettings, err)
+	}
+
+	// connected later, with a bind mount
+	dir := t.TempDir()
+	id2, err := c.Create(ctx, "craterium-test-b-"+suffix, ContainerConfig{Image: img, Cmd: []string{"sleep", "30"}, HostConfig: HostConfig{Binds: []string{dir + ":/data"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Remove(context.Background(), id2, true)
+	if err := c.Start(ctx, id2); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ConnectNetwork(ctx, netName, id2); err != nil {
+		t.Fatal(err)
+	}
+	ins, err = c.Inspect(ctx, id2)
+	if err != nil || ins.NetworkSettings.Networks[netName].IPAddress == "" {
+		t.Fatalf("%+v %v", ins.NetworkSettings, err)
+	}
+	if len(ins.Mounts) != 1 || ins.Mounts[0].Source != dir || ins.Mounts[0].Destination != "/data" {
+		t.Fatalf("mounts %+v", ins.Mounts)
 	}
 }

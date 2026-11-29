@@ -17,7 +17,8 @@ addr = ":8420"
 public_url = ""
 
 # Reverse proxies allowed to set X-Forwarded-For and X-Forwarded-Proto (IPs or CIDRs),
-# e.g. ["127.0.0.1", "172.16.0.0/12"].
+# e.g. ["127.0.0.1"]. Name the proxy's own address; a whole Docker range such as
+# 172.16.0.0/12 would also trust game server containers.
 trusted_proxies = []
 
 [data]
@@ -39,7 +40,8 @@ name = "local"
 
 # Keep game servers running when the panel stops or restarts (e.g. for an update);
 # the panel reconnects to them on start. Set to false to stop them with the panel.
-# In Docker, servers of the local node always stop with the container.
+# Servers in the Docker runtime are containers of their own and survive this too;
+# native servers of a panel that runs in a container stop with that container.
 keep_servers_running = true
 
 # Docker runtime: the Docker Engine socket. Empty means DOCKER_HOST, else
@@ -49,7 +51,7 @@ docker_socket = ""
 # Only when the panel itself runs in a container and starts servers through the
 # host's Docker socket: the data dir as the host sees it, e.g. "/srv/craterium/data".
 # Bind mounts are resolved on the host, so the paths inside the panel container
-# do not work there.
+# do not work there. Empty: found from the panel container's own mounts.
 docker_data_dir = ""
 
 [craterium_api]
