@@ -27,6 +27,23 @@ Backend (`internal/files`, `internal/configedit`, `internal/httpapi/files.go`) a
 - **Viewers can read every file**, including secrets (Velocity forwarding secret, DB passwords in plugin configs). That follows the "viewers read" decision; revisit with per-server permissions.
 - A symlink inside a server folder that points at `.craterium` would expose it to the file API. Only the server process can create one today (native runtime = same user anyway); the Docker runtime should close this.
 
+## Backups and schedules: done
+
+Decisions are in docs/decisions.md ("Backups and schedules"). Code: `internal/backup` (archive, extractor, service, restore), `internal/schedule` (cron parser, scheduler), `internal/s3` (SigV4 client), `internal/httpapi/backups.go`, store migration 00007, `serverrt/hold.go` (Hold, Note, WaitStopped). UI: `BackupsTab`, `SchedulesTab`, the Backups section in Settings.
+
+Tested: Go tests (archive round trip, traversal and symlink rejection, retention, S3 upload/restore against a fake server, SigV4 known answer, cron math incl. DST, missed runs, restart countdown, API roles), and by hand on a real Paper 1.21.11 server in Docker: live backup (save-off, "Saved the game", save-on; 253 MB in 3 s), restore while running (stop, safety backup, swap, start), scheduled restart with countdown.
+
+**Still open here:**
+
+- **S3 against a real server** (MinIO, Garage, AWS, R2) is untested: only the AWS SigV4 test vector and a fake server. Run "Test connection" in Settings and one backup/restore against Garage or MinIO.
+- **Remote nodes:** backups, restores and schedules run only for the local node; the agent needs the same (the archive and extractor in `internal/backup` are runtime-independent).
+- No **upload/import** of a backup archive and no **per-file restore** (browse an archive); no **progress percentage** (only the step).
+- No **free-space check** before a backup or restore: a full disk fails the task (the server's files stay intact).
+- **Backups dir is fixed** to `<data>/backups`; a config key for another disk would be easy (the restore temp folder must stay next to the server folders).
+- A **download of an S3-only backup** is streamed through the panel (no presigned URL); restores stream it too.
+- The S3 secret is stored in plain text in the database, like TOTP secrets.
+- **Notifications** on failed backups or schedules (comes with the notifications feature).
+
 ## In progress: built-in proxy (started 2026-11-24)
 
 Decisions are in docs/decisions.md ("Networking"). Done and pushed:
@@ -50,7 +67,7 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 
 1. ~~**Operator text**~~ **done** (`web/src/routes/users/+page.svelte`): it says operators manage "the servers they are added to", but operators can start/stop, use the console, and edit files/config/CoC of **every** server (see `internal/httpapi/server.go` routes). Fix the text now; per-server permissions come later.
 2. ~~**Auto-start on boot**~~ **done** (`serverrt/autostart.go`, "Start with the panel" in server settings; one server at a time, proxies first, waits up to 90 s for each to reach running; verified with a real Paper 26.3): per-server flag (migration **00006**), start flagged servers on panel start when they are not running (after `Restore`), staggered; UI toggle in Settings.
-3. **Backups and schedules** (agent, migration **00007**): tar.zst (`klauspost/compress`) to `<data>/backups/<server>`, consistent snapshot (`save-off`, `save-all flush`, archive, `save-on`), retention, restore (stop, safety backup, replace, keep `.craterium`), optional S3; one scheduler for backups, restarts and commands; UI tab.
+3. ~~**Backups and schedules**~~ **done 2026-11-29** (migration 00007, see "Backups and schedules: done" below).
 4. ~~**CI and releases**~~ **done 2026-11-29** (see "Releases and CI" in docs/decisions.md and "Before the first release" below).
 5. ~~**Panel in Docker**~~ **done 2026-11-29** (see "Panel in Docker: status" below) (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
 6. **Security review** (agent, read-only): auth/sessions/CSRF, files sandbox, Docker socket and container config, proxy (bans, PROXY header, limbo), config editor; report findings with file:line.
@@ -74,7 +91,7 @@ Still open:
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
 2. ~~Docker runtime~~ **done 2026-11-29** (`internal/dockerapi`, `serverrt/docker.go`; images in the separate repo Craterium/images, built weekly by CI). Open: publish the images once (run the workflow, make the `java` package public); re-pull images that are older than N days on start (today: only on install); Bedrock/UDP ports; Docker on remote nodes comes with the agent.
 3. **Agent** in a separate repo (`github.com/Craterium/Agent`, folder `F:\Zed\craterium\Agent` not created yet). The wire protocol is in `pkg/protocol`; the panel side is `internal/agentlink`. The agent should reuse the logic in `internal/serverrt` (extract it into a shared package first).
-4. **Backups and schedules** (node disk plus optional S3, tar.zst via `klauspost/compress`, retention, restore, timed restarts and commands).
+4. ~~Backups and schedules~~ done 2026-11-29 (local node only; remote nodes need the agent).
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
 6. **Per-server metrics** (CPU, RAM, Spark for TPS and players) with rollups (10 s for 24 h, 1 min for 7 d, 1 h for 1 y), **per-server permissions** (presets plus individual rights), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
 8. ~~Release work~~ **done 2026-11-29**: CI, GoReleaser, signed images, `THIRD_PARTY_NOTICES.txt` and the AGPL license check.
