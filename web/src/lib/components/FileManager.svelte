@@ -22,6 +22,7 @@
   let dir = $state('.');
   let entries = $state<FileEntry[]>([]);
   let canWrite = $state(false);
+  let nativeLocked = $state(false);
   let loading = $state(false);
   let error = $state('');
   let notice = $state('');
@@ -44,6 +45,7 @@
       dir = l.path;
       entries = l.entries;
       canWrite = l.can_write;
+      nativeLocked = !!l.native_locked;
       selected = new Set();
       anchor = -1;
       results = null;
@@ -437,6 +439,9 @@
         <input type="file" multiple hidden bind:this={fileInput} onchange={onpick} />
       {/if}
     </div>
+    {#if nativeLocked}
+      <p class="note small"><Icon name="info" /> This server runs natively, as the panel's own user, so only admins can change its files: a plugin or jar placed here could take over the panel. An admin can switch it to Docker under Settings, Runtime.</p>
+    {/if}
 
     {#if selection.length}
       <div class="selbar row" role="toolbar" aria-label="Selection">

@@ -164,14 +164,6 @@
     font-weight: 600;
     color: var(--crt-text-2);
   }
-  .note {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    margin: 0;
-    padding: 8px 12px;
-    border: 2px solid var(--crt-status-warning);
-  }
   input[placeholder] {
     font-family: var(--crt-font-mono);
   }

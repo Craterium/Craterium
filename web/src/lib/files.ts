@@ -14,6 +14,8 @@ export interface Listing {
   path: string;
   entries: FileEntry[];
   can_write: boolean;
+  /** an operator on a native server: files are admin-only (see nativeFilesAdminOnly) */
+  native_locked?: boolean;
 }
 
 export interface TextFile {

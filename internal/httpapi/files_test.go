@@ -27,6 +27,7 @@ import (
 type filesPanel struct {
 	admin, viewer *testPanel
 	id, dir       string
+	st            *store.Store
 }
 
 func newFilesPanel(t *testing.T) *filesPanel {
@@ -92,7 +93,7 @@ func newFilesPanel(t *testing.T) *filesPanel {
 	if c := viewer.do("POST", "/api/v1/auth/login", map[string]string{"username": "victor", "password": "another good password"}, nil); c != 200 {
 		t.Fatalf("viewer login: %d", c)
 	}
-	return &filesPanel{admin: admin, viewer: viewer, id: v.ID, dir: dir}
+	return &filesPanel{admin: admin, viewer: viewer, id: v.ID, dir: dir, st: st}
 }
 
 func (p *testPanel) raw(method, path, contentType string, body io.Reader) *http.Response {
@@ -309,5 +310,47 @@ func TestCodeOfConductAPI(t *testing.T) {
 	var prob struct{ Detail string }
 	if c := fp.admin.do("PUT", base+"/coc", in, &prob); c != 409 {
 		t.Fatalf("unsupported version: %d %s", c, prob.Detail)
+	}
+}
+
+// On a native server, files are admin-only: a jar placed there runs as the
+// panel's own user (security review H1). In Docker, operators manage them.
+func TestOperatorFilesNativeVsDocker(t *testing.T) {
+	fp := newFilesPanel(t)
+	if c := fp.admin.do("POST", "/api/v1/users", map[string]string{
+		"username": "olga", "display_name": "Olga", "role": "operator", "password": "a third good password",
+	}, nil); c != 201 && c != 200 {
+		t.Fatalf("create operator: %d", c)
+	}
+	op := newClientLike(fp.admin)
+	if c := op.do("POST", "/api/v1/auth/login", map[string]string{"username": "olga", "password": "a third good password"}, nil); c != 200 {
+		t.Fatalf("operator login: %d", c)
+	}
+	base := "/api/v1/servers/" + fp.id
+	var l struct {
+		CanWrite     bool `json:"can_write"`
+		NativeLocked bool `json:"native_locked"`
+	}
+	if c := op.do("GET", base+"/files", nil, &l); c != 200 || l.CanWrite || !l.NativeLocked {
+		t.Fatalf("native list: %d %+v", c, l)
+	}
+	if c := op.do("PUT", base+"/files/content", map[string]string{"path": "plugins/x.jar", "content": "x"}, nil); c != 403 {
+		t.Errorf("native write by operator: %d", c)
+	}
+	if c := op.do("POST", base+"/files/mkdir", map[string]string{"path": "plugins/new"}, nil); c != 403 {
+		t.Errorf("native mkdir by operator: %d", c)
+	}
+	if c := fp.admin.do("PUT", base+"/files/content", map[string]string{"path": "notes.txt", "content": "x"}, nil); c != 200 {
+		t.Errorf("native write by admin: %d", c)
+	}
+
+	if err := fp.st.UpdateServerRuntime(context.Background(), fp.id, "docker", 0, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if c := op.do("GET", base+"/files", nil, &l); c != 200 || !l.CanWrite || l.NativeLocked {
+		t.Fatalf("docker list: %d %+v", c, l)
+	}
+	if c := op.do("PUT", base+"/files/content", map[string]string{"path": "notes.txt", "content": "y"}, nil); c != 200 {
+		t.Errorf("docker write by operator: %d", c)
 	}
 }

@@ -266,6 +266,16 @@ select:focus,
   outline: none;
   border-color: var(--crt-accent);
 }
+/* a one-line notice with an icon, e.g. why a setting is locked */
+.note {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  padding: 8px 12px;
+  border: 2px solid var(--crt-status-warning);
+}
+
 /* a span that sits on its own line, e.g. a hint under a toggle label */
 .block {
   display: block;

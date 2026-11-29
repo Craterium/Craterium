@@ -119,8 +119,13 @@
   const hasDocker = $derived(!!node?.info.docker?.available);
   // mirrors serverrt.containerMemoryMB: heap plus max(512 MB, 25 %)
   const containerMB = $derived(memory + Math.max(512, Math.floor(memory / 4)));
+  // Docker is the default where it is available: the server is confined to its
+  // container. Natively it runs as the panel's own user.
+  let runtimeChosen = false;
   $effect(() => {
-    if (runtime === 'docker' && node && !hasDocker) runtime = 'native';
+    if (!node) return;
+    if (!hasDocker) runtime = 'native';
+    else if (!runtimeChosen) runtime = 'docker';
   });
   const hostOK = $derived(!hostname || /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(hostname.toLowerCase()));
 
@@ -259,16 +264,16 @@
             <div class="field">
               <span>Runtime</span>
               <div class="nodes">
-                <button class="node" class:on={runtime === 'native'} onclick={() => (runtime = 'native')}>
-                  <Icon name="cpu" size={24} />
-                  <span><strong>Native Java</strong><span class="small muted">Runs directly on the node</span></span>
-                </button>
-                <button class="node" class:on={runtime === 'docker'} disabled={!hasDocker} onclick={() => (runtime = 'docker')}>
+                <button class="node" class:on={runtime === 'docker'} disabled={!hasDocker} onclick={() => ((runtime = 'docker'), (runtimeChosen = true))}>
                   <Icon name="container" size={24} />
                   <span>
-                    <strong>Docker</strong>
+                    <strong>Docker{hasDocker ? ' (recommended)' : ''}</strong>
                     <span class="small muted">{hasDocker ? 'Isolated container, no Java needed on the node' : 'Docker is not available on this node'}</span>
                   </span>
+                </button>
+                <button class="node" class:on={runtime === 'native'} onclick={() => ((runtime = 'native'), (runtimeChosen = true))}>
+                  <Icon name="cpu" size={24} />
+                  <span><strong>Native Java</strong><span class="small muted">Runs as the panel's own user; only admins can change its files</span></span>
                 </button>
               </div>
             </div>

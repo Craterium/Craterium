@@ -97,7 +97,7 @@ func (m *Manager) Start(s *store.Server) error {
 
 	cmd := exec.Command(java, args...)
 	cmd.Dir = m.Dir(s.ID)
-	cmd.Env = append(os.Environ(), "CRATERIUM_SERVER_ID="+s.ID)
+	cmd.Env = append(serverEnv(), "CRATERIUM_SERVER_ID="+s.ID)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = childIn, logf, logf
 	setProcAttr(cmd)
 	err = cmd.Start()
@@ -516,4 +516,20 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	m.mu.Unlock()
 	_ = os.RemoveAll(m.meta(id))
 	return os.RemoveAll(m.Dir(id))
+}
+
+// serverEnv is the environment of a native server: what Java and a shell need,
+// not the panel's own variables (secrets passed as CRATERIUM_* or *_FILE, proxy
+// credentials, the Docker host).
+func serverEnv() []string {
+	keep := []string{"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "JAVA_HOME", "JAVA_TOOL_OPTIONS",
+		// Windows
+		"SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramData", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE"}
+	var env []string
+	for _, k := range keep {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }

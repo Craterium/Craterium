@@ -63,6 +63,33 @@ func (s *Server) serverRoot(w http.ResponseWriter, r *http.Request, write bool) 
 	return v, root
 }
 
+// nativeFilesAdminOnly explains why operators cannot change files of a native
+// server. Security review H1: a native server runs as the panel's own OS user,
+// so a plugin or jar placed in its folder can read the panel's database and use
+// its Docker socket. Only admins, who could do that anyway, may change files
+// there. In Docker the server is confined to its container.
+const nativeFilesAdminOnly = "This server runs natively, as the panel's own user: a plugin or jar placed here could take over the panel. Only admins can change its files. Switch it to Docker (Settings, Runtime) to let operators manage files."
+
+// canWriteFiles reports whether the user may change files of server v.
+func canWriteFiles(r *http.Request, v *store.Server) bool {
+	u := userFrom(r)
+	if u == nil {
+		return false
+	}
+	return u.Role == store.RoleAdmin || (u.Role == store.RoleOperator && v.Runtime == "docker")
+}
+
+// fileWriteRoot is serverRoot for the file manager's write actions.
+func (s *Server) fileWriteRoot(w http.ResponseWriter, r *http.Request) (*store.Server, *os.Root) {
+	v, root := s.serverRoot(w, r, true)
+	if root != nil && !canWriteFiles(r, v) {
+		root.Close()
+		problem(w, http.StatusForbidden, nativeFilesAdminOnly)
+		return nil, nil
+	}
+	return v, root
+}
+
 // fileError maps file-manager errors to a user-facing problem.
 func (s *Server) fileError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
@@ -105,7 +132,7 @@ func hashOf(s string) string {
 // ---- files ----
 
 func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
-	_, root := s.serverRoot(w, r, false)
+	v, root := s.serverRoot(w, r, false)
 	if root == nil {
 		return
 	}
@@ -120,11 +147,11 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
 		s.fileError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": p, "entries": list, "can_write": canWrite(r)})
+	writeJSON(w, http.StatusOK, map[string]any{"path": p, "entries": list, "can_write": canWriteFiles(r, v), "native_locked": canWrite(r) && !canWriteFiles(r, v)})
 }
 
 func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
-	_, root := s.serverRoot(w, r, false)
+	v, root := s.serverRoot(w, r, false)
 	if root == nil {
 		return
 	}
@@ -134,13 +161,13 @@ func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
 		s.fileError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entry": entry, "content": content, "sha256": hashOf(content), "can_write": canWrite(r)})
+	writeJSON(w, http.StatusOK, map[string]any{"entry": entry, "content": content, "sha256": hashOf(content), "can_write": canWriteFiles(r, v)})
 }
 
 // writeFile saves editor content. With base_sha256 set, it refuses if the file
 // changed since it was opened (servers rewrite their configs on start and stop).
 func (s *Server) writeFile(w http.ResponseWriter, r *http.Request) {
-	v, root := s.serverRoot(w, r, true)
+	v, root := s.fileWriteRoot(w, r)
 	if root == nil {
 		return
 	}
@@ -179,7 +206,7 @@ func (s *Server) writeFile(w http.ResponseWriter, r *http.Request) {
 // uploadFile streams a raw request body (application/octet-stream) to ?path=.
 // The browser sends one request per file, which gives per-file progress.
 func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
-	v, root := s.serverRoot(w, r, true)
+	v, root := s.fileWriteRoot(w, r)
 	if root == nil {
 		return
 	}
@@ -277,7 +304,7 @@ func (s *Server) searchFiles(w http.ResponseWriter, r *http.Request) {
 
 // fileAction runs mkdir, create, rename, delete, extract and compress.
 func (s *Server) fileAction(w http.ResponseWriter, r *http.Request) {
-	v, root := s.serverRoot(w, r, true)
+	v, root := s.fileWriteRoot(w, r)
 	if root == nil {
 		return
 	}
