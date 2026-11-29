@@ -604,6 +604,12 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 // talks to a third party directly.
 func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 	p := "/" + chi.URLParam(r, "*")
+	// chi matches on the raw path: refuse escapes, or "%2e%2e" and "%64ownload"
+	// would pass the checks below and be decoded upstream
+	if strings.ContainsAny(p, "%\\") {
+		problem(w, http.StatusNotFound, "Not a catalog path.")
+		return
+	}
 	if !strings.HasPrefix(p, "/software/") && !strings.HasPrefix(p, "/java/") && p != "/software" {
 		problem(w, http.StatusNotFound, "Not a catalog path.")
 		return

@@ -118,7 +118,7 @@ func (c *Client) Version(ctx context.Context) (Version, error) {
 
 // ImageExists reports whether the image is present locally.
 func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
-	err := c.do(ctx, http.MethodGet, "/images/"+ref+"/json", nil, nil, nil)
+	err := c.do(ctx, http.MethodGet, "/images/"+url.PathEscape(ref)+"/json", nil, nil, nil)
 	if errors.Is(err, ErrNotFound) {
 		return false, nil
 	}

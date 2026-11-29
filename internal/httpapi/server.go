@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -105,6 +106,9 @@ func (s *Server) Handler() http.Handler {
 	r.Use(s.accessLog)
 	r.Use(s.recoverer)
 	r.Use(securityHeaders)
+	if s.Dev {
+		r.Use(devLocalOnly)
+	}
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	r.Get("/readyz", s.readyz)
@@ -352,6 +356,31 @@ func (s *Server) internal(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // devLogin signs in as the seeded dev admin. Only routed in -dev mode.
+// devLocalOnly refuses every request in dev mode that does not come from this
+// machine or does not name it in the Host header. Dev mode signs anyone in as
+// admin with one click; without the Host check a website could reach it
+// through DNS rebinding (its own name pointing at 127.0.0.1).
+func devLocalOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.Trim(host, "[]")
+		if a := net.ParseIP(ip); a == nil || !a.IsLoopback() || (host != "localhost" && !isLoopbackIP(host)) {
+			http.Error(w, "dev mode only answers on localhost", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isLoopbackIP(s string) bool {
+	ip := net.ParseIP(s)
+	return ip != nil && ip.IsLoopback()
+}
+
 func (s *Server) devLogin(w http.ResponseWriter, r *http.Request) {
 	u, err := s.store.UserByUsername(r.Context(), "dev")
 	if err != nil {
@@ -363,7 +392,8 @@ func (s *Server) devLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := r.URL.Query().Get("next")
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+	// a backslash counts as a slash in browsers: "/\\evil.example" leaves the site
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, "\\") {
 		next = "/"
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
