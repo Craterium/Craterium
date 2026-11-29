@@ -444,12 +444,21 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.rt != nil && v.NodeID == s.localNode {
+		if s.bk != nil && s.bk.Current(v.ID) != nil {
+			problem(w, http.StatusConflict, "Wait for the running backup, restore or restart to finish before deleting.")
+			return
+		}
 		if err := s.rt.Delete(r.Context(), v.ID); errors.Is(err, serverrt.ErrBusy) {
-			problem(w, http.StatusConflict, "Wait for the install to finish before deleting.")
+			problem(w, http.StatusConflict, "Wait for the install or restore to finish before deleting.")
 			return
 		} else if err != nil {
 			s.internal(w, r, err)
 			return
+		}
+		if s.bk != nil {
+			if err := s.bk.DeleteServer(r.Context(), v.ID); err != nil {
+				s.log.Warn("delete backups of deleted server", "server", v.ID, "err", err)
+			}
 		}
 	}
 	if err := s.store.DeleteServer(r.Context(), v.ID); err != nil {
@@ -511,6 +520,10 @@ func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if st, _ := s.rt.Status(v.ID); st != serverrt.StateStopped && st != serverrt.StateCrashed && st != serverrt.StateFailed {
 		problem(w, http.StatusConflict, "Stop the server before reinstalling.")
+		return
+	}
+	if held := s.rt.Held(v.ID); held != "" {
+		problem(w, http.StatusConflict, "The server is busy: "+held+".")
 		return
 	}
 	s.rt.Install(v, in.AcceptEULA)

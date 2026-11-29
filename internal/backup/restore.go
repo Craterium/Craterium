@@ -34,10 +34,10 @@ func SafetyNote(b *store.Backup) string {
 // another task runs for the server, or while it installs.
 func (s *Service) StartRestore(srv *store.Server, b *store.Backup, by string) error {
 	if b.ServerID != srv.ID {
-		return errors.New("the backup belongs to another server")
+		return Refusal("the backup belongs to another server")
 	}
 	if b.Status != store.BackupDone {
-		return errors.New("only finished backups can be restored")
+		return Refusal("only finished backups can be restored")
 	}
 	unlock, err := s.TryLock(srv.ID, Operation{Kind: "restore", BackupID: b.ID, Step: "stopping"})
 	if err != nil {
@@ -47,9 +47,9 @@ func (s *Service) StartRestore(srv *store.Server, b *store.Backup, by string) er
 	if err != nil {
 		unlock()
 		if errors.Is(err, serverrt.ErrBusy) {
-			return errors.New("the server is installing; restore once the install finished")
+			return Refusal("the server is installing; restore once the install finished")
 		}
-		return err
+		return Refusal(err.Error())
 	}
 	go func() {
 		defer unlock()

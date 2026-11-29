@@ -18,8 +18,10 @@ import (
 
 	"github.com/Craterium/Craterium/internal/agentlink"
 	"github.com/Craterium/Craterium/internal/auth"
+	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/craterapi"
+	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/internal/webui"
@@ -52,6 +54,9 @@ type Server struct {
 
 	proxy   ProxyState // nil when the built-in proxy is off
 	players func(serverID string) int
+
+	bk    *backup.Service     // nil without a local node
+	sched *schedule.Scheduler // nil without a local node
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -170,6 +175,23 @@ func (s *Server) Handler() http.Handler {
 				r.Put("/servers/{id}/config/doc", s.putConfigDoc)
 				r.Put("/servers/{id}/coc", s.putCoC)
 			})
+			// backups and schedules: everyone sees them; admins and operators take,
+			// download and restore backups and manage schedules; only admins delete
+			// backups (see docs/decisions.md)
+			r.Get("/servers/{id}/backups", s.listBackups)
+			r.Get("/servers/{id}/schedules", s.listSchedules)
+			r.Get("/schedules/preview", s.previewCron)
+			r.Group(func(r chi.Router) {
+				r.Use(requireRole(store.RoleAdmin, store.RoleOperator))
+				r.Post("/servers/{id}/backups", s.createBackup)
+				r.Put("/servers/{id}/backups/options", s.putBackupOptions)
+				r.Get("/servers/{id}/backups/{backup}/download", s.downloadBackup)
+				r.Post("/servers/{id}/backups/{backup}/restore", s.restoreBackup)
+				r.Post("/servers/{id}/schedules", s.createSchedule)
+				r.Patch("/servers/{id}/schedules/{schedule}", s.updateSchedule)
+				r.Delete("/servers/{id}/schedules/{schedule}", s.deleteSchedule)
+				r.Post("/servers/{id}/schedules/{schedule}/run", s.runSchedule)
+			})
 			r.Get("/nodes", s.listNodes)
 			r.Get("/nodes/{id}", s.getNode)
 			r.Get("/nodes/{id}/metrics", s.nodeMetrics)
@@ -180,6 +202,10 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/settings", s.getSettings)
 				r.Put("/settings", s.putSettings)
 				r.Post("/settings/craterium-api/test", s.testCrateriumAPI)
+				r.Get("/settings/backups", s.getBackupSettings)
+				r.Put("/settings/backups", s.putBackupSettings)
+				r.Post("/settings/backups/s3/test", s.testS3)
+				r.Delete("/servers/{id}/backups/{backup}", s.deleteBackup)
 
 				r.Post("/servers", s.createServer)
 				r.Patch("/servers/{id}", s.updateServer)

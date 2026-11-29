@@ -51,6 +51,12 @@ var (
 	ErrLimit = errors.New("the server has reached the backup limit")
 )
 
+// Refusal is an error meant for the person who asked (the server installs, the
+// file is missing, ...); the HTTP API shows it as it is.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
 const (
 	// SafetyKeep is how many safety backups (taken before restores) are kept per server.
 	SafetyKeep = 3
@@ -220,7 +226,7 @@ func (s *Service) s3For(ctx context.Context) (*s3.Client, error) {
 	}
 	c, err := s3.New(LoadS3(kv).Config)
 	if err != nil {
-		return nil, fmt.Errorf("the backup is in S3, but the S3 settings are incomplete: %w", err)
+		return nil, Refusal("the backup is in S3, but the S3 settings are incomplete: " + err.Error())
 	}
 	return c, nil
 }
@@ -298,7 +304,7 @@ func (s *Service) Run(ctx context.Context, req Request) (*store.Backup, error) {
 // begin checks the limit and inserts the row. The caller holds the server lock.
 func (s *Service) begin(ctx context.Context, req Request) (*store.Backup, error) {
 	if st, _ := s.rt.Status(req.Server.ID); st == serverrt.StateInstalling {
-		return nil, errors.New("the server is installing; back it up once the install finished")
+		return nil, Refusal("the server is installing; back it up once the install finished")
 	}
 	if limit := s.MaxPerServer(ctx); limit > 0 && req.Kind == store.BackupManual {
 		list, err := s.st.Backups(ctx, req.Server.ID)
@@ -616,7 +622,7 @@ func (s *Service) remove(ctx context.Context, b *store.Backup) error {
 		if err != nil {
 			// keep the row so the object is not forgotten; a retry deletes it
 			_ = s.st.SetBackupLocation(ctx, b.ID, "", b.RemoteKey)
-			return fmt.Errorf("could not delete the copy in S3: %w", err)
+			return Refusal("could not delete the copy in S3: " + err.Error())
 		}
 	}
 	if err := s.st.DeleteBackup(ctx, b.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -665,11 +671,11 @@ func (s *Service) Open(ctx context.Context, b *store.Backup) (r io.ReadCloser, s
 			return f, fi.Size(), nil
 		}
 		if b.RemoteKey == "" {
-			return nil, 0, fmt.Errorf("the backup file is missing from the node disk: %w", err)
+			return nil, 0, Refusal("the backup file is missing from the node disk")
 		}
 	}
 	if b.RemoteKey == "" {
-		return nil, 0, errors.New("the backup has no file")
+		return nil, 0, Refusal("the backup has no file")
 	}
 	c, err := s.s3For(ctx)
 	if err != nil {

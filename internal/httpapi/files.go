@@ -46,6 +46,10 @@ func (s *Server) serverRoot(w http.ResponseWriter, r *http.Request, write bool) 
 			problem(w, http.StatusConflict, "The server is installing. Wait for it to finish.")
 			return nil, nil
 		}
+		if held := s.rt.Held(v.ID); held != "" {
+			problem(w, http.StatusConflict, "The server is busy: "+held+". Wait for it to finish.")
+			return nil, nil
+		}
 	}
 	root, err := os.OpenRoot(s.rt.Dir(v.ID))
 	if errors.Is(err, fs.ErrNotExist) {

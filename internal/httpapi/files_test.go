@@ -15,7 +15,9 @@ import (
 	"testing"
 
 	"github.com/Craterium/Craterium/internal/agentlink"
+	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
 )
@@ -47,6 +49,10 @@ func newFilesPanel(t *testing.T) *filesPanel {
 	}
 	rt := serverrt.New(st, srv.API(), log, filepath.Join(dataDir, "servers"), nil, srv.CrateriumAPIURL)
 	srv.SetRuntime(rt, node.ID)
+	bk := backup.New(st, rt, log, dataDir)
+	sched := schedule.New(st, rt, bk, log, node.ID)
+	sched.Start(t.Context())
+	srv.SetBackups(bk, sched)
 	v := &store.Server{NodeID: node.ID, Name: "Survival", Runtime: "native", Software: "paper", Kind: "server",
 		MCVersion: "1.21.10", Build: "1", MemoryMB: 1024, Port: 30001, InstallState: store.InstallInstalled}
 	if err := st.CreateServer(ctx, v, ""); err != nil {

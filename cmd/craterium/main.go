@@ -21,11 +21,13 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/internal/agentlink"
+	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/dockerapi"
 	"github.com/Craterium/Craterium/internal/hostinfo"
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/localnode"
+	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
 )
@@ -129,12 +131,18 @@ func run() error {
 				rt.SetDocker(dc, dh)
 			}
 		}
+		// finish restores a crash interrupted before servers are reconnected
+		bk := backup.New(st, rt, log, cfg.Data.Dir)
+		bk.Recover(ctx)
 		servers, err := st.ServersOnNode(ctx, node.ID)
 		if err != nil {
 			return fmt.Errorf("local node servers: %w", err)
 		}
 		rt.Restore(servers)
 		srv.SetRuntime(rt, node.ID)
+		sched := schedule.New(st, rt, bk, log, node.ID)
+		sched.Start(ctx)
+		srv.SetBackups(bk, sched)
 		if cfg.Proxy.Enabled {
 			if err := startProxy(ctx, cfg, st, rt, node.ID, srv, log); err != nil {
 				return err
