@@ -88,10 +88,13 @@ func nullString(s string) any {
 	return s
 }
 
-// CreateBackup inserts a backup in the running state. ID and CreatedAt are set here.
+// CreateBackup inserts a backup in the running state. The ID is set here, and
+// CreatedAt unless the caller set it.
 func (s *Store) CreateBackup(ctx context.Context, b *Backup) error {
 	b.ID = NewID()
-	b.CreatedAt = time.Now().UTC()
+	if b.CreatedAt.IsZero() {
+		b.CreatedAt = time.Now().UTC()
+	}
 	b.Status = BackupRunning
 	_, err := s.db.ExecContext(ctx, `INSERT INTO backups (id, server_id, schedule_id, kind, status, file, note, created_by, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
