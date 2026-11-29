@@ -112,3 +112,18 @@ func TestHostDir(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSkipLogged(t *testing.T) {
+	have := []string{"[10:00:00] a", "[10:00:01] b", "\x1b[38m[craterium]\x1b[0m Stopping panel", "[10:00:02] c"}
+	for _, c := range []struct{ out, want string }{
+		{"[10:00:01] b\n[10:00:02] c\n[10:00:05] d\n", "[10:00:05] d\n"},
+		{"[10:00:02] c\r\n[10:00:05] d\n", "[10:00:05] d\n"},
+		{"[10:00:05] d\n[10:00:06] e\n", "[10:00:05] d\n[10:00:06] e\n"},
+		{"[10:00:02] c\n", ""},
+		{"", ""},
+	} {
+		if got := string(skipLogged(have, []byte(c.out))); got != c.want {
+			t.Errorf("skipLogged(%q) = %q, want %q", c.out, got, c.want)
+		}
+	}
+}

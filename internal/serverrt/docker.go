@@ -1,6 +1,7 @@
 package serverrt
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -316,6 +317,34 @@ func (m *Manager) waitContainer(s *store.Server, i *instance, id string, copied 
 	_ = dc.Remove(context.Background(), id, true)
 }
 
+// logOverlap is how far before the console log's modification time the
+// output of a reconnected container is fetched again.
+const logOverlap = 2 * time.Second
+
+// skipLogged drops the leading lines of out that the log already ends with.
+// have are the log's last lines in order; the panel's own notes may sit
+// between them, so each line of out is looked for further on in have.
+func skipLogged(have []string, out []byte) []byte {
+	j := 0
+	for len(out) > 0 {
+		end := bytes.IndexByte(out, '\n')
+		if end < 0 {
+			break
+		}
+		line := strings.TrimSuffix(string(out[:end]), "\r")
+		k := j
+		for k < len(have) && have[k] != line {
+			k++
+		}
+		if k == len(have) {
+			break
+		}
+		j = k + 1
+		out = out[end+1:]
+	}
+	return out
+}
+
 // adoptDocker reconnects to a server container started by an earlier panel process.
 func (m *Manager) adoptDocker(s *store.Server, i *instance, pf pidfile) {
 	dc, _ := m.dockerClient()
@@ -341,7 +370,11 @@ func (m *Manager) adoptDocker(s *store.Server, i *instance, pf pidfile) {
 		since = fi.ModTime()
 	}
 	if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640); err == nil {
-		_ = dc.Logs(ctx, pf.Container, since, f)
+		// file times are coarse: ask for a little more and drop what is already there
+		var missed bytes.Buffer
+		_ = dc.Logs(ctx, pf.Container, since.Add(-logOverlap), &missed)
+		have, _ := readTail(logPath, 500)
+		_, _ = f.Write(skipLogged(have, missed.Bytes()))
 		f.Close()
 	}
 	history, offset := readTail(logPath, historyLines)
