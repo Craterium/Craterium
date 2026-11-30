@@ -115,6 +115,13 @@ Still open:
 6. **Per-server metrics** (CPU, RAM, Spark for TPS and players) with rollups (10 s for 24 h, 1 min for 7 d, 1 h for 1 y), **per-server permissions** (presets plus individual rights), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
 8. ~~Release work~~ **done 2026-11-29**: CI, GoReleaser, signed images, `THIRD_PARTY_NOTICES.txt` and the AGPL license check.
 
+## Updates: what the user must do once
+
+1. Make the release key: `go run github.com/Craterium/Craterium/tools/releasesign@latest -genkey` (on any machine with Go).
+2. Put the **private** key into a GitHub Actions secret `RELEASE_SIGNING_KEY` (organization secret for Craterium/Craterium and Craterium/Agent, or the same secret in both repos). Keep it nowhere else.
+3. Give the **public** key to be added to `pkg/selfupdate.TrustedKeys` (and bump the agent's go.mod). Until then, builds say "this build has no release key".
+4. The release workflows then attach `release.json` and `release.json.sig` to every release; panels and agents from that release on update with one click.
+
 ## Before the first release (on GitHub, by the user)
 
 CI and releases are in `.github/` but have never run: nothing could be tested on GitHub from the sandbox. On `Craterium/Craterium`:
