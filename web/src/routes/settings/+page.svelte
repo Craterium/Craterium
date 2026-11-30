@@ -4,6 +4,7 @@
   import { session } from '#lib/session.svelte.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
+  import UpdatesCard from '#lib/components/UpdatesCard.svelte';
 
   interface Settings {
     instance_name: string;
@@ -116,6 +117,8 @@
 
 {#if s}
   <div class="stack wide">
+    <UpdatesCard />
+
     <form class="card" onsubmit={(e) => (e.preventDefault(), save('general', { instance_name: name, ...(s!.locked.public_url ? {} : { public_url: url }) }))}>
       <header class="row"><Icon name="flag" size={36} duotone /><h2>General</h2></header>
       <label class="field">

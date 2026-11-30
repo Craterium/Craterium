@@ -24,6 +24,7 @@ import (
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/internal/updater"
 	"github.com/Craterium/Craterium/internal/webui"
 	"github.com/Craterium/Craterium/pkg/craterapi"
 	"github.com/Craterium/Craterium/pkg/nodeapi"
@@ -56,7 +57,8 @@ type Server struct {
 
 	rt        *serverrt.Manager // the local node's runtime (files and backups use it directly)
 	localNode string
-	nodes     *nodes.Registry // every node's runtime
+	nodes     *nodes.Registry  // every node's runtime
+	upd       *updater.Updater // nil: updates off
 
 	proxy   ProxyState // nil when the built-in proxy is off
 	players func(serverID string) int
@@ -212,6 +214,10 @@ func (s *Server) Handler() http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(requireRole(store.RoleAdmin))
 				r.Post("/onboarding/complete", s.onboardingComplete)
+				r.Get("/update", s.getUpdate)
+				r.Post("/update/check", s.checkUpdate)
+				r.Post("/update/apply", s.applyUpdate)
+				r.Put("/update/settings", s.putUpdateSettings)
 				r.Get("/settings", s.getSettings)
 				r.Put("/settings", s.putSettings)
 				r.Post("/settings/craterium-api/test", s.testCrateriumAPI)

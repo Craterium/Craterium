@@ -339,3 +339,12 @@ func truncate(s string, n int) string {
 	}
 	return s
 }
+
+// Update asks a remote node's agent to check for or install an update.
+func (h *Hub) Update(ctx context.Context, nodeID string, in nodeapi.AgentUpdate) (nodeapi.AgentUpdateResult, error) {
+	r := h.Remote(nodeID)
+	if r == nil {
+		return nodeapi.AgentUpdateResult{}, errors.New("not a remote node")
+	}
+	return r.Update(ctx, in)
+}

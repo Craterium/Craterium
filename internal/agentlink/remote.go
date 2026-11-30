@@ -349,3 +349,16 @@ func (r *Remote) DialGame(ctx context.Context, s *serverrt.Server) (net.Conn, er
 		return nil, errors.New("the node did not open the game stream in time")
 	}
 }
+
+// Update asks the node's agent to check for or install its newest release.
+func (r *Remote) Update(ctx context.Context, in nodeapi.AgentUpdate) (nodeapi.AgentUpdateResult, error) {
+	var out nodeapi.AgentUpdateResult
+	p, err := r.peerOrErr()
+	if err != nil {
+		return out, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute) // download and verify
+	defer cancel()
+	err = p.Call(cctx, nodeapi.CallUpdate, in, &out)
+	return out, err
+}

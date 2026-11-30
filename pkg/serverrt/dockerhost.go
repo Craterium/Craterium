@@ -156,3 +156,11 @@ func ensureNetwork(ctx context.Context, dc *dockerapi.Client, name string, optio
 	}
 	return nil
 }
+
+// SelfContainer is the id of the Docker container this process runs in, or ""
+// (used by the self-updater).
+func SelfContainer() string {
+	mi, _ := os.ReadFile("/proc/self/mountinfo")
+	host, _ := os.Hostname()
+	return selfContainerID(mi, host)
+}

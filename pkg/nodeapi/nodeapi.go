@@ -16,6 +16,7 @@
 //	server.note      Note                → nothing
 //	stream.open      StreamOpen          → UploadResult for uploads, else nothing; answered when the stream is done
 //	files.op         FilesOp             → the operation's result (pkg/fileops)
+//	agent.update     AgentUpdate         → AgentUpdateResult (the agent restarts after answering)
 //	backup.archive   BackupArchive       → backupfs.ArchiveResult (answered when the archive is written)
 //	backup.s3upload  BackupUpload        → nothing (answered when the upload is done)
 //	backup.remove    BackupRemove        → nothing
@@ -52,6 +53,7 @@ const (
 	CallNote    = "server.note"
 	CallStream  = "stream.open"
 	CallFiles   = "files.op"
+	CallUpdate  = "agent.update"
 
 	CallBackupArchive = "backup.archive"
 	CallBackupUpload  = "backup.s3upload"
@@ -211,4 +213,21 @@ type BackupReplace struct {
 
 type BackupReplaced struct {
 	Warnings []string `json:"warnings"`
+}
+
+// AgentUpdate asks the agent to check for (CheckOnly) or install its newest
+// release (github.com/Craterium/Agent, verified like the panel's).
+type AgentUpdate struct {
+	CheckOnly  bool `json:"check_only"`
+	Prerelease bool `json:"prerelease"`
+}
+
+type AgentUpdateResult struct {
+	Current string `json:"current"`
+	Latest  string `json:"latest,omitempty"` // "" = up to date
+	Mode    string `json:"mode"`
+	Blocked string `json:"blocked,omitempty"`
+	// Started: the update is installed (binary) or handed to the helper
+	// container; the agent reconnects with the new version shortly.
+	Started bool `json:"started,omitempty"`
 }

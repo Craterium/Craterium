@@ -28,8 +28,10 @@ import (
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/internal/updater"
 	"github.com/Craterium/Craterium/pkg/dockerapi"
 	"github.com/Craterium/Craterium/pkg/hostinfo"
+	"github.com/Craterium/Craterium/pkg/selfupdate"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -44,6 +46,13 @@ func main() {
 }
 
 func run() error {
+	// an update helper container runs the new binary in this mode (pkg/selfupdate)
+	if len(os.Args) == 3 && os.Args[1] == selfupdate.HelperFlag {
+		log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		return selfupdate.Helper(ctx, dockerapi.New("/var/run/docker.sock"), os.Args[2], log)
+	}
 	defPath, ok := os.LookupEnv(config.EnvPrefix + "_CONFIG")
 	if !ok {
 		defPath = "config.toml"
@@ -166,6 +175,10 @@ func run() error {
 	}, bk, log)
 	sched.Start(ctx)
 	srv.SetBackups(bk, sched)
+	upd := updater.New(st, log, version, dockerapi.SocketPath(cfg.LocalNode.DockerSocket))
+	upd.SetAgents(hub)
+	srv.SetUpdater(upd)
+	go upd.Run(ctx)
 	// the game proxy routes to servers on every node, local or remote
 	if cfg.Proxy.Enabled {
 		if err := startProxy(ctx, cfg, st, srv, log); err != nil {
@@ -201,6 +214,7 @@ func run() error {
 	}
 
 	errc := make(chan error, 1)
+	restartWith := ""
 	go func() { errc <- httpSrv.Serve(ln) }()
 	select {
 	case err := <-errc:
@@ -209,17 +223,28 @@ func run() error {
 		}
 	case <-ctx.Done():
 		log.Info("shutting down")
+	case exe := <-upd.Restart():
+		restartWith = exe
+		log.Info("restarting into the new version")
 	}
+	// an update (re-exec here, or the helper container stopping this one)
+	// must not take the game servers down
+	keepServers := cfg.LocalNode.KeepServersRunning || restartWith != "" || upd.Status(context.Background()).State == "restarting"
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = httpSrv.Shutdown(shutdownCtx)
 	if rt != nil {
-		if cfg.LocalNode.KeepServersRunning {
+		if keepServers {
 			log.Info("leaving servers running; they are reconnected on the next start")
 		} else {
 			log.Info("stopping servers")
 		}
-		rt.Shutdown(cfg.LocalNode.KeepServersRunning)
+		rt.Shutdown(keepServers)
+	}
+	if restartWith != "" {
+		st.Close()
+		stop()
+		return selfupdate.Reexec(restartWith) // returns only if the exec failed
 	}
 	return err
 }
