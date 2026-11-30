@@ -30,11 +30,12 @@ type Source struct {
 	banKey []byte
 	log    *slog.Logger
 
-	mu      sync.Mutex
-	loaded  time.Time
-	servers map[string]*store.Server // by id
-	byHost  map[string]string        // hostname -> id
-	bans    []ban
+	mu        sync.Mutex
+	loaded    time.Time
+	servers   map[string]*store.Server // by id
+	byHost    map[string]string        // hostname -> id
+	defaultID string                   // for players whose address matches no hostname
+	bans      []ban
 }
 
 type ban struct {
@@ -75,6 +76,12 @@ func (s *Source) load() {
 		s.log.Warn("proxy: loading bans failed", "err", err)
 		return
 	}
+	kv, err := s.st.Settings(ctx)
+	if err != nil {
+		s.log.Warn("proxy: loading settings failed", "err", err)
+		return
+	}
+	s.defaultID = kv[store.SettingDefaultServer]
 	s.servers, s.byHost = map[string]*store.Server{}, map[string]string{}
 	for _, v := range list {
 		s.servers[v.ID] = v
@@ -154,6 +161,10 @@ func (s *Source) Lookup(host string) (gameproxy.Target, bool) {
 	defer s.mu.Unlock()
 	id, ok := s.byHost[host]
 	if !ok {
+		// connected by IP or an unknown name: the default server, if any
+		if v := s.servers[s.defaultID]; v != nil {
+			return s.target(v), true
+		}
 		return gameproxy.Target{}, false
 	}
 	return s.target(s.servers[id]), true

@@ -62,10 +62,23 @@ type serverView struct {
 	Address string `json:"address"`
 	// Players routed by the built-in proxy right now (-1 when the proxy is off).
 	Players int `json:"players"`
+	// DefaultServer: players who connect by IP or an unknown name join it.
+	DefaultServer bool `json:"default_server"`
+}
+
+// defaultServer is the id of the proxy's default server ("" = none).
+func (s *Server) defaultServer() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	kv, err := s.store.Settings(ctx)
+	if err != nil {
+		return ""
+	}
+	return kv[store.SettingDefaultServer]
 }
 
 func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView {
-	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1}
+	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, DefaultServer: s.defaultServer() == v.ID}
 	if s.proxy != nil {
 		sv.Players = s.players(v.ID)
 		if v.Hostname != "" {
@@ -348,6 +361,8 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		IdleMinutes *int    `json:"idle_minutes"`
 		OfflineMOTD *string `json:"offline_motd"`
 		Autostart   *bool   `json:"autostart"`
+		// DefaultServer makes this the proxy's default server (false: no default)
+		DefaultServer *bool `json:"default_server"`
 		// runtime; changing it needs a stopped server
 		Runtime       *string  `json:"runtime"`
 		CPULimit      *float64 `json:"cpu_limit"`
@@ -460,6 +475,21 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if in.DefaultServer != nil {
+		cur := s.defaultServer()
+		next := cur
+		if *in.DefaultServer {
+			next = v.ID
+		} else if cur == v.ID {
+			next = ""
+		}
+		if next != cur {
+			if err := s.store.SetSettings(r.Context(), map[string]string{store.SettingDefaultServer: next}); err != nil {
+				s.internal(w, r, err)
+				return
+			}
+		}
+	}
 	if in.Autostart != nil && *in.Autostart != v.Autostart {
 		if err := s.store.SetAutostart(r.Context(), v.ID, *in.Autostart); err != nil {
 			s.internal(w, r, err)
@@ -497,6 +527,9 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 				s.log.Warn("delete backups of deleted server", "server", v.ID, "err", err)
 			}
 		}
+	}
+	if s.defaultServer() == v.ID {
+		_ = s.store.SetSettings(r.Context(), map[string]string{store.SettingDefaultServer: ""})
 	}
 	if err := s.store.DeleteServer(r.Context(), v.ID); err != nil {
 		s.internal(w, r, err)

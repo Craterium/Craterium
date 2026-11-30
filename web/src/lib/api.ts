@@ -165,6 +165,8 @@ export interface Server {
   offline_motd: string;
   /** started when the panel starts */
   autostart: boolean;
+  /** the proxy sends players who connect by IP or an unknown name here */
+  default_server: boolean;
   /** what players type in the client; "" without a hostname or with the proxy off */
   address: string;
   /** players connected through the built-in proxy; -1 when the proxy is off */

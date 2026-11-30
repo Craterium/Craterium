@@ -277,6 +277,12 @@ func purgeSessions(ctx context.Context, st *store.Store, log *slog.Logger) {
 }
 
 func healthcheck(addr string) error {
+	// the image's HEALTHCHECK names the default port; a panel moved to another
+	// one (CRATERIUM_SERVER_ADDR) must be probed there, or it reads unhealthy
+	// and an update would roll itself back
+	if v := os.Getenv(config.EnvPrefix + "_SERVER_ADDR"); v != "" {
+		addr = v
+	}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err

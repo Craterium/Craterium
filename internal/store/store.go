@@ -106,8 +106,11 @@ func nullTime(v sql.NullInt64) *time.Time {
 
 // Setting keys stored in the database.
 const (
-	SettingInstanceName   = "instance_name"
-	SettingPublicURL      = "public_url"
+	SettingInstanceName = "instance_name"
+	SettingPublicURL    = "public_url"
+	// SettingDefaultServer is the server id the game proxy uses for players who
+	// connect by IP or by a name no server claims ("" = refuse them).
+	SettingDefaultServer  = "proxy_default_server"
 	SettingCrateriumAPI   = "craterium_api_url"
 	SettingOnboardingDone = "onboarding_done"
 )

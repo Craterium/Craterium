@@ -39,6 +39,7 @@
   let fHost = $state('');
   let fMem = $state(0);
   let fAuto = $state(false);
+  let fDefault = $state(false);
   let saved = $state(false);
   let busy = $state(false);
   let deleteOpen = $state(false);
@@ -85,6 +86,7 @@
     fHost = server.hostname;
     fMem = server.memory_mb;
     fAuto = server.autostart;
+    fDefault = server.default_server;
   }
   onMount(() => {
     load();
@@ -117,7 +119,7 @@
     busy = true;
     error = '';
     try {
-      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, memory_mb: fMem, autostart: fAuto });
+      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, memory_mb: fMem, autostart: fAuto, default_server: fDefault });
       saved = true;
       setTimeout(() => (saved = false), 2000);
     } catch (e) {
@@ -244,6 +246,13 @@
             <span>
               <strong>Start with the panel</strong>
               <span class="hint block">When the panel starts (for example after a reboot), it starts this server unless it is already running. Servers start one after another.</span>
+            </span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" role="switch" bind:checked={fDefault} />
+            <span>
+              <strong>Default server</strong>
+              <span class="hint block">Players who connect by the panel's IP address (or a name no server uses) join this server. Only one server can be the default; others need a hostname.</span>
             </span>
           </label>
           <div class="row">

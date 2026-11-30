@@ -49,6 +49,22 @@ func TestSource(t *testing.T) {
 	if _, ok := src.Lookup("b.example.com"); ok {
 		t.Fatal("server without hostname routed")
 	}
+	// a default server catches IPs and unknown names; a hostname still wins
+	if err := st.SetSettings(ctx, map[string]string{store.SettingDefaultServer: b.ID}); err != nil {
+		t.Fatal(err)
+	}
+	src.Invalidate()
+	if tg, ok := src.Lookup("203.0.113.7"); !ok || tg.ServerID != b.ID {
+		t.Fatalf("default server: %v %+v", ok, tg)
+	}
+	if tg, ok := src.Lookup("a.example.com"); !ok || tg.ServerID != a.ID {
+		t.Fatalf("hostname after default: %+v", tg)
+	}
+	st.SetSettings(ctx, map[string]string{store.SettingDefaultServer: ""})
+	src.Invalidate()
+	if _, ok := src.Lookup("203.0.113.7"); ok {
+		t.Fatal("routed without a default server")
+	}
 	if len(src.Targets()) != 2 {
 		t.Fatalf("targets: %+v", src.Targets())
 	}
