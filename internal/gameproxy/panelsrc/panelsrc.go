@@ -1,5 +1,6 @@
 // Package panelsrc connects the game proxy to the panel: servers and bans come
-// from the store, state and start/stop from the local node's runtime.
+// from the store, state, start/stop and the connection to the backend from the
+// runtime of each server's node (in-process, or the node's agent).
 package panelsrc
 
 import (
@@ -8,12 +9,14 @@ import (
 	"crypto/sha256"
 	"errors"
 	"log/slog"
+	"net"
 	"net/netip"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Craterium/Craterium/internal/gameproxy"
+	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -22,11 +25,10 @@ import (
 const cacheTTL = 5 * time.Second
 
 type Source struct {
-	st        *store.Store
-	rt        *serverrt.Manager
-	localNode string
-	banKey    []byte
-	log       *slog.Logger
+	st     *store.Store
+	nodes  *nodes.Registry
+	banKey []byte
+	log    *slog.Logger
 
 	mu      sync.Mutex
 	loaded  time.Time
@@ -44,8 +46,8 @@ type ban struct {
 }
 
 // New returns a source. banKey keys the IP hashes of "ban this player's IP" bans.
-func New(st *store.Store, rt *serverrt.Manager, localNode string, banKey []byte, log *slog.Logger) *Source {
-	return &Source{st: st, rt: rt, localNode: localNode, banKey: banKey, log: log}
+func New(st *store.Store, reg *nodes.Registry, banKey []byte, log *slog.Logger) *Source {
+	return &Source{st: st, nodes: reg, banKey: banKey, log: log}
 }
 
 // Invalidate makes the next lookup reload servers and bans (call after changes).
@@ -63,7 +65,7 @@ func (s *Source) load() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	list, err := s.st.ServersOnNode(ctx, s.localNode)
+	list, err := s.st.Servers(ctx)
 	if err != nil {
 		s.log.Warn("proxy: loading servers failed", "err", err)
 		return // keep the old routes
@@ -124,19 +126,26 @@ func HashIP(key []byte, ip netip.Addr) []byte {
 }
 
 func (s *Source) target(v *store.Server) gameproxy.Target {
-	st, _ := s.rt.Status(v.ID)
-	return gameproxy.Target{
-		ServerID:      v.ID,
-		Name:          v.Name,
-		Addr:          s.rt.BackendAddr(v.Spec()),
-		State:         string(st),
-		Installed:     v.InstallState == store.InstallInstalled,
-		ProxyProtocol: s.rt.ProxyProtocol(v.ID),
-		Sleep:         v.Sleep,
-		WakeMode:      v.WakeMode,
-		IdleMinutes:   v.IdleMinutes,
-		OfflineMOTD:   v.OfflineMOTD,
+	t := gameproxy.Target{
+		ServerID:    v.ID,
+		Name:        v.Name,
+		State:       string(serverrt.StateUnknown),
+		Installed:   v.InstallState == store.InstallInstalled,
+		Sleep:       v.Sleep,
+		WakeMode:    v.WakeMode,
+		IdleMinutes: v.IdleMinutes,
+		OfflineMOTD: v.OfflineMOTD,
 	}
+	rt := s.nodes.For(v.NodeID)
+	if rt == nil {
+		return t
+	}
+	st, _ := rt.Status(v.ID)
+	t.State = string(st)
+	t.ProxyProtocol = rt.ProxyProtocol(v.ID)
+	spec := v.Spec()
+	t.Dial = func(ctx context.Context) (net.Conn, error) { return rt.DialGame(ctx, spec) }
+	return t
 }
 
 func (s *Source) Lookup(host string) (gameproxy.Target, bool) {
@@ -179,7 +188,11 @@ func (s *Source) Start(id string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.rt.Start(v.Spec()); err != nil && !errors.Is(err, serverrt.ErrRunning) {
+	rt := s.nodes.For(v.NodeID)
+	if rt == nil {
+		return errors.New("the server's node has no runtime")
+	}
+	if err := rt.Start(v.Spec()); err != nil && !errors.Is(err, serverrt.ErrRunning) {
 		return err
 	}
 	s.st.Audit(ctx, "", "server.wake", id, "a player joined")
@@ -187,7 +200,17 @@ func (s *Source) Start(id string) error {
 }
 
 func (s *Source) Stop(id string) error {
-	err := s.rt.Stop(id)
+	s.mu.Lock()
+	v := s.servers[id]
+	s.mu.Unlock()
+	if v == nil {
+		return errors.New("unknown server")
+	}
+	rt := s.nodes.For(v.NodeID)
+	if rt == nil {
+		return errors.New("the server's node has no runtime")
+	}
+	err := rt.Stop(id)
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

@@ -35,7 +35,7 @@ func (s *Server) SetBackups(bk *backup.Service, sched *schedule.Scheduler) {
 // backupServer loads {id} and checks that backups are available for it.
 func (s *Server) backupServer(w http.ResponseWriter, r *http.Request) *store.Server {
 	v := s.loadServer(w, r)
-	if v == nil || !s.runtimeFor(w, v) {
+	if v == nil || !s.localOnly(w, v) {
 		return nil
 	}
 	if s.bk == nil {

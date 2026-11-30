@@ -38,7 +38,7 @@ var cocLangRe = regexp.MustCompile(`^[a-z]{2,3}_[a-z]{2,4}$`)
 // refuses while the server installs, since the installer owns the folder then.
 func (s *Server) serverRoot(w http.ResponseWriter, r *http.Request, write bool) (*store.Server, *os.Root) {
 	v := s.loadServer(w, r)
-	if v == nil || !s.runtimeFor(w, v) {
+	if v == nil || !s.localOnly(w, v) {
 		return nil, nil
 	}
 	if write {

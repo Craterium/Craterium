@@ -14,18 +14,17 @@ import (
 	"github.com/Craterium/Craterium/internal/gameproxy/panelsrc"
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/store"
-	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 const settingBanKey = "proxy_ban_key"
 
 // startProxy runs the built-in Minecraft proxy for the local node.
-func startProxy(ctx context.Context, cfg config.Config, st *store.Store, rt *serverrt.Manager, nodeID string, srv *httpapi.Server, log *slog.Logger) error {
+func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *httpapi.Server, log *slog.Logger) error {
 	key, err := banKey(ctx, st)
 	if err != nil {
 		return err
 	}
-	src := panelsrc.New(st, rt, nodeID, key, log)
+	src := panelsrc.New(st, srv.Nodes(), key, log)
 	p := gameproxy.New(src, src, log.With("component", "proxy"))
 	p.Limbo, p.LimboSupports = limbo.Run, limbo.Supports
 	srv.SetProxy(src, p.Players)

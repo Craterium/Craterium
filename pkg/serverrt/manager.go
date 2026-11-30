@@ -31,6 +31,8 @@ const (
 	StateRunning    State = "running"
 	StateStopping   State = "stopping"
 	StateCrashed    State = "crashed"
+	// StateUnknown: the server's node is offline, so its state is not known.
+	StateUnknown State = "unknown"
 )
 
 // Event is pushed to console subscribers.
@@ -52,9 +54,9 @@ type InstallStep struct {
 
 // Snapshot is what a new console subscriber gets first.
 type Snapshot struct {
-	History []string
-	State   State
-	Install []InstallStep
+	History []string      `json:"history"`
+	State   State         `json:"state"`
+	Install []InstallStep `json:"install,omitempty"`
 }
 
 const (
@@ -79,7 +81,8 @@ type Manager struct {
 
 	mu          sync.Mutex
 	insts       map[string]*instance
-	behindProxy bool // see SetBehindProxy
+	behindProxy bool                      // see SetBehindProxy
+	listen      func(id string, ev Event) // see SetListener
 
 	docker     *dockerapi.Client // nil: no Docker runtime on this node
 	dockerHost DockerHost        // see DetectDockerHost
@@ -94,6 +97,8 @@ func (m *Manager) SetDocker(c *dockerapi.Client, h DockerHost) {
 }
 
 type instance struct {
+	id        string
+	listen    func(id string, ev Event) // Manager.SetListener, fixed when the instance is made
 	mu        sync.Mutex
 	state     State
 	startedAt time.Time
@@ -141,7 +146,7 @@ func (m *Manager) inst(id string) *instance {
 	defer m.mu.Unlock()
 	i, ok := m.insts[id]
 	if !ok {
-		i = &instance{state: StateStopped, subs: map[chan Event]struct{}{}}
+		i = &instance{id: id, listen: m.listen, state: StateStopped, subs: map[chan Event]struct{}{}}
 		m.insts[id] = i
 	}
 	return i
@@ -170,8 +175,21 @@ func (m *Manager) Subscribe(id string) (snap Snapshot, ch <-chan Event, cancel f
 	}
 }
 
+// SetListener gets every event of every server, in order (the agent forwards
+// them to the panel). It is called with the server's lock held: it must not
+// call back into the Manager, and it should not block for long. Set it before
+// Restore.
+func (m *Manager) SetListener(f func(id string, ev Event)) {
+	m.mu.Lock()
+	m.listen = f
+	m.mu.Unlock()
+}
+
 // emit must be called with i.mu held.
 func (i *instance) emit(ev Event) {
+	if i.listen != nil {
+		i.listen(i.id, ev)
+	}
 	if ev.Type == "line" {
 		i.history = append(i.history, ev.Line)
 		if len(i.history) > historyLines {

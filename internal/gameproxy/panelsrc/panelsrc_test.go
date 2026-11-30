@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -39,10 +40,10 @@ func TestSource(t *testing.T) {
 	b := mk("B", "", 30002)
 
 	key := []byte("ban key")
-	src := New(st, rt, node.ID, key, log)
+	src := New(st, nodes.NewRegistry(node.ID, nodes.Local{Manager: rt}, nil), key, log)
 
 	tg, ok := src.Lookup("a.example.com")
-	if !ok || tg.ServerID != a.ID || tg.Addr != "127.0.0.1:30001" || tg.WakeMode != store.WakeLimbo || tg.IdleMinutes != 30 || !tg.Installed {
+	if !ok || tg.ServerID != a.ID || tg.Dial == nil || tg.State != "stopped" || tg.WakeMode != store.WakeLimbo || tg.IdleMinutes != 30 || !tg.Installed {
 		t.Fatalf("lookup: %v %+v", ok, tg)
 	}
 	if _, ok := src.Lookup("b.example.com"); ok {

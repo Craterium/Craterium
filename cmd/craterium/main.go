@@ -108,7 +108,13 @@ func run() error {
 		return err
 	}
 	srv.Dev = *dev
+	hub.SetAPIURL(srv.CrateriumAPIURL)
+	hub.SetBehindProxy(cfg.Proxy.Enabled)
 	var rt *serverrt.Manager
+	autostart := func() {}
+	if !cfg.LocalNode.Enabled {
+		srv.SetRuntime(nil, "") // remote nodes only
+	}
 	if cfg.LocalNode.Enabled {
 		hostinfo.DockerSocket = cfg.LocalNode.DockerSocket
 		node, hello, err := localnode.Start(ctx, st, hub, log, cfg.LocalNode.Name, version, cfg.Data.Dir)
@@ -143,14 +149,16 @@ func run() error {
 		sched := schedule.New(st, rt, bk, log, node.ID)
 		sched.Start(ctx)
 		srv.SetBackups(bk, sched)
-		if cfg.Proxy.Enabled {
-			if err := startProxy(ctx, cfg, st, rt, node.ID, srv, log); err != nil {
-				return err
-			}
-		}
-		// after the proxy: a server behind it needs the PROXY header from the start
-		go rt.Autostart(ctx, store.Specs(servers))
+		// after the proxy (below): a server behind it needs the PROXY header from the start
+		autostart = func() { go rt.Autostart(ctx, store.Specs(servers)) }
 	}
+	// the game proxy routes to servers on every node, local or remote
+	if cfg.Proxy.Enabled {
+		if err := startProxy(ctx, cfg, st, srv, log); err != nil {
+			return err
+		}
+	}
+	autostart()
 	code, err := srv.SetupCode(ctx)
 	if err != nil {
 		return err

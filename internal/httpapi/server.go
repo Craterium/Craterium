@@ -22,9 +22,11 @@ import (
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/schedule"
+	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/internal/webui"
 	"github.com/Craterium/Craterium/pkg/craterapi"
+	"github.com/Craterium/Craterium/pkg/nodeapi"
 	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -52,8 +54,9 @@ type Server struct {
 	// Dev enables GET /api/v1/dev/login (one-click sign-in as the seeded dev user).
 	Dev bool
 
-	rt        *serverrt.Manager
+	rt        *serverrt.Manager // the local node's runtime (files and backups use it directly)
 	localNode string
+	nodes     *nodes.Registry // every node's runtime
 
 	proxy   ProxyState // nil when the built-in proxy is off
 	players func(serverID string) int
@@ -120,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 
 	// agents authenticate with their node token, not cookies
 	r.Handle(protocol.ConnectPath, s.hub)
+	r.HandleFunc(nodeapi.StreamPath, s.hub.ServeStream)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(noStore)

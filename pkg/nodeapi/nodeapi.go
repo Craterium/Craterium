@@ -1,0 +1,147 @@
+// Package nodeapi lists the calls and notifications between the panel and a
+// node agent, on top of the transport in pkg/protocol. The agent
+// (github.com/Craterium/Agent) runs the same server runtime (pkg/serverrt) as
+// the panel's local node; these messages drive it remotely.
+//
+// Panel → agent calls (params → result):
+//
+//	servers.restore  Restore             → map[id]Restored  (after welcome: reconnect running servers)
+//	server.install   Install             → nothing (progress comes as events)
+//	server.start     ServerParams        → nothing
+//	server.restart   ServerParams        → nothing
+//	server.stop      IDParams            → nothing
+//	server.kill      IDParams            → nothing
+//	server.delete    IDParams            → nothing
+//	server.command   Command             → nothing
+//	server.note      Note                → nothing
+//	stream.open      StreamOpen          → nothing (the agent dials StreamPath)
+//
+// Agent → panel notifications:
+//
+//	event            Event               console line, state change, install progress
+//	install.result   InstallResult       written to the panel's database
+//	metrics          Metrics             node load every few seconds
+package nodeapi
+
+import (
+	"github.com/Craterium/Craterium/pkg/serverrt"
+)
+
+// Calls.
+const (
+	CallRestore = "servers.restore"
+	CallInstall = "server.install"
+	CallStart   = "server.start"
+	CallRestart = "server.restart"
+	CallStop    = "server.stop"
+	CallKill    = "server.kill"
+	CallDelete  = "server.delete"
+	CallCommand = "server.command"
+	CallNote    = "server.note"
+	CallStream  = "stream.open"
+)
+
+// Notifications.
+const (
+	NotifyEvent         = "event"
+	NotifyInstallResult = "install.result"
+	NotifyMetrics       = "metrics"
+)
+
+// Error codes in protocol.Reply.Code, mapped back to the runtime's errors.
+const (
+	CodeRunning    = "running"
+	CodeNotRunning = "not_running"
+	CodeBusy       = "busy"
+)
+
+type Restore struct {
+	Servers []*serverrt.Server `json:"servers"`
+	// BehindProxy: game traffic reaches the servers through the panel's proxy
+	// (over a stream), so they expect a PROXY v2 header and may bind to loopback.
+	BehindProxy bool `json:"behind_proxy"`
+}
+
+type ServerParams struct {
+	Server *serverrt.Server `json:"server"`
+}
+
+type Install struct {
+	Server     *serverrt.Server `json:"server"`
+	AcceptEULA bool             `json:"accept_eula"`
+	// APIURL is the Craterium API the panel uses; the agent downloads from it.
+	APIURL string `json:"api_url"`
+}
+
+type IDParams struct {
+	ID string `json:"id"`
+}
+
+type Command struct {
+	ID   string `json:"id"`
+	Line string `json:"line"`
+}
+
+type Note struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+type Event struct {
+	ID    string         `json:"id"`
+	Event serverrt.Event `json:"event"`
+	// StartedAt is set with state events: when the current process started.
+	StartedAt int64 `json:"started_at,omitempty"`
+	// CanCommand is set with state events: console input works.
+	CanCommand bool `json:"can_command,omitempty"`
+	// ProxyProtocol is set with state events: the server expects a PROXY v2 header.
+	ProxyProtocol bool `json:"proxy_protocol,omitempty"`
+}
+
+// Restored is the state of one server after servers.restore.
+type Restored struct {
+	Snapshot      serverrt.Snapshot `json:"snapshot"`
+	StartedAt     int64             `json:"started_at,omitempty"`
+	CanCommand    bool              `json:"can_command"`
+	ProxyProtocol bool              `json:"proxy_protocol"`
+}
+
+type InstallResult struct {
+	ID        string `json:"id"`
+	State     string `json:"state"` // installing, installed, failed
+	Error     string `json:"error,omitempty"`
+	MCVersion string `json:"mc_version,omitempty"`
+	Build     string `json:"build,omitempty"`
+	JavaMajor int    `json:"java_major,omitempty"`
+	Launch    string `json:"launch,omitempty"`
+	// OnlyState: just the state changed (SetInstallState), keep the rest
+	OnlyState bool `json:"only_state,omitempty"`
+}
+
+// Metrics is one sample of the node's load.
+type Metrics struct {
+	At        int64   `json:"at"`
+	CPU       float64 `json:"cpu"`
+	MemUsed   uint64  `json:"mem_used"`
+	MemTotal  uint64  `json:"mem_total"`
+	DiskUsed  uint64  `json:"disk_used"`
+	DiskTotal uint64  `json:"disk_total"`
+}
+
+// Streams carry bytes that do not belong on the JSON connection: game traffic
+// (one stream per player), later file transfers and backups. The panel sends
+// stream.open with a one-time token; the agent opens a WebSocket to StreamPath
+// with its node token and the stream token, and both sides then treat the
+// WebSocket as a plain byte stream (binary messages).
+const StreamPath = "/api/agent/v1/stream"
+
+// Stream kinds.
+const (
+	StreamGame = "game" // connect to the server's game port and pass bytes both ways
+)
+
+type StreamOpen struct {
+	Token  string `json:"token"`
+	Kind   string `json:"kind"`
+	Server string `json:"server"`
+}

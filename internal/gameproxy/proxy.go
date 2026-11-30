@@ -26,7 +26,10 @@ const (
 type Target struct {
 	ServerID      string
 	Name          string
-	Addr          string // backend address, e.g. 127.0.0.1:30001
+	Addr          string // backend address, e.g. 127.0.0.1:30001 (when Dial is nil)
+	// Dial connects to the backend; for servers on remote nodes it opens a
+	// stream through the node's agent.
+	Dial func(ctx context.Context) (net.Conn, error)
 	State         string // running, starting, stopped, ...
 	Installed     bool
 	ProxyProtocol bool // the backend expects a PROXY v2 header
@@ -255,7 +258,15 @@ func (p *Proxy) answerStatus(conn net.Conn, br *bufio.Reader, hs Handshake, motd
 
 // forward connects the player to the backend and copies bytes both ways.
 func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort) {
-	backend, err := net.DialTimeout("tcp", t.Addr, dialTimeout)
+	var backend net.Conn
+	var err error
+	if t.Dial != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), dialTimeout+10*time.Second)
+		backend, err = t.Dial(ctx)
+		cancel()
+	} else {
+		backend, err = net.DialTimeout("tcp", t.Addr, dialTimeout)
+	}
 	if err != nil {
 		if hs.Intent != IntentStatus {
 			conn.Write(LoginDisconnect(t.Name + " is not reachable right now. Try again in a moment."))

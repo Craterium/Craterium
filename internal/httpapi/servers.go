@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -32,11 +33,25 @@ var (
 	versionRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
 )
 
-// SetRuntime wires the process manager of the local node.
+// SetRuntime wires the process manager of the local node and, through the
+// hub, the runtimes of remote nodes.
 func (s *Server) SetRuntime(rt *serverrt.Manager, localNodeID string) {
 	s.rt = rt
 	s.localNode = localNodeID
+	var local nodes.Runtime
+	if rt != nil {
+		local = nodes.Local{Manager: rt}
+	}
+	s.nodes = nodes.NewRegistry(localNodeID, local, func(id string) nodes.Runtime {
+		if r := s.hub.Remote(id); r != nil {
+			return r
+		}
+		return nil
+	})
 }
+
+// Nodes is the registry of node runtimes (for the game proxy).
+func (s *Server) Nodes() *nodes.Registry { return s.nodes }
 
 type serverView struct {
 	*store.Server
@@ -60,8 +75,8 @@ func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView
 			}
 		}
 	}
-	if s.rt != nil && v.NodeID == s.localNode {
-		st, at := s.rt.Status(v.ID)
+	if rt := s.nodes.For(v.NodeID); rt != nil {
+		st, at := rt.Status(v.ID)
 		sv.State = st
 		if !at.IsZero() && (st == serverrt.StateRunning || st == serverrt.StateStarting || st == serverrt.StateStopping) {
 			sv.StartedAt = &at
@@ -108,9 +123,19 @@ func (s *Server) loadServer(w http.ResponseWriter, r *http.Request) *store.Serve
 	return v
 }
 
-func (s *Server) runtimeFor(w http.ResponseWriter, v *store.Server) bool {
+// runtimeFor returns the runtime of the server's node.
+func (s *Server) runtimeFor(w http.ResponseWriter, v *store.Server) nodes.Runtime {
+	rt := s.nodes.For(v.NodeID)
+	if rt == nil {
+		problem(w, http.StatusConflict, "This server's node has no runtime. Turn on the local node or connect the node's agent.")
+	}
+	return rt
+}
+
+// localOnly is for features remote nodes do not have yet (files, backups).
+func (s *Server) localOnly(w http.ResponseWriter, v *store.Server) bool {
 	if s.rt == nil || v.NodeID != s.localNode {
-		problem(w, http.StatusConflict, "This server lives on a remote node. Remote nodes need the Craterium agent, which is not released yet.")
+		problem(w, http.StatusConflict, "Files and backups of servers on remote nodes are not supported by the agent yet.")
 		return false
 	}
 	return true
@@ -186,11 +211,18 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	if s.rt == nil || node.ID != s.localNode {
-		problem(w, http.StatusConflict, "Servers on remote nodes need the Craterium agent, which is not released yet. Use the local node.")
+	nrt := s.nodes.For(node.ID)
+	if nrt == nil {
+		problem(w, http.StatusConflict, "This node has no runtime. Turn on the local node or install the agent on the node.")
 		return
 	}
-	if in.Runtime == "docker" && !s.rt.HasDocker() {
+	if !s.nodes.IsLocal(node.ID) {
+		if on, _ := s.hub.Online(node.ID); !on {
+			problem(w, http.StatusConflict, "The node is offline: its agent is not connected.")
+			return
+		}
+	}
+	if in.Runtime == "docker" && !nrt.HasDocker() {
 		problem(w, http.StatusConflict, "Docker is not available on this node. Install Docker and give the panel access to its socket, or use native Java.")
 		return
 	}
@@ -242,7 +274,7 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	port, err := s.freePort(r.Context(), node.ID)
+	port, err := s.freePort(r.Context(), node.ID, s.nodes.IsLocal(node.ID))
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -266,13 +298,15 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 	}
 	s.proxyChanged()
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.created", v.ID, fmt.Sprintf("%s %s %s eula=%t", v.Name, v.Software, v.MCVersion, in.AcceptEULA))
-	s.rt.Install(v.Spec(), in.AcceptEULA)
+	nrt.Install(v.Spec(), in.AcceptEULA)
 	v.InstallState = store.InstallInstalling
 	writeJSON(w, http.StatusCreated, s.viewServer(v, map[string]string{node.ID: node.Name}))
 }
 
-// freePort picks the lowest port in the node range that no server uses and that is free on this host.
-func (s *Server) freePort(ctx context.Context, nodeID string) (int, error) {
+// freePort picks the lowest port in the node range that no server uses and,
+// on the local node, that is free on this host. (Remote servers sit behind
+// the agent's stream and bind to loopback; only the node's own servers count.)
+func (s *Server) freePort(ctx context.Context, nodeID string, local bool) (int, error) {
 	used, err := s.store.UsedPorts(ctx, nodeID)
 	if err != nil {
 		return 0, err
@@ -280,6 +314,9 @@ func (s *Server) freePort(ctx context.Context, nodeID string) (int, error) {
 	for p := portRangeStart; p <= portRangeEnd; p++ {
 		if used[p] {
 			continue
+		}
+		if !local {
+			return p, nil
 		}
 		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
 		if err != nil {
@@ -352,11 +389,16 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusUnprocessableEntity, msg)
 			return
 		}
-		if rtName == "docker" && (s.rt == nil || v.NodeID != s.localNode || !s.rt.HasDocker()) {
+		nrt := s.nodes.For(v.NodeID)
+		if rtName == "docker" && (nrt == nil || !nrt.HasDocker()) {
 			problem(w, http.StatusConflict, "Docker is not available on this node.")
 			return
 		}
-		if st, _ := s.rt.Status(v.ID); st != serverrt.StateStopped && st != serverrt.StateCrashed && st != serverrt.StateFailed {
+		if nrt == nil {
+			problem(w, http.StatusConflict, "This server's node has no runtime.")
+			return
+		}
+		if st, _ := nrt.Status(v.ID); st != serverrt.StateStopped && st != serverrt.StateCrashed && st != serverrt.StateFailed {
 			problem(w, http.StatusConflict, "Stop the server before changing its runtime or limits.")
 			return
 		}
@@ -443,6 +485,15 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
+	if nrt := s.nodes.For(v.NodeID); nrt != nil && !s.nodes.IsLocal(v.NodeID) {
+		if err := nrt.Delete(r.Context(), v.ID); errors.Is(err, serverrt.ErrBusy) {
+			problem(w, http.StatusConflict, "Wait for the install to finish before deleting.")
+			return
+		} else if err != nil {
+			problem(w, http.StatusConflict, "The node could not delete the server: "+err.Error()+".")
+			return
+		}
+	}
 	if s.rt != nil && v.NodeID == s.localNode {
 		if s.bk != nil && s.bk.Current(v.ID) != nil {
 			problem(w, http.StatusConflict, "Wait for the running backup, restore or restart to finish before deleting.")
@@ -472,7 +523,11 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	v := s.loadServer(w, r)
-	if v == nil || !s.runtimeFor(w, v) {
+	if v == nil {
+		return
+	}
+	rt := s.runtimeFor(w, v)
+	if rt == nil {
 		return
 	}
 	var in struct {
@@ -484,13 +539,13 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch in.Action {
 	case "start":
-		err = s.rt.Start(v.Spec())
+		err = rt.Start(v.Spec())
 	case "stop":
-		err = s.rt.Stop(v.ID)
+		err = rt.Stop(v.ID)
 	case "restart":
-		err = s.rt.Restart(v.Spec())
+		err = rt.Restart(v.Spec())
 	case "kill":
-		err = s.rt.Kill(v.ID)
+		err = rt.Kill(v.ID)
 	default:
 		problem(w, http.StatusUnprocessableEntity, "Action must be start, stop, restart or kill.")
 		return
@@ -505,7 +560,11 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
 	v := s.loadServer(w, r)
-	if v == nil || !s.runtimeFor(w, v) {
+	if v == nil {
+		return
+	}
+	rt := s.runtimeFor(w, v)
+	if rt == nil {
 		return
 	}
 	var in struct {
@@ -518,15 +577,17 @@ func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnprocessableEntity, "Accept the Minecraft EULA to install this server.")
 		return
 	}
-	if st, _ := s.rt.Status(v.ID); st != serverrt.StateStopped && st != serverrt.StateCrashed && st != serverrt.StateFailed {
+	if st, _ := rt.Status(v.ID); st != serverrt.StateStopped && st != serverrt.StateCrashed && st != serverrt.StateFailed {
 		problem(w, http.StatusConflict, "Stop the server before reinstalling.")
 		return
 	}
-	if held := s.rt.Held(v.ID); held != "" {
-		problem(w, http.StatusConflict, "The server is busy: "+held+".")
-		return
+	if s.nodes.IsLocal(v.NodeID) {
+		if held := s.rt.Held(v.ID); held != "" {
+			problem(w, http.StatusConflict, "The server is busy: "+held+".")
+			return
+		}
 	}
-	s.rt.Install(v.Spec(), in.AcceptEULA)
+	rt.Install(v.Spec(), in.AcceptEULA)
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.reinstall", v.ID, "")
 	w.WriteHeader(http.StatusAccepted)
 }
@@ -534,7 +595,11 @@ func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
 // console streams the server console over a WebSocket and accepts commands.
 func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 	v := s.loadServer(w, r)
-	if v == nil || !s.runtimeFor(w, v) {
+	if v == nil {
+		return
+	}
+	rt := s.runtimeFor(w, v)
+	if rt == nil {
 		return
 	}
 	u := userFrom(r)
@@ -573,11 +638,11 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ctx := r.Context()
 
-	snap, events, cancel := s.rt.Subscribe(v.ID)
+	snap, events, cancel := rt.Subscribe(v.ID)
 	defer cancel()
 	if err := wsjson.Write(ctx, ws, map[string]any{
 		"type": "history", "lines": snap.History, "state": snap.State, "install": snap.Install,
-		"can_write": canWrite, "can_command": s.rt.CanCommand(v.ID),
+		"can_write": canWrite, "can_command": rt.CanCommand(v.ID),
 	}); err != nil {
 		return
 	}
@@ -597,7 +662,7 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 					ws.Close(websocket.StatusPolicyViolation, "signed out or rights changed")
 					return
 				}
-				if err := s.rt.Command(v.ID, msg.Line); err == nil {
+				if err := rt.Command(v.ID, msg.Line); err == nil {
 					s.store.Audit(context.WithoutCancel(ctx), u.ID, "server.command", v.ID, auditCommand(msg.Line))
 				} else if !errors.Is(err, serverrt.ErrNotRunning) {
 					_ = wsjson.Write(ctx, ws, serverrt.Event{Type: "line", Line: "[31m" + err.Error() + "[0m"})

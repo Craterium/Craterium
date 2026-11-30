@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/nodeapi"
 	"github.com/Craterium/Craterium/pkg/protocol"
 )
 
@@ -32,21 +34,59 @@ type Hub struct {
 	log     *slog.Logger
 	version string
 
-	mu    sync.RWMutex
-	conns map[string]*conn
-	local map[string]time.Time // in-process nodes (the panel host)
+	mu      sync.RWMutex
+	conns   map[string]*conn
+	local   map[string]time.Time // in-process nodes (the panel host)
+	remotes map[string]*Remote
+	streams map[string]pendingStream // by one-time token
+
+	apiURL      func(context.Context) string
+	behindProxy bool
+}
+
+type pendingStream struct {
+	nodeID string
+	ch     chan net.Conn
+}
+
+// SetAPIURL tells the hub which Craterium API agents download software from.
+func (h *Hub) SetAPIURL(f func(context.Context) string) { h.apiURL = f }
+
+// SetBehindProxy: game traffic reaches remote servers through the panel's
+// proxy, which sends a PROXY v2 header.
+func (h *Hub) SetBehindProxy(on bool) {
+	h.mu.Lock()
+	h.behindProxy = on
+	h.mu.Unlock()
+}
+
+// Remote returns the runtime of a remote node (also while its agent is away).
+func (h *Hub) Remote(nodeID string) *Remote {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.local[nodeID]; ok {
+		return nil
+	}
+	r, ok := h.remotes[nodeID]
+	if !ok {
+		r = &Remote{hub: h, nodeID: nodeID, log: h.log.With("node_id", nodeID), insts: map[string]*mirror{}}
+		h.remotes[nodeID] = r
+	}
+	return r
 }
 
 type conn struct {
 	ws        *websocket.Conn
 	nodeID    string
+	docker    bool
 	since     time.Time
 	cancel    context.CancelFunc
 	writeLock sync.Mutex
 }
 
 func New(st *store.Store, log *slog.Logger, version string) *Hub {
-	return &Hub{store: st, log: log, version: version, conns: map[string]*conn{}, local: map[string]time.Time{}}
+	return &Hub{store: st, log: log, version: version, conns: map[string]*conn{}, local: map[string]time.Time{},
+		remotes: map[string]*Remote{}, streams: map[string]pendingStream{}}
 }
 
 // Online reports whether a node currently has an agent connected, and since when.
@@ -144,7 +184,94 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	go h.keepalive(ctx, c)
-	h.readLoop(ctx, c, log)
+
+	peer := protocol.NewPeer(ws)
+	remote := h.Remote(node.ID)
+	peer.OnNotify(remote.notified)
+	peer.Handle(protocol.TypeError, func(_ context.Context, data json.RawMessage) (any, error) { return nil, nil })
+	done := make(chan error, 1)
+	go func() { done <- peer.Run(ctx) }()
+	defer remote.detach(peer)
+
+	servers, err := h.store.ServersOnNode(ctx, node.ID)
+	if err != nil {
+		log.Error("agent: list servers", "err", err)
+		return
+	}
+	h.mu.RLock()
+	behind := h.behindProxy
+	h.mu.RUnlock()
+	if err := remote.attach(ctx, peer, c.docker, nodeapi.Restore{Servers: store.Specs(servers), BehindProxy: behind}); err != nil {
+		log.Warn("agent: restore failed", "err", err)
+		ws.Close(websocket.StatusInternalError, truncate(err.Error(), 120))
+		return
+	}
+	if err := <-done; websocket.CloseStatus(err) == -1 && ctx.Err() == nil {
+		log.Debug("agent read", "err", err)
+	}
+}
+
+// expectStream registers a one-time stream token for a node's agent.
+func (h *Hub) expectStream(token, nodeID string) <-chan net.Conn {
+	ch := make(chan net.Conn, 1)
+	h.mu.Lock()
+	h.streams[token] = pendingStream{nodeID: nodeID, ch: ch}
+	h.mu.Unlock()
+	return ch
+}
+
+func (h *Hub) forgetStream(token string) {
+	h.mu.Lock()
+	delete(h.streams, token)
+	h.mu.Unlock()
+}
+
+// ServeStream accepts a stream an agent opens for a stream.open call: the
+// node token authenticates the agent, the one-time token picks the waiting
+// caller, who gets the WebSocket as a net.Conn.
+func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || token == "" {
+		http.Error(w, "missing agent token", http.StatusUnauthorized)
+		return
+	}
+	node, err := h.store.NodeByTokenHash(r.Context(), auth.HashToken(token))
+	if err != nil {
+		http.Error(w, "unknown agent token", http.StatusUnauthorized)
+		return
+	}
+	st := r.URL.Query().Get("token")
+	h.mu.Lock()
+	p, ok := h.streams[st]
+	if ok && p.nodeID == node.ID {
+		delete(h.streams, st)
+	}
+	h.mu.Unlock()
+	if !ok || p.nodeID != node.ID {
+		http.Error(w, "unknown stream", http.StatusNotFound)
+		return
+	}
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{protocol.SubProtocol}, InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	ws.SetReadLimit(maxFrame)
+	// the stream lives on after this handler returns
+	nc := websocket.NetConn(context.Background(), ws, websocket.MessageBinary)
+	select {
+	case p.ch <- nc:
+	default:
+		nc.Close()
+	}
+}
+
+// storeMetrics keeps a load sample of a remote node.
+func (h *Hub) storeMetrics(nodeID string, m nodeapi.Metrics) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.store.AddNodeMetric(ctx, nodeID, store.NodeMetric{At: m.At, CPU: m.CPU, MemUsed: m.MemUsed, MemTotal: m.MemTotal, DiskUsed: m.DiskUsed, DiskTotal: m.DiskTotal}); err != nil {
+		h.log.Warn("store node metrics", "node_id", nodeID, "err", err)
+	}
 }
 
 func (h *Hub) handshake(ctx context.Context, c *conn, node *store.Node) error {
@@ -165,6 +292,7 @@ func (h *Hub) handshake(ctx context.Context, c *conn, node *store.Node) error {
 		_ = c.send(hctx, protocol.TypeError, "", protocol.Error{Code: "protocol_mismatch", Message: "panel speaks protocol " + strconv.Itoa(protocol.Version), Fatal: true})
 		return errors.New("protocol mismatch")
 	}
+	c.docker = hello.Docker.Available
 	info, _ := json.Marshal(hello)
 	if err := h.store.NodeSeen(ctx, node.ID, hello.AgentVersion, info); err != nil {
 		return err
@@ -172,26 +300,6 @@ func (h *Hub) handshake(ctx context.Context, c *conn, node *store.Node) error {
 	return c.send(hctx, protocol.TypeWelcome, env.ID, protocol.Welcome{
 		Protocol: protocol.Version, NodeID: node.ID, NodeName: node.Name, PanelVersion: h.version,
 	})
-}
-
-func (h *Hub) readLoop(ctx context.Context, c *conn, log *slog.Logger) {
-	for {
-		var env protocol.Envelope
-		if err := wsjson.Read(ctx, c.ws, &env); err != nil {
-			if websocket.CloseStatus(err) == -1 && ctx.Err() == nil {
-				log.Debug("agent read", "err", err)
-			}
-			return
-		}
-		switch env.Type {
-		case protocol.TypeError:
-			var e protocol.Error
-			_ = env.Decode(&e)
-			log.Warn("agent reported error", "code", e.Code, "message", e.Message)
-		default:
-			log.Debug("unhandled agent message", "type", env.Type)
-		}
-	}
 }
 
 func (h *Hub) keepalive(ctx context.Context, c *conn) {
