@@ -21,7 +21,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          # newest 1.26 patch release: go.mod says 1.26.0, which has known std-library CVEs
+          go-version: "1.26.x"
+          check-latest: true
       - name: gofmt
         run: |
           out=$(gofmt -l cmd internal pkg tools)
@@ -38,7 +40,7 @@ jobs:
       # known vulnerabilities in reachable code of dependencies and the Go
       # standard library; the version is pinned through the Go checksum database
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
   # web UI checks, third-party notices, and the binary with the UI embedded
   web:
@@ -54,7 +56,9 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          # newest 1.26 patch release: go.mod says 1.26.0, which has known std-library CVEs
+          go-version: "1.26.x"
+          check-latest: true
       - name: npm ci
         working-directory: web
         run: npm ci --no-audit --no-fund

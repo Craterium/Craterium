@@ -53,7 +53,7 @@ func (s *Server) connectInfo(r *http.Request, token string) connectInfo {
 			"  -e CRATERIUM_AGENT_PANEL_URL=" + pub + " \\\n" +
 			"  -e CRATERIUM_AGENT_TOKEN=" + token + " \\\n" +
 			"  ghcr.io/craterium/agent:latest",
-		// installs the binary, a craterium-agent user, the config (0600) and a systemd unit
+		// installs the binary, a craterium-agent user, the config (0640 root:craterium-agent) and a systemd unit
 		Binary: "curl -fsSL https://github.com/Craterium/Agent/releases/latest/download/install.sh -o install.sh\n" +
 			"less install.sh   # read it first\n" +
 			"sudo sh install.sh --panel " + pub + " --token " + token,
