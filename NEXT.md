@@ -36,11 +36,15 @@ Tested: Go tests (archive round trip, traversal and symlink rejection, retention
 **Still open here:**
 
 - **S3 against a real server** (MinIO, Garage, AWS, R2) is untested: only the AWS SigV4 test vector and a fake server. Run "Test connection" in Settings and one backup/restore against Garage or MinIO.
-- **Remote nodes:** backups, restores and schedules run only for the local node; the agent needs the same (the archive and extractor in `internal/backup` are runtime-independent).
+- **Remote nodes: done 2026-11-30.** Archives stay on the node (`pkg/backupfs`, run by the agent), S3 uploads and S3-only restores run on the node, schedules run for every node. Checked end to end with a real Paper 26.3 on a second node (agent on the same host): live backup with save-off/flush/save-on, download (sha256 matches), restore while running (safety backup, swap, restart), S3 upload from the node with keep-local off and a restore from that S3-only backup (against a small in-memory S3 stand-in, not a real S3), delete on node and in S3, a cron command and a cron restart with countdown, and the offline answers (409, schedule "node offline"). Still open there:
+  - **Orphaned archives:** if the panel dies after the agent wrote an archive but before the record is stored, the record is marked failed and the file stays on the node (the agent only removes `.partial` files). A cleanup that compares the node's folder with the records is not built.
+  - **Deleting a remote server** removes its backups folder through `backup.remove` (tested with a fake agent, not end to end).
+  - The node must reach S3 itself; "Test connection" runs from the panel only. A per-node S3 test would need a call.
+  - An agent older than these calls answers them with an unknown-call error; the panel does not check the agent version first.
 - No **upload/import** of a backup archive and no **per-file restore** (browse an archive); no **progress percentage** (only the step).
 - No **free-space check** before a backup or restore: a full disk fails the task (the server's files stay intact).
-- **Backups dir is fixed** to `<data>/backups`; a config key for another disk would be easy (the restore temp folder must stay next to the server folders).
-- A **download of an S3-only backup** is streamed through the panel (no presigned URL); restores stream it too.
+- **Backups dir is fixed** to `<data>/backups` (panel and agent); a config key for another disk would be easy (the restore temp folder must stay next to the server folders).
+- A **download of an S3-only backup** is streamed through the panel (no presigned URL). Restores of S3-only backups download it on the server's node (the panel host for local servers).
 - The S3 secret is stored in plain text in the database, like TOTP secrets.
 - **Notifications** on failed backups or schedules (comes with the notifications feature).
 
@@ -71,7 +75,7 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 4. ~~**CI and releases**~~ **done 2026-11-29** (see "Releases and CI" in docs/decisions.md and "Before the first release" below).
 5. ~~**Panel in Docker**~~ **done 2026-11-29** (see "Panel in Docker: status" below) (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
 6. ~~**Security review**~~ **done 2026-11-29**, fixes in (see "Security review: status" below).
-7. **The agent**, in progress (2026-11-30): runtime in `pkg/`, RPC and node registry in the panel, agent repo with connect, restore, install, power, console, metrics and game streams, tested end to end with a real Paper 26.3 on a second node (see docs/decisions.md "Remote nodes and the agent"). Packaging (install script, systemd, image, releases) is being built in the agent repo. Files, config and Code of Conduct of remote servers work too (20 MB upload and download checked end to end). **Next:** backups and schedules on remote nodes.
+7. **The agent**, in progress (2026-11-30): runtime in `pkg/`, RPC and node registry in the panel, agent repo with connect, restore, install, power, console, metrics and game streams, tested end to end with a real Paper 26.3 on a second node (see docs/decisions.md "Remote nodes and the agent"). Packaging (install script, systemd, image, releases) is being built in the agent repo. Files, config and Code of Conduct of remote servers work too (20 MB upload and download checked end to end). **Backups and schedules on remote nodes: done 2026-11-30** (see "Backups and schedules: done" below).
 
 ### Panel in Docker: status (2026-11-29)
 
@@ -106,7 +110,7 @@ Still open:
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
 2. ~~Docker runtime~~ **done 2026-11-29** (`pkg/dockerapi`, `serverrt/docker.go`; images in the separate repo Craterium/images, built weekly by CI). Open: publish the images once (run the workflow, make the `java` package public); re-pull images that are older than N days on start (today: only on install); Bedrock/UDP ports; Docker on remote nodes comes with the agent.
 3. ~~Agent~~ started 2026-11-30, see item 7 above.
-4. ~~Backups and schedules~~ done 2026-11-29 (local node only; remote nodes need the agent).
+4. ~~Backups and schedules~~ done 2026-11-29, remote nodes 2026-11-30.
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
 6. **Per-server metrics** (CPU, RAM, Spark for TPS and players) with rollups (10 s for 24 h, 1 min for 7 d, 1 h for 1 y), **per-server permissions** (presets plus individual rights), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
 8. ~~Release work~~ **done 2026-11-29**: CI, GoReleaser, signed images, `THIRD_PARTY_NOTICES.txt` and the AGPL license check.
