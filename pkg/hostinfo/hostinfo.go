@@ -26,7 +26,7 @@ func Describe(ctx context.Context, version, dataDir string) protocol.AgentHello 
 	host, _ := os.Hostname()
 	h := protocol.AgentHello{
 		Protocol:     protocol.Version,
-		AgentVersion: version + " (built-in)",
+		AgentVersion: version,
 		Hostname:     host,
 		OS:           runtime.GOOS,
 		Arch:         runtime.GOARCH,

@@ -135,7 +135,9 @@ export type ServerState =
   | 'starting'
   | 'running'
   | 'stopping'
-  | 'crashed';
+  | 'crashed'
+  /** the server's node is offline, so its state is not known */
+  | 'unknown';
 
 export interface Server {
   id: string;

@@ -44,13 +44,19 @@ func (s *Server) connectInfo(r *http.Request, token string) connectInfo {
 	return connectInfo{
 		PanelURL: pub,
 		Token:    token,
-		Docker: "docker run -d --name craterium-agent --restart unless-stopped \\\n" +
+		// host networking: game servers publish their ports on the host's
+		// loopback, which the agent must reach. The data folder has the same
+		// path inside and outside, since server containers mount host paths.
+		Docker: "docker run -d --name craterium-agent --restart unless-stopped --network host \\\n" +
 			"  -v /var/run/docker.sock:/var/run/docker.sock \\\n" +
-			"  -v /var/lib/craterium:/var/lib/craterium \\\n" +
-			"  -e CRATERIUM_PANEL_URL=" + pub + " \\\n" +
+			"  -v /var/lib/craterium-agent:/var/lib/craterium-agent \\\n" +
+			"  -e CRATERIUM_AGENT_PANEL_URL=" + pub + " \\\n" +
 			"  -e CRATERIUM_AGENT_TOKEN=" + token + " \\\n" +
 			"  ghcr.io/craterium/agent:latest",
-		Binary: "craterium-agent --panel " + pub + " --token " + token,
+		// installs the binary, a craterium-agent user, the config (0600) and a systemd unit
+		Binary: "curl -fsSL https://github.com/Craterium/Agent/releases/latest/download/install.sh -o install.sh\n" +
+			"less install.sh   # read it first\n" +
+			"sudo sh install.sh --panel " + pub + " --token " + token,
 	}
 }
 

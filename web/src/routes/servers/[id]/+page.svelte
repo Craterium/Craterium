@@ -28,7 +28,10 @@
   let tab = $state<Tab>('console');
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
-  const hasFiles = $derived(!!server && server.install_state === 'installed');
+  let node = $state<Node | null>(null);
+  // files, config, backups and schedules are not in the agent yet: local node only
+  const remote = $derived(!!node && !node.local);
+  const hasFiles = $derived(!!server && server.install_state === 'installed' && !!node && node.local);
   const wide = $derived(tab === 'files' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules');
 
   // settings form
@@ -67,7 +70,6 @@
     }
   }
 
-  let node = $state<Node | null>(null);
   async function load() {
     try {
       server = await get<Server>('/servers/' + id);
@@ -177,6 +179,10 @@
       </button>
     {/if}
   </div>
+
+  {#if remote && server.install_state === 'installed'}
+    <p class="note small"><Icon name="info" /> This server runs on the remote node {server.node_name}. Files, config, backups and schedules of remote servers come in a later version of the agent; power, console and the game proxy work.</p>
+  {/if}
 
   <div class="cols" class:wide>
     <div class="main" class:fixed={tab === 'console'} class:fill={tab === 'files'}>

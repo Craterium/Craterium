@@ -12,6 +12,7 @@ export const stateInfo: Record<ServerState, { status: StatusState; label: string
   running: { status: 'running', label: 'Running' },
   stopping: { status: 'starting', label: 'Stopping' },
   crashed: { status: 'error', label: 'Crashed' },
+  unknown: { status: 'info', label: 'Node offline' },
 };
 
 export const isUp = (s: ServerState) => s === 'running' || s === 'starting' || s === 'stopping';

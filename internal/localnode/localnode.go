@@ -28,7 +28,7 @@ func Start(ctx context.Context, st *store.Store, hub *agentlink.Hub, log *slog.L
 	if err != nil {
 		return nil, protocol.AgentHello{}, err
 	}
-	hello := hostinfo.Describe(ctx, version, dataDir)
+	hello := hostinfo.Describe(ctx, version+" (built-in)", dataDir)
 	info, _ := json.Marshal(hello)
 	if err := st.NodeSeen(ctx, n.ID, hello.AgentVersion, info); err != nil {
 		return nil, hello, err
