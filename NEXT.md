@@ -119,7 +119,7 @@ Still open:
 
 1. Make the release key: `go run github.com/Craterium/Craterium/tools/releasesign@latest -genkey` (on any machine with Go).
 2. Put the **private** key into a GitHub Actions secret `RELEASE_SIGNING_KEY` (organization secret for Craterium/Craterium and Craterium/Agent, or the same secret in both repos). Keep it nowhere else.
-3. Give the **public** key to be added to `pkg/selfupdate.TrustedKeys` (and bump the agent's go.mod). Until then, builds say "this build has no release key".
+3. ~~Public key~~ added to `pkg/selfupdate.TrustedKeys` on 2026-11-30 (and the agent bumped).
 4. The release workflows then attach `release.json` and `release.json.sig` to every release; panels and agents from that release on update with one click.
 
 ## Before the first release (on GitHub, by the user)

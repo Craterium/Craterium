@@ -16,7 +16,9 @@ import (
 
 // TrustedKeys are the base64 ed25519 public keys release.json may be signed
 // with. Empty: this build cannot update itself (it says so).
-var TrustedKeys = []string{}
+var TrustedKeys = []string{
+	"CInGns0jOIgdanzHdFTJoGa7lkZ0Y0cgpw/329v5TU4=", // Craterium release key, 2026-11-30
+}
 
 // Manifest is release.json.
 type Manifest struct {
