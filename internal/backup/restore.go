@@ -2,24 +2,12 @@ package backup
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/serverrt"
-)
-
-// Temporary folders next to the server folders (same file system, so the swap is
-// a rename). Recover finishes or rolls back a swap a crash interrupted.
-const (
-	restorePrefix  = ".restore-"  // the archive is extracted here
-	replacedPrefix = ".replaced-" // the old folder, until the new one is in place
 )
 
 // SafetyNote is the note of the safety backup taken before restoring b.
@@ -39,11 +27,18 @@ func (s *Service) StartRestore(srv *store.Server, b *store.Backup, by string) er
 	if b.Status != store.BackupDone {
 		return Refusal("only finished backups can be restored")
 	}
+	n, err := s.node(srv.NodeID)
+	if err != nil {
+		return err
+	}
+	if st, _ := n.Status(srv.ID); st == serverrt.StateUnknown {
+		return Refusal("the node is offline: its agent is not connected")
+	}
 	unlock, err := s.TryLock(srv.ID, Operation{Kind: "restore", BackupID: b.ID, Step: "stopping"})
 	if err != nil {
 		return err
 	}
-	release, err := s.rt.Hold(srv.ID, "a backup is being restored")
+	release, err := n.Hold(srv.ID, "a backup is being restored")
 	if err != nil {
 		unlock()
 		if errors.Is(err, serverrt.ErrBusy) {
@@ -53,12 +48,12 @@ func (s *Service) StartRestore(srv *store.Server, b *store.Backup, by string) er
 	}
 	go func() {
 		defer unlock()
-		s.restore(context.Background(), srv, b, by, release)
+		s.restore(context.Background(), n, srv, b, by, release)
 	}()
 	return nil
 }
 
-func (s *Service) restore(ctx context.Context, srv *store.Server, b *store.Backup, by string, release func()) {
+func (s *Service) restore(ctx context.Context, n Node, srv *store.Server, b *store.Backup, by string, release func()) {
 	id := srv.ID
 	released := false
 	defer func() {
@@ -68,25 +63,25 @@ func (s *Service) restore(ctx context.Context, srv *store.Server, b *store.Backu
 	}()
 	fail := func(wasRunning bool, err error) {
 		s.log.Warn("restore failed", "server", id, "backup", b.ID, "err", err)
-		s.rt.Note(id, "\x1b[31mRestore failed:\x1b[0m %v. The server files were not changed.", err)
+		n.Note(id, "\x1b[31mRestore failed:\x1b[0m %v. The server files were not changed.", err)
 		release()
 		released = true
 		if wasRunning {
-			s.startAgain(ctx, id)
+			s.startAgain(ctx, n, id)
 		}
 	}
 
-	s.rt.Note(id, "Restoring the backup from %s.", b.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
-	state, _ := s.rt.Status(id)
+	n.Note(id, "Restoring the backup from %s.", b.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+	state, _ := n.Status(id)
 	wasRunning := state == serverrt.StateRunning || state == serverrt.StateStarting
 	if wasRunning || state == serverrt.StateStopping {
 		if state != serverrt.StateStopping {
-			if err := s.rt.Stop(id); err != nil && !errors.Is(err, serverrt.ErrNotRunning) {
+			if err := n.Stop(id); err != nil && !errors.Is(err, serverrt.ErrNotRunning) {
 				fail(false, fmt.Errorf("stop the server: %w", err))
 				return
 			}
 		}
-		if !s.rt.WaitStopped(id, s.stopTimeout) {
+		if !n.WaitStopped(id, s.stopTimeout) {
 			fail(false, fmt.Errorf("the server did not stop within %s", s.stopTimeout))
 			return
 		}
@@ -94,9 +89,9 @@ func (s *Service) restore(ctx context.Context, srv *store.Server, b *store.Backu
 
 	s.SetStep(id, "safety")
 	safety := Request{Server: srv, Kind: store.BackupSafety, Note: SafetyNote(b), CreatedBy: by, protect: b.ID}
-	sb, err := s.begin(ctx, safety)
+	sb, err := s.begin(ctx, n, safety)
 	if err == nil {
-		err = s.run(ctx, safety, sb)
+		err = s.run(ctx, n, safety, sb)
 	}
 	if err != nil {
 		fail(wasRunning, fmt.Errorf("the safety backup failed, so nothing was restored: %w", err))
@@ -104,127 +99,34 @@ func (s *Service) restore(ctx context.Context, srv *store.Server, b *store.Backu
 	}
 
 	s.SetStep(id, "restoring")
-	if err := s.replace(ctx, id, b); err != nil {
+	src := backupfs.Source{File: b.File, SHA256: b.SHA256}
+	if b.RemoteKey != "" {
+		src.S3 = s.s3Target(ctx, b.RemoteKey)
+	}
+	warnings, err := n.BackupReplace(ctx, id, src)
+	if err != nil {
 		fail(wasRunning, err)
 		return
 	}
+	for _, w := range warnings {
+		n.Note(id, "Restore: %s", w)
+	}
 	s.log.Info("backup restored", "server", id, "backup", b.ID, "safety", sb.ID)
-	s.rt.Note(id, "Restored. The files from before are in the safety backup \"%s\".", sb.Note)
+	n.Note(id, "Restored. The files from before are in the safety backup \"%s\".", sb.Note)
 	release()
 	released = true
 	if wasRunning {
 		s.SetStep(id, "starting")
-		s.startAgain(ctx, id)
+		s.startAgain(ctx, n, id)
 	}
 }
 
-func (s *Service) startAgain(ctx context.Context, id string) {
+func (s *Service) startAgain(ctx context.Context, n Node, id string) {
 	srv, err := s.st.Server(ctx, id)
 	if err == nil {
-		err = s.rt.Start(srv.Spec())
+		err = n.Start(srv.Spec())
 	}
 	if err != nil {
-		s.rt.Note(id, "\x1b[31mCould not start the server again:\x1b[0m %v", err)
-	}
-}
-
-// replace extracts b next to the server folder, checks its checksum and swaps it in.
-func (s *Service) replace(ctx context.Context, id string, b *store.Backup) error {
-	dir := s.rt.Dir(id)
-	parent := filepath.Dir(dir)
-	tmp := filepath.Join(parent, restorePrefix+id)
-	old := filepath.Join(parent, replacedPrefix+id)
-	if err := os.RemoveAll(tmp); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(parent, 0o750); err != nil {
-		return err
-	}
-	if err := os.Mkdir(tmp, 0o750); err != nil {
-		return err
-	}
-	ok := false
-	defer func() {
-		if !ok {
-			os.RemoveAll(tmp)
-		}
-	}()
-
-	src, _, err := s.Open(ctx, b)
-	if err != nil {
-		return err
-	}
-	hr := &hashReader{r: src, h: sha256.New()}
-	st, err := Extract(hr, tmp)
-	if err == nil {
-		_, err = io.Copy(io.Discard, hr) // the checksum covers the whole file
-	}
-	src.Close()
-	if err != nil {
-		return fmt.Errorf("extract: %w", err)
-	}
-	if b.SHA256 != "" && hex.EncodeToString(hr.h.Sum(nil)) != b.SHA256 {
-		return errors.New("the backup file is damaged (checksum mismatch)")
-	}
-	for _, w := range st.Warnings {
-		s.rt.Note(id, "Restore: %s", w)
-	}
-	if err := matchOwner(tmp, dir); err != nil {
-		return fmt.Errorf("set the owner of the restored files: %w", err)
-	}
-
-	// swap: old folder aside, new one in place
-	if err := os.RemoveAll(old); err != nil {
-		return err
-	}
-	hadDir := true
-	if err := os.Rename(dir, old); errors.Is(err, os.ErrNotExist) {
-		hadDir = false
-	} else if err != nil {
-		return fmt.Errorf("move the old files aside: %w", err)
-	}
-	if err := os.Rename(tmp, dir); err != nil {
-		if hadDir {
-			_ = os.Rename(old, dir)
-		}
-		return fmt.Errorf("move the restored files in place: %w", err)
-	}
-	ok = true
-	if hadDir {
-		// a legacy .craterium folder (console log, pidfile) stays with the server
-		if _, err := os.Lstat(filepath.Join(old, MetaDir)); err == nil {
-			_ = os.Rename(filepath.Join(old, MetaDir), filepath.Join(dir, MetaDir))
-		}
-		if err := os.RemoveAll(old); err != nil {
-			s.log.Warn("remove replaced server files", "path", old, "err", err)
-		}
-	}
-	return nil
-}
-
-// recoverSwaps finishes restores a crash interrupted: if the server folder is
-// missing but the replaced one exists, the swap is rolled back; leftovers are removed.
-func (s *Service) recoverSwaps() {
-	parent := filepath.Dir(s.rt.Dir("x"))
-	entries, err := os.ReadDir(parent)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		name := e.Name()
-		p := filepath.Join(parent, name)
-		switch {
-		case strings.HasPrefix(name, replacedPrefix):
-			dir := s.rt.Dir(strings.TrimPrefix(name, replacedPrefix))
-			if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-				if err := os.Rename(p, dir); err == nil {
-					s.log.Warn("rolled back an interrupted restore", "path", dir)
-					continue
-				}
-			}
-			_ = os.RemoveAll(p)
-		case strings.HasPrefix(name, restorePrefix):
-			_ = os.RemoveAll(p)
-		}
+		n.Note(id, "\x1b[31mCould not start the server again:\x1b[0m %v", err)
 	}
 }

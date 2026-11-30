@@ -37,11 +37,9 @@ func (s *Server) fileTarget(w http.ResponseWriter, r *http.Request, write bool) 
 			problem(w, http.StatusConflict, "The server is installing. Wait for it to finish.")
 			return nil, nil
 		}
-		if s.nodes.IsLocal(v.NodeID) {
-			if held := s.rt.Held(v.ID); held != "" {
-				problem(w, http.StatusConflict, "The server is busy: "+held+". Wait for it to finish.")
-				return nil, nil
-			}
+		if held := rt.Held(v.ID); held != "" {
+			problem(w, http.StatusConflict, "The server is busy: "+held+". Wait for it to finish.")
+			return nil, nil
 		}
 	}
 	return v, rt

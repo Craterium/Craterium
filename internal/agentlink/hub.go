@@ -69,7 +69,7 @@ func (h *Hub) Remote(nodeID string) *Remote {
 	}
 	r, ok := h.remotes[nodeID]
 	if !ok {
-		r = &Remote{hub: h, nodeID: nodeID, log: h.log.With("node_id", nodeID), insts: map[string]*mirror{}}
+		r = &Remote{hub: h, nodeID: nodeID, log: h.log.With("node_id", nodeID), insts: map[string]*mirror{}, held: map[string]string{}}
 		h.remotes[nodeID] = r
 	}
 	return r

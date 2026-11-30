@@ -25,6 +25,7 @@ import (
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/localnode"
+	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/dockerapi"
@@ -138,20 +139,33 @@ func run() error {
 			}
 		}
 		// finish restores a crash interrupted before servers are reconnected
-		bk := backup.New(st, rt, log, cfg.Data.Dir)
-		bk.Recover(ctx)
+		nodes.NewLocal(rt).Disk.Recover(log)
 		servers, err := st.ServersOnNode(ctx, node.ID)
 		if err != nil {
 			return fmt.Errorf("local node servers: %w", err)
 		}
 		rt.Restore(store.Specs(servers))
 		srv.SetRuntime(rt, node.ID)
-		sched := schedule.New(st, rt, bk, log, node.ID)
-		sched.Start(ctx)
-		srv.SetBackups(bk, sched)
 		// after the proxy (below): a server behind it needs the PROXY header from the start
 		autostart = func() { go rt.Autostart(ctx, store.Specs(servers)) }
 	}
+	// backups and schedules run for servers on every node, local or remote
+	reg := srv.Nodes()
+	bk := backup.New(st, func(id string) backup.Node {
+		if rt := reg.For(id); rt != nil {
+			return rt
+		}
+		return nil
+	}, log)
+	bk.Recover(ctx)
+	sched := schedule.New(st, func(id string) schedule.Runtime {
+		if rt := reg.For(id); rt != nil {
+			return rt
+		}
+		return nil
+	}, bk, log)
+	sched.Start(ctx)
+	srv.SetBackups(bk, sched)
 	// the game proxy routes to servers on every node, local or remote
 	if cfg.Proxy.Enabled {
 		if err := startProxy(ctx, cfg, st, srv, log); err != nil {

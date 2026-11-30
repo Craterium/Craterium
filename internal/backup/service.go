@@ -1,5 +1,9 @@
-// Package backup archives server folders as tar.zst on the node disk, optionally
-// uploads them to S3-compatible storage, applies retention and restores them.
+// Package backup runs backups and restores of servers on every node: the
+// records, one task per server, pausing saves, uploads to S3-compatible
+// storage, retention and the steps of a restore. The archives themselves are
+// written and extracted on the server's node (pkg/backupfs: in-process for the
+// local node, by the agent for remote ones), so backup bytes never cross the
+// panel except when a user downloads one.
 //
 // One task runs per server at a time (a backup, a restore or a scheduled restart);
 // see Lock. While a server runs, saving is paused around the archive (save-off,
@@ -7,18 +11,12 @@
 package backup
 
 import (
-	"bufio"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"log/slog"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,13 +24,14 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/s3"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
-// Runtime is what the service needs from the process manager (serverrt.Manager).
-type Runtime interface {
-	Dir(id string) string
+// Node is what the service needs from the node a server runs on: its runtime
+// and its backups folder. nodes.Runtime (local or remote) provides it.
+type Node interface {
 	Status(id string) (serverrt.State, time.Time)
 	Subscribe(id string) (serverrt.Snapshot, <-chan serverrt.Event, func())
 	Command(id, line string) error
@@ -41,8 +40,21 @@ type Runtime interface {
 	Stop(id string) error
 	WaitStopped(id string, d time.Duration) bool
 	Start(s *serverrt.Server) error
+	// Hold keeps the server from being started until release is called.
 	Hold(id, reason string) (release func(), err error)
+
+	// The node's backups folder; see backupfs.Disk for what each one does.
+	BackupArchive(ctx context.Context, serverID string, req backupfs.ArchiveRequest) (backupfs.ArchiveResult, error)
+	BackupUpload(ctx context.Context, serverID, file string, t backupfs.S3Target) error
+	BackupRemove(ctx context.Context, serverID, file string) error
+	BackupOpen(ctx context.Context, serverID, file string) (io.ReadCloser, int64, error)
+	// BackupReplace swaps the server's folder for the source's contents. The
+	// server must be stopped and held.
+	BackupReplace(ctx context.Context, serverID string, src backupfs.Source) (warnings []string, err error)
 }
+
+// Nodes finds the node of a server; nil when the node has no runtime.
+type Nodes func(nodeID string) Node
 
 var (
 	// ErrBusy: another backup, restore or scheduled restart runs for the server.
@@ -73,10 +85,9 @@ type Operation struct {
 }
 
 type Service struct {
-	st  *store.Store
-	rt  Runtime
-	log *slog.Logger
-	dir string // <data>/backups
+	st    *store.Store
+	nodes Nodes
+	log   *slog.Logger
 
 	mu    sync.Mutex
 	locks map[string]chan struct{}
@@ -89,10 +100,10 @@ type Service struct {
 	now           func() time.Time
 }
 
-// New creates the service. Backups are stored in <dataDir>/backups/<server id>.
-func New(st *store.Store, rt Runtime, log *slog.Logger, dataDir string) *Service {
+// New creates the service. Each node stores the archives of its servers.
+func New(st *store.Store, nodes Nodes, log *slog.Logger) *Service {
 	return &Service{
-		st: st, rt: rt, log: log, dir: filepath.Join(dataDir, "backups"),
+		st: st, nodes: nodes, log: log,
 		locks: map[string]chan struct{}{}, ops: map[string]*Operation{},
 		saveTimeout: 2 * time.Minute, settleTimeout: 3 * time.Minute, stopTimeout: 75 * time.Second, now: time.Now,
 	}
@@ -217,6 +228,43 @@ func (s *Service) s3Client(ctx context.Context) (*s3.Client, S3Settings, error) 
 	return c, cfg, err
 }
 
+// ErrNoNode: the server's node has no runtime (the local node is turned off,
+// or the node was deleted).
+var ErrNoNode = Refusal("this server's node has no runtime")
+
+// node returns the node a server runs on.
+func (s *Service) node(nodeID string) (Node, error) {
+	if s.nodes != nil {
+		if n := s.nodes(nodeID); n != nil {
+			return n, nil
+		}
+	}
+	return nil, ErrNoNode
+}
+
+// nodeOf returns the node of the server with this id.
+func (s *Service) nodeOf(ctx context.Context, serverID string) (Node, error) {
+	srv, err := s.st.Server(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
+	return s.node(srv.NodeID)
+}
+
+// s3Target returns where an object in S3 is, with the current settings, or nil
+// when they are incomplete.
+func (s *Service) s3Target(ctx context.Context, key string) *backupfs.S3Target {
+	kv, err := s.st.Settings(ctx)
+	if err != nil {
+		return nil
+	}
+	cfg := LoadS3(kv).Config
+	if _, err := s3.New(cfg); err != nil {
+		return nil
+	}
+	return &backupfs.S3Target{Config: cfg, Key: key}
+}
+
 // s3For returns a client for an object that is already in S3, whether or not
 // uploads are still enabled.
 func (s *Service) s3For(ctx context.Context) (*s3.Client, error) {
@@ -245,14 +293,6 @@ func remoteKey(prefix, serverID, file string) string {
 	return strings.TrimLeft(path.Join("/", prefix, serverID, file), "/")
 }
 
-// LocalPath is where a backup's file lives on the node disk ("" if it is not there).
-func (s *Service) LocalPath(b *store.Backup) string {
-	if b.File == "" {
-		return ""
-	}
-	return filepath.Join(s.dir, b.ServerID, b.File)
-}
-
 // ---- creating backups ----
 
 // Request describes a backup to take.
@@ -270,11 +310,15 @@ type Request struct {
 // Start begins a backup in the background and returns its row (status running).
 // It fails with ErrBusy while another task runs for the server.
 func (s *Service) Start(req Request) (*store.Backup, error) {
+	n, err := s.node(req.Server.NodeID)
+	if err != nil {
+		return nil, err
+	}
 	unlock, err := s.TryLock(req.Server.ID, Operation{Kind: "backup", Step: "preparing"})
 	if err != nil {
 		return nil, err
 	}
-	b, err := s.begin(context.Background(), req)
+	b, err := s.begin(context.Background(), n, req)
 	if err != nil {
 		unlock()
 		return nil, err
@@ -282,29 +326,36 @@ func (s *Service) Start(req Request) (*store.Backup, error) {
 	out := *b // run updates b
 	go func() {
 		defer unlock()
-		_ = s.run(context.Background(), req, b)
+		_ = s.run(context.Background(), n, req, b)
 	}()
 	return &out, nil
 }
 
 // Run takes a backup and waits for it; it waits for other tasks of the server first.
 func (s *Service) Run(ctx context.Context, req Request) (*store.Backup, error) {
+	n, err := s.node(req.Server.NodeID)
+	if err != nil {
+		return nil, err
+	}
 	unlock, err := s.Lock(ctx, req.Server.ID, Operation{Kind: "backup", Step: "preparing"})
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	b, err := s.begin(ctx, req)
+	b, err := s.begin(ctx, n, req)
 	if err != nil {
 		return nil, err
 	}
-	return b, s.run(ctx, req, b)
+	return b, s.run(ctx, n, req, b)
 }
 
 // begin checks the limit and inserts the row. The caller holds the server lock.
-func (s *Service) begin(ctx context.Context, req Request) (*store.Backup, error) {
-	if st, _ := s.rt.Status(req.Server.ID); st == serverrt.StateInstalling {
+func (s *Service) begin(ctx context.Context, n Node, req Request) (*store.Backup, error) {
+	switch st, _ := n.Status(req.Server.ID); st {
+	case serverrt.StateInstalling:
 		return nil, Refusal("the server is installing; back it up once the install finished")
+	case serverrt.StateUnknown:
+		return nil, Refusal("the node is offline: its agent is not connected")
 	}
 	if limit := s.MaxPerServer(ctx); limit > 0 && req.Kind == store.BackupManual {
 		list, err := s.st.Backups(ctx, req.Server.ID)
@@ -336,21 +387,21 @@ func (s *Service) begin(ctx context.Context, req Request) (*store.Backup, error)
 
 // run archives, uploads and prunes; it records the outcome in b. The caller holds
 // the server lock.
-func (s *Service) run(ctx context.Context, req Request, b *store.Backup) error {
+func (s *Service) run(ctx context.Context, n Node, req Request, b *store.Backup) error {
 	id := req.Server.ID
 	start := time.Now()
-	s.rt.Note(id, "Backup started (%s).", b.Kind)
-	err := s.archive(ctx, req.Server, b)
+	n.Note(id, "Backup started (%s).", b.Kind)
+	err := s.archive(ctx, n, req.Server, b)
 	if err == nil {
-		s.upload(ctx, b)
+		s.upload(ctx, n, b)
 	}
 	if err != nil {
 		b.Status, b.Error = store.BackupFailed, err.Error()
-		s.rt.Note(id, "\x1b[31mBackup failed:\x1b[0m %v", err)
+		n.Note(id, "\x1b[31mBackup failed:\x1b[0m %v", err)
 		s.log.Warn("backup failed", "server", id, "backup", b.ID, "err", err)
 	} else {
 		b.Status = store.BackupDone
-		s.rt.Note(id, "Backup done: %s in %s.", humanBytes(b.Size), time.Since(start).Round(time.Second))
+		n.Note(id, "Backup done: %s in %s.", humanBytes(b.Size), time.Since(start).Round(time.Second))
 		s.log.Info("backup done", "server", id, "backup", b.ID, "size", b.Size, "took", time.Since(start).Round(time.Millisecond))
 	}
 	// the outcome must be stored even when ctx was cancelled
@@ -363,85 +414,42 @@ func (s *Service) run(ctx context.Context, req Request, b *store.Backup) error {
 	return err
 }
 
-func (s *Service) archive(ctx context.Context, srv *store.Server, b *store.Backup) error {
-	state, err := s.settle(ctx, srv.ID)
+func (s *Service) archive(ctx context.Context, n Node, srv *store.Server, b *store.Backup) error {
+	state, err := s.settle(ctx, n, srv.ID)
 	if err != nil {
 		return err
 	}
-	// backups hold whole worlds and configs: only the panel user may read them
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return err
-	}
-	_ = os.Chmod(s.dir, 0o700)
-	dir := filepath.Join(s.dir, srv.ID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	ignoreText, err := s.st.BackupIgnore(ctx, srv.ID)
+	ignore, err := s.st.BackupIgnore(ctx, srv.ID)
 	if err != nil {
 		return err
 	}
-	ig, err := ParseIgnore(ignoreText)
-	if err != nil {
-		b.Warnings = append(b.Warnings, "The ignore list is invalid and was not used: "+err.Error())
-		ig = nil
-	}
-
 	if state == serverrt.StateRunning && srv.Kind != "proxy" {
 		s.SetStep(srv.ID, "saving")
-		resume := s.pauseSaving(ctx, srv.ID, b)
+		resume := s.pauseSaving(ctx, n, srv.ID, b)
 		defer resume()
 	}
 
 	s.SetStep(srv.ID, "archiving")
-	b.File = b.CreatedAt.Format("20060102-150405") + "-" + b.ID + ".tar.zst"
-	final := filepath.Join(dir, b.File)
-	partial := final + ".partial"
-	f, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file := b.CreatedAt.Format("20060102-150405") + "-" + b.ID + ".tar.zst"
+	res, err := n.BackupArchive(ctx, srv.ID, backupfs.ArchiveRequest{File: file, Ignore: ignore})
 	if err != nil {
 		return err
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			f.Close()
-			os.Remove(partial)
-			b.File = ""
-		}
-	}()
-	h := sha256.New()
-	cw := &countWriter{}
-	bw := bufio.NewWriterSize(io.MultiWriter(f, h, cw), 1<<20)
-	st, err := Write(s.rt.Dir(srv.ID), ig, &ctxWriter{ctx: ctx, w: bw})
-	if err != nil {
-		return err
-	}
-	if err := bw.Flush(); err != nil {
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(partial, final); err != nil {
-		return err
-	}
-	ok = true
-	b.Size, b.SHA256 = cw.n, hex.EncodeToString(h.Sum(nil))
-	b.Warnings = append(b.Warnings, st.Warnings...)
+	b.File, b.Size, b.SHA256 = file, res.Size, res.SHA256
+	b.Warnings = append(b.Warnings, res.Warnings...)
 	return nil
 }
 
 // settle waits while the server starts or stops, and refuses while it installs.
-func (s *Service) settle(ctx context.Context, id string) (serverrt.State, error) {
+func (s *Service) settle(ctx context.Context, n Node, id string) (serverrt.State, error) {
 	deadline := time.Now().Add(s.settleTimeout)
 	for {
-		st, _ := s.rt.Status(id)
+		st, _ := n.Status(id)
 		switch st {
 		case serverrt.StateInstalling:
 			return st, errors.New("the server is installing")
+		case serverrt.StateUnknown:
+			return st, errors.New("the node is offline: its agent is not connected")
 		case serverrt.StateStarting, serverrt.StateStopping:
 			if time.Now().After(deadline) {
 				return st, fmt.Errorf("the server is still %s after %s", st, s.settleTimeout)
@@ -466,24 +474,24 @@ var (
 // while they are archived. The returned func turns saving back on; it must be
 // called whatever happens. Problems become warnings on b: a backup of a world
 // that could not be flushed is still better than none.
-func (s *Service) pauseSaving(ctx context.Context, id string, b *store.Backup) (resume func()) {
-	if !s.rt.CanCommand(id) {
+func (s *Service) pauseSaving(ctx context.Context, n Node, id string, b *store.Backup) (resume func()) {
+	if !n.CanCommand(id) {
 		b.Warnings = append(b.Warnings, "The server cannot receive console commands (reconnected after a panel restart on Windows), so saving was not paused; world files may be inconsistent.")
 		return func() {}
 	}
-	_, events, cancel := s.rt.Subscribe(id)
+	_, events, cancel := n.Subscribe(id)
 	defer cancel()
-	if err := s.rt.Command(id, "save-off"); err != nil {
+	if err := n.Command(id, "save-off"); err != nil {
 		b.Warnings = append(b.Warnings, "Could not pause saving: "+err.Error())
 		return func() {}
 	}
 	resume = func() {
-		if err := s.rt.Command(id, "save-on"); err != nil && !errors.Is(err, serverrt.ErrNotRunning) {
+		if err := n.Command(id, "save-on"); err != nil && !errors.Is(err, serverrt.ErrNotRunning) {
 			s.log.Warn("save-on after backup", "server", id, "err", err)
-			s.rt.Note(id, "\x1b[31mCould not turn saving back on:\x1b[0m %v. Run save-on in the console.", err)
+			n.Note(id, "\x1b[31mCould not turn saving back on:\x1b[0m %v. Run save-on in the console.", err)
 		}
 	}
-	if err := s.rt.Command(id, "save-all flush"); err != nil {
+	if err := n.Command(id, "save-all flush"); err != nil {
 		b.Warnings = append(b.Warnings, "Could not flush the world: "+err.Error())
 		return resume
 	}
@@ -507,9 +515,9 @@ func (s *Service) pauseSaving(ctx context.Context, id string, b *store.Backup) (
 	}
 }
 
-// upload copies a finished archive to S3 when it is configured. Upload problems
-// become warnings: the local archive is still a good backup.
-func (s *Service) upload(ctx context.Context, b *store.Backup) {
+// upload has the node copy a finished archive to S3 when it is configured.
+// Upload problems become warnings: the archive on the node is still a good backup.
+func (s *Service) upload(ctx context.Context, n Node, b *store.Backup) {
 	c, cfg, err := s.s3Client(ctx)
 	if err != nil {
 		b.Warnings = append(b.Warnings, "Not uploaded to S3: "+err.Error())
@@ -519,22 +527,17 @@ func (s *Service) upload(ctx context.Context, b *store.Backup) {
 		return
 	}
 	s.SetStep(b.ServerID, "uploading")
-	f, err := os.Open(s.LocalPath(b))
-	if err != nil {
-		b.Warnings = append(b.Warnings, "Not uploaded to S3: "+err.Error())
-		return
-	}
-	defer f.Close()
 	key := remoteKey(cfg.Prefix, b.ServerID, b.File)
-	if err := c.Put(ctx, key, f, b.Size); err != nil {
+	if err := n.BackupUpload(ctx, b.ServerID, b.File, backupfs.S3Target{Config: cfg.Config, Key: key}); err != nil {
 		b.Warnings = append(b.Warnings, "Upload to S3 failed, the backup is only on the node disk: "+err.Error())
 		return
 	}
 	b.RemoteKey = key
 	if !cfg.KeepLocal {
-		f.Close()
-		if err := os.Remove(s.LocalPath(b)); err == nil {
+		if err := n.BackupRemove(ctx, b.ServerID, b.File); err == nil {
 			b.File = ""
+		} else {
+			b.Warnings = append(b.Warnings, "Uploaded to S3, but the copy on the node disk could not be removed: "+err.Error())
 		}
 	}
 }
@@ -609,9 +612,13 @@ func (s *Service) Delete(ctx context.Context, b *store.Backup) error {
 }
 
 func (s *Service) remove(ctx context.Context, b *store.Backup) error {
-	if p := s.LocalPath(b); p != "" {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+	if b.File != "" {
+		n, err := s.nodeOf(ctx, b.ServerID)
+		if err == nil {
+			err = n.BackupRemove(ctx, b.ServerID, b.File)
+		}
+		if err != nil {
+			return Refusal("could not delete the file on the node: " + err.Error())
 		}
 	}
 	if b.RemoteKey != "" {
@@ -631,46 +638,62 @@ func (s *Service) remove(ctx context.Context, b *store.Backup) error {
 	return nil
 }
 
-// DeleteServer removes every backup of a server that is being deleted. It fails
-// with ErrBusy while a task runs for the server. S3 objects that cannot be
-// deleted are logged and left behind.
-func (s *Service) DeleteServer(ctx context.Context, serverID string) error {
-	unlock, err := s.TryLock(serverID, Operation{Kind: "delete"})
+// DeleteServer removes every backup of a server that is being deleted, on its
+// node and in S3. It fails with ErrBusy while a task runs for the server.
+// Files that cannot be deleted (the node is offline, S3 fails) are logged and
+// left behind; the records go with the server either way.
+func (s *Service) DeleteServer(ctx context.Context, srv *store.Server) error {
+	unlock, err := s.TryLock(srv.ID, Operation{Kind: "delete"})
 	if err != nil {
 		return err
 	}
 	defer func() {
 		unlock()
 		s.mu.Lock()
-		delete(s.locks, serverID)
+		delete(s.locks, srv.ID)
 		s.mu.Unlock()
 	}()
-	list, err := s.st.Backups(ctx, serverID)
+	list, err := s.st.Backups(ctx, srv.ID)
 	if err != nil {
 		return err
 	}
 	for _, b := range list {
-		if err := s.remove(ctx, b); err != nil {
-			s.log.Warn("delete backup of deleted server", "server", serverID, "backup", b.ID, "key", b.RemoteKey, "err", err)
+		if b.RemoteKey == "" {
+			continue
+		}
+		c, err := s.s3For(ctx)
+		if err == nil {
+			err = c.Delete(ctx, b.RemoteKey)
+		}
+		if err != nil {
+			s.log.Warn("delete backup of deleted server from S3", "server", srv.ID, "backup", b.ID, "key", b.RemoteKey, "err", err)
 		}
 	}
-	return os.RemoveAll(filepath.Join(s.dir, serverID))
+	n, err := s.node(srv.NodeID)
+	if err == nil {
+		err = n.BackupRemove(ctx, srv.ID, "")
+	}
+	if err != nil {
+		return fmt.Errorf("delete the backups on the node: %w", err)
+	}
+	return nil
 }
 
-// Open returns a backup's archive for download, from the disk or else from S3.
-// size is -1 when unknown; modTime is zero for S3.
+// Open returns a backup's archive for download: from the node, or else from
+// S3. size is -1 when unknown.
 func (s *Service) Open(ctx context.Context, b *store.Backup) (r io.ReadCloser, size int64, err error) {
-	if p := s.LocalPath(b); p != "" {
-		f, err := os.Open(p)
-		if err == nil {
-			fi, err := f.Stat()
-			if err != nil {
-				f.Close()
-				return nil, 0, err
-			}
-			return f, fi.Size(), nil
+	if b.File != "" {
+		n, err := s.nodeOf(ctx, b.ServerID)
+		if err != nil {
+			return nil, 0, err
 		}
-		if b.RemoteKey == "" {
+		r, size, err := n.BackupOpen(ctx, b.ServerID, b.File)
+		switch {
+		case err == nil:
+			return r, size, nil
+		case !errors.Is(err, backupfs.ErrMissing):
+			return nil, 0, err
+		case b.RemoteKey == "":
 			return nil, 0, Refusal("the backup file is missing from the node disk")
 		}
 	}
@@ -684,8 +707,9 @@ func (s *Service) Open(ctx context.Context, b *store.Backup) (r io.ReadCloser, s
 	return c.Get(ctx, b.RemoteKey)
 }
 
-// Recover cleans up after a panel that stopped in the middle of a task: running
-// backups become failed and their partial files are removed.
+// Recover marks backups that were running when the panel stopped as failed.
+// Partial files and interrupted restores are cleaned up by each node
+// (backupfs.Disk.Recover) before its servers start.
 func (s *Service) Recover(ctx context.Context) {
 	list, err := s.st.RunningBackups(ctx)
 	if err != nil {
@@ -697,46 +721,9 @@ func (s *Service) Recover(ctx context.Context) {
 		b.File, b.RemoteKey = "", ""
 		_ = s.st.FinishBackup(ctx, b)
 	}
-	partials, _ := filepath.Glob(filepath.Join(s.dir, "*", "*.partial"))
-	for _, p := range partials {
-		_ = os.Remove(p)
-	}
-	s.recoverSwaps()
 }
 
 // ---- helpers ----
-
-type countWriter struct{ n int64 }
-
-func (c *countWriter) Write(p []byte) (int, error) {
-	c.n += int64(len(p))
-	return len(p), nil
-}
-
-// ctxWriter stops a long archive when ctx is cancelled.
-type ctxWriter struct {
-	ctx context.Context
-	w   io.Writer
-}
-
-func (c *ctxWriter) Write(p []byte) (int, error) {
-	if err := c.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return c.w.Write(p)
-}
-
-// hashReader hashes what is read through it.
-type hashReader struct {
-	r io.Reader
-	h hash.Hash
-}
-
-func (h *hashReader) Read(p []byte) (int, error) {
-	n, err := h.r.Read(p)
-	h.h.Write(p[:n])
-	return n, err
-}
 
 func humanBytes(n int64) string {
 	const unit = 1024

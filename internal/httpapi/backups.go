@@ -16,8 +16,10 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Craterium/Craterium/internal/backup"
+	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/s3"
 )
 
@@ -27,7 +29,7 @@ const (
 	maxBackupNote         = 200
 )
 
-// SetBackups wires the backup service and the scheduler (local node only).
+// SetBackups wires the backup service and the scheduler (servers on every node).
 func (s *Server) SetBackups(bk *backup.Service, sched *schedule.Scheduler) {
 	s.bk, s.sched = bk, sched
 }
@@ -35,7 +37,7 @@ func (s *Server) SetBackups(bk *backup.Service, sched *schedule.Scheduler) {
 // backupServer loads {id} and checks that backups are available for it.
 func (s *Server) backupServer(w http.ResponseWriter, r *http.Request) *store.Server {
 	v := s.loadServer(w, r)
-	if v == nil || !s.localOnly(w, v) {
+	if v == nil {
 		return nil
 	}
 	if s.bk == nil {
@@ -49,7 +51,8 @@ func (s *Server) backupServer(w http.ResponseWriter, r *http.Request) *store.Ser
 
 type backupView struct {
 	*store.Backup
-	// Storage is where the archive is: "local" (node disk), "s3", or both.
+	// Storage is where the archive is: "local" (the disk of the server's node,
+	// the panel host or a remote node), "s3", or both.
 	Storage []string `json:"storage"`
 }
 
@@ -127,7 +130,8 @@ func (s *Server) backupError(w http.ResponseWriter, r *http.Request, err error) 
 	var refusal backup.Refusal
 	var se *s3.Error
 	switch {
-	case errors.Is(err, backup.ErrBusy), errors.Is(err, backup.ErrLimit), errors.As(err, &refusal):
+	case errors.Is(err, backup.ErrBusy), errors.Is(err, backup.ErrLimit), errors.As(err, &refusal),
+		errors.Is(err, nodes.ErrOffline):
 		problem(w, http.StatusConflict, capitalize(err.Error())+".")
 	case errors.As(err, &se):
 		problem(w, http.StatusBadGateway, capitalize(err.Error())+".")
@@ -194,6 +198,9 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, "", b.CreatedAt, f)
 		return
 	}
+	if size < 0 && b.File != "" {
+		size = b.Size // streamed from a remote node; the recorded size is the file's
+	}
 	if size >= 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	}
@@ -249,7 +256,7 @@ func (s *Server) putBackupOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Ignore = strings.TrimSpace(strings.ReplaceAll(in.Ignore, "\r\n", "\n"))
-	if _, err := backup.ParseIgnore(in.Ignore); err != nil {
+	if _, err := backupfs.ParseIgnore(in.Ignore); err != nil {
 		problem(w, http.StatusUnprocessableEntity, "Ignore list: "+err.Error()+".")
 		return
 	}

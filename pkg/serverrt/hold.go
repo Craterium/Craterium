@@ -52,3 +52,13 @@ func (m *Manager) Note(id, format string, a ...any) { m.inst(id).note(format, a.
 // WaitStopped blocks until the server process has exited and its state settled,
 // or the timeout passes. Returns true when it is stopped.
 func (m *Manager) WaitStopped(id string, d time.Duration) bool { return m.wait(id, d) }
+
+// Stopped reports whether no process runs for the server and none is being
+// started, stopped or installed, so its folder may be replaced (a restore).
+func (m *Manager) Stopped(id string) bool {
+	switch st, _ := m.Status(id); st {
+	case StateStopped, StateCrashed, StateFailed:
+		return true
+	}
+	return false
+}

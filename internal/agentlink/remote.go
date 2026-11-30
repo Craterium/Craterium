@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/internal/auth"
+	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/pkg/nodeapi"
 	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
@@ -35,6 +36,7 @@ type Remote struct {
 	peer   *protocol.Peer
 	docker bool
 	insts  map[string]*mirror
+	held   map[string]string // see Hold
 }
 
 type mirror struct {
@@ -194,7 +196,7 @@ func (r *Remote) peerOrErr() (*protocol.Peer, error) {
 	return r.peer, nil
 }
 
-var errOffline = errors.New("the node is offline: its agent is not connected")
+var errOffline = nodes.ErrOffline
 
 func (r *Remote) call(typ string, params any) error {
 	p, err := r.peerOrErr()
@@ -263,6 +265,10 @@ func (r *Remote) HasDocker() bool {
 }
 
 func (r *Remote) Install(s *serverrt.Server, acceptEULA bool) {
+	if err := r.heldErr(s.ID); err != nil {
+		r.Note(s.ID, "\x1b[31mInstall refused:\x1b[0m %v", err)
+		return
+	}
 	url := ""
 	if r.hub.apiURL != nil {
 		url = r.hub.apiURL(context.Background())
@@ -278,10 +284,16 @@ func (r *Remote) Install(s *serverrt.Server, acceptEULA bool) {
 }
 
 func (r *Remote) Start(s *serverrt.Server) error {
+	if err := r.heldErr(s.ID); err != nil {
+		return err
+	}
 	return r.call(nodeapi.CallStart, nodeapi.ServerParams{Server: s})
 }
 
 func (r *Remote) Restart(s *serverrt.Server) error {
+	if err := r.heldErr(s.ID); err != nil {
+		return err
+	}
 	return r.call(nodeapi.CallRestart, nodeapi.ServerParams{Server: s})
 }
 
@@ -289,6 +301,9 @@ func (r *Remote) Stop(id string) error { return r.call(nodeapi.CallStop, nodeapi
 func (r *Remote) Kill(id string) error { return r.call(nodeapi.CallKill, nodeapi.IDParams{ID: id}) }
 
 func (r *Remote) Delete(ctx context.Context, id string) error {
+	if err := r.heldErr(id); err != nil {
+		return serverrt.ErrBusy
+	}
 	err := r.call(nodeapi.CallDelete, nodeapi.IDParams{ID: id})
 	if err == nil {
 		r.mu.Lock()

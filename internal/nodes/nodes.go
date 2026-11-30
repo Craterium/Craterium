@@ -11,8 +11,10 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"time"
 
+	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/fileops"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -33,6 +35,13 @@ type Runtime interface {
 	Delete(ctx context.Context, id string) error
 	Command(id, line string) error
 	Note(id, format string, a ...any)
+	// WaitStopped blocks until the server stopped (true) or d passed (false).
+	WaitStopped(id string, d time.Duration) bool
+	// Hold makes Start, Restart, Install and file writes fail until release is
+	// called, so a restore can replace the server's folder.
+	Hold(id, reason string) (release func(), err error)
+	// Held returns why the server is held, or "".
+	Held(id string) string
 
 	// DialGame connects to the server's game port, for the panel's proxy.
 	DialGame(ctx context.Context, s *serverrt.Server) (net.Conn, error)
@@ -44,13 +53,45 @@ type Runtime interface {
 	Upload(ctx context.Context, serverID, path string, r io.Reader) (int64, error)
 	// Download writes paths (see fileops.StatResult) to w.
 	Download(ctx context.Context, serverID string, paths []string, w io.Writer) error
+
+	// The node's backups folder (see backupfs.Disk). Backups of a server are
+	// stored on its node; S3 uploads and downloads for restores run there too.
+	BackupArchive(ctx context.Context, serverID string, req backupfs.ArchiveRequest) (backupfs.ArchiveResult, error)
+	BackupUpload(ctx context.Context, serverID, file string, t backupfs.S3Target) error
+	BackupRemove(ctx context.Context, serverID, file string) error
+	BackupOpen(ctx context.Context, serverID, file string) (io.ReadCloser, int64, error)
+	// BackupReplace swaps the server's folder for a backup's contents; it
+	// fails while the server is not stopped.
+	BackupReplace(ctx context.Context, serverID string, src backupfs.Source) ([]string, error)
 }
 
 // ErrNoRuntime: the node is unknown, or the agent never connected.
 var ErrNoRuntime = errors.New("this node has no runtime")
 
-// Local adapts the in-process manager.
-type Local struct{ *serverrt.Manager }
+// ErrOffline: the node's agent is not connected.
+var ErrOffline = errors.New("the node is offline: its agent is not connected")
+
+// Local adapts the in-process manager. Its backups are in <data>/backups.
+type Local struct {
+	*serverrt.Manager
+	backupfs.Disk
+}
+
+// NewLocal wraps the panel's own manager.
+func NewLocal(m *serverrt.Manager) Local {
+	// the manager keeps servers in <data>/servers
+	data := filepath.Dir(m.Dir(""))
+	return Local{Manager: m, Disk: backupfs.Disk{Root: filepath.Join(data, "backups"), ServerDir: m.Dir}}
+}
+
+// BackupReplace refuses to touch the folder of a server that is not stopped.
+// The panel holds the server first, so it cannot start meanwhile.
+func (l Local) BackupReplace(ctx context.Context, id string, src backupfs.Source) ([]string, error) {
+	if !l.Manager.Stopped(id) {
+		return nil, errors.New("the server must be stopped before its files are replaced")
+	}
+	return l.Disk.BackupReplace(ctx, id, src)
+}
 
 func (l Local) DialGame(ctx context.Context, s *serverrt.Server) (net.Conn, error) {
 	var d net.Dialer

@@ -46,16 +46,18 @@ func (r *Remote) FileOp(ctx context.Context, serverID, op string, params, out an
 }
 
 // stream opens a stream of the given kind. The call's reply arrives when the
-// agent is done with the stream; it is sent on the returned channel.
+// agent is done with the stream; it is sent on the returned channel. Errors
+// are as the agent sent them (protocol.ErrClosed, *protocol.RemoteError); the
+// caller maps them.
 func (r *Remote) stream(ctx context.Context, open nodeapi.StreamOpen, out any) (net.Conn, <-chan error, error) {
 	p, err := r.peerOrErr()
 	if err != nil {
-		return nil, nil, fileErr(protocol.ErrClosed)
+		return nil, nil, protocol.ErrClosed
 	}
 	open.Token, _ = auth.NewToken("crst_")
 	ch := r.hub.expectStream(open.Token, r.nodeID)
 	reply := make(chan error, 1)
-	go func() { reply <- fileErr(p.Call(ctx, nodeapi.CallStream, open, out)) }()
+	go func() { reply <- p.Call(ctx, nodeapi.CallStream, open, out) }()
 	select {
 	case c := <-ch:
 		return c, reply, nil
@@ -75,12 +77,12 @@ func (r *Remote) Upload(ctx context.Context, serverID, path string, body io.Read
 	var res nodeapi.UploadResult
 	c, reply, err := r.stream(ctx, nodeapi.StreamOpen{Kind: nodeapi.StreamUpload, Server: serverID, Path: path}, &res)
 	if err != nil {
-		return 0, err
+		return 0, fileErr(err)
 	}
 	_, cerr := io.Copy(c, body)
 	c.Close()
 	if err := <-reply; err != nil {
-		return 0, err
+		return 0, fileErr(err)
 	}
 	if cerr != nil {
 		return 0, cerr
@@ -91,12 +93,12 @@ func (r *Remote) Upload(ctx context.Context, serverID, path string, body io.Read
 func (r *Remote) Download(ctx context.Context, serverID string, paths []string, w io.Writer) error {
 	c, reply, err := r.stream(ctx, nodeapi.StreamOpen{Kind: nodeapi.StreamDownload, Server: serverID, Paths: paths}, nil)
 	if err != nil {
-		return err
+		return fileErr(err)
 	}
 	_, cerr := io.Copy(w, c)
 	c.Close()
 	if err := <-reply; err != nil {
-		return err
+		return fileErr(err)
 	}
 	return cerr
 }

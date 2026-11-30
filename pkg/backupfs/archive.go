@@ -1,4 +1,9 @@
-package backup
+// Package backupfs is the node side of backups: the tar.zst archive format,
+// the safe extractor, the ignore list, and Disk, a node's folder of backup
+// archives. The panel runs it in-process for its local node; the node agent
+// runs the same code for servers on remote nodes. Deciding when to back up,
+// pausing saves, retention and records stay in the panel (internal/backup).
+package backupfs
 
 import (
 	"archive/tar"

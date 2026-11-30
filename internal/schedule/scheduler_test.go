@@ -7,16 +7,19 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 type fakeRT struct {
+	backupfs.Disk
 	base   string
 	mu     sync.Mutex
 	state  serverrt.State
@@ -86,12 +89,13 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	rt := &fakeRT{base: filepath.Join(data, "servers"), state: serverrt.StateStopped}
+	rt.Disk = backupfs.Disk{Root: filepath.Join(data, "backups"), ServerDir: rt.Dir}
 	os.MkdirAll(rt.Dir(srv.ID), 0o750)
 	os.WriteFile(filepath.Join(rt.Dir(srv.ID), "server.properties"), []byte("motd=x\n"), 0o644)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	bk := backup.New(st, rt, log, data)
+	bk := backup.New(st, func(string) backup.Node { return rt }, log)
 	e := &env{st: st, rt: rt, srv: srv, now: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)}
-	e.s = New(st, rt, bk, log, node.ID)
+	e.s = New(st, func(string) Runtime { return rt }, bk, log)
 	e.s.now = func() time.Time { return e.now }
 	e.s.tick = time.Millisecond
 	if err := e.s.SetLocation(ctx, time.UTC); err != nil {
@@ -230,5 +234,41 @@ func TestScheduledBackupAndNoOverlap(t *testing.T) {
 	list, _ := e.st.Backups(context.Background(), e.srv.ID)
 	if len(list) != 1 || list[0].Kind != store.BackupScheduled || list[0].ScheduleID != v.ID || list[0].Note != "nightly" {
 		t.Errorf("backups %+v", list)
+	}
+}
+
+func TestOfflineNodeFailsClearly(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	// a second server on a node whose agent is away; the first one runs fine
+	node, _ := e.st.CreateNode(ctx, "remote", []byte("y"))
+	away := &store.Server{NodeID: node.ID, Name: "Away", Runtime: "native", Software: "paper", Kind: "server",
+		MCVersion: "1.21.10", MemoryMB: 1024, Port: 30002, InstallState: store.InstallInstalled}
+	if err := e.st.CreateServer(ctx, away, ""); err != nil {
+		t.Fatal(err)
+	}
+	offline := &fakeRT{base: e.rt.base, state: serverrt.StateUnknown}
+	e.s.nodes = func(id string) Runtime {
+		if id == node.ID {
+			return offline
+		}
+		return e.rt
+	}
+	e.rt.state = serverrt.StateRunning
+	for _, kind := range []string{store.ScheduleBackup, store.ScheduleRestart, store.ScheduleCommand} {
+		v := &store.Schedule{ServerID: away.ID, Enabled: true, Kind: kind, Cron: "0 4 * * *", Payload: "say hi"}
+		e.s.Plan(v)
+		e.st.CreateSchedule(ctx, v)
+		e.s.RunNow(v)
+		e.s.Wait()
+		if got := e.get(t, v.ID); got.LastStatus != store.RunFailed || !strings.Contains(got.LastError, "node is offline") {
+			t.Errorf("%s on an offline node: %s %q", kind, got.LastStatus, got.LastError)
+		}
+	}
+	ok := e.add(t, &store.Schedule{Kind: store.ScheduleCommand, Cron: "0 4 * * *", Payload: "say hi"})
+	e.s.RunNow(ok)
+	e.s.Wait()
+	if got := e.get(t, ok.ID); got.LastStatus != store.RunOK {
+		t.Errorf("server on the local node: %s %q", got.LastStatus, got.LastError)
 	}
 }

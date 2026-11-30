@@ -40,7 +40,7 @@ func (s *Server) SetRuntime(rt *serverrt.Manager, localNodeID string) {
 	s.localNode = localNodeID
 	var local nodes.Runtime
 	if rt != nil {
-		local = nodes.Local{Manager: rt}
+		local = nodes.NewLocal(rt)
 	}
 	s.nodes = nodes.NewRegistry(localNodeID, local, func(id string) nodes.Runtime {
 		if r := s.hub.Remote(id); r != nil {
@@ -130,15 +130,6 @@ func (s *Server) runtimeFor(w http.ResponseWriter, v *store.Server) nodes.Runtim
 		problem(w, http.StatusConflict, "This server's node has no runtime. Turn on the local node or connect the node's agent.")
 	}
 	return rt
-}
-
-// localOnly is for features remote nodes do not have yet (files, backups).
-func (s *Server) localOnly(w http.ResponseWriter, v *store.Server) bool {
-	if s.rt == nil || v.NodeID != s.localNode {
-		problem(w, http.StatusConflict, "Files and backups of servers on remote nodes are not supported by the agent yet.")
-		return false
-	}
-	return true
 }
 
 func (s *Server) getServer(w http.ResponseWriter, r *http.Request) {
@@ -485,29 +476,24 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	if nrt := s.nodes.For(v.NodeID); nrt != nil && !s.nodes.IsLocal(v.NodeID) {
+	if s.bk != nil && s.bk.Current(v.ID) != nil {
+		problem(w, http.StatusConflict, "Wait for the running backup, restore or restart to finish before deleting.")
+		return
+	}
+	if nrt := s.nodes.For(v.NodeID); nrt != nil {
 		if err := nrt.Delete(r.Context(), v.ID); errors.Is(err, serverrt.ErrBusy) {
-			problem(w, http.StatusConflict, "Wait for the install to finish before deleting.")
+			problem(w, http.StatusConflict, "Wait for the install or restore to finish before deleting.")
+			return
+		} else if err != nil && s.nodes.IsLocal(v.NodeID) {
+			s.internal(w, r, err)
 			return
 		} else if err != nil {
 			problem(w, http.StatusConflict, "The node could not delete the server: "+err.Error()+".")
 			return
 		}
-	}
-	if s.rt != nil && v.NodeID == s.localNode {
-		if s.bk != nil && s.bk.Current(v.ID) != nil {
-			problem(w, http.StatusConflict, "Wait for the running backup, restore or restart to finish before deleting.")
-			return
-		}
-		if err := s.rt.Delete(r.Context(), v.ID); errors.Is(err, serverrt.ErrBusy) {
-			problem(w, http.StatusConflict, "Wait for the install or restore to finish before deleting.")
-			return
-		} else if err != nil {
-			s.internal(w, r, err)
-			return
-		}
+		// best effort: the records go with the server either way
 		if s.bk != nil {
-			if err := s.bk.DeleteServer(r.Context(), v.ID); err != nil {
+			if err := s.bk.DeleteServer(r.Context(), v); err != nil {
 				s.log.Warn("delete backups of deleted server", "server", v.ID, "err", err)
 			}
 		}
@@ -581,11 +567,9 @@ func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusConflict, "Stop the server before reinstalling.")
 		return
 	}
-	if s.nodes.IsLocal(v.NodeID) {
-		if held := s.rt.Held(v.ID); held != "" {
-			problem(w, http.StatusConflict, "The server is busy: "+held+".")
-			return
-		}
+	if held := rt.Held(v.ID); held != "" {
+		problem(w, http.StatusConflict, "The server is busy: "+held+".")
+		return
 	}
 	rt.Install(v.Spec(), in.AcceptEULA)
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.reinstall", v.ID, "")

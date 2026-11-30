@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -22,6 +23,7 @@ import (
 // "save-all flush" like a Paper server (unless silent).
 type fakeRT struct {
 	base string
+	backupfs.Disk
 
 	mu       sync.Mutex
 	state    serverrt.State
@@ -115,7 +117,8 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	rt := &fakeRT{base: filepath.Join(data, "servers"), state: serverrt.StateStopped}
-	svc := New(st, rt, slog.New(slog.NewTextHandler(io.Discard, nil)), data)
+	rt.Disk = backupfs.Disk{Root: filepath.Join(data, "backups"), ServerDir: rt.Dir}
+	svc := New(st, func(string) Node { return rt }, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	svc.saveTimeout = 200 * time.Millisecond
 	// one second apart, so "newest" is well defined
 	var clockMu sync.Mutex
@@ -131,6 +134,11 @@ func newEnv(t *testing.T) *env {
 	write(t, dir, "world/level.dat", "level one", 0o644)
 	write(t, dir, ".craterium/console.log", "log", 0o600)
 	return &env{st: st, rt: rt, svc: svc, srv: srv, dir: dir}
+}
+
+// path is where a backup's archive is on the (local) node disk.
+func (e *env) path(b *store.Backup) string {
+	return filepath.Join(e.rt.Root, b.ServerID, b.File)
 }
 
 func (e *env) backup(t *testing.T, req Request) *store.Backup {
@@ -157,14 +165,14 @@ func TestBackupStoppedServer(t *testing.T) {
 	if len(e.rt.cmds) != 0 {
 		t.Errorf("commands sent to a stopped server: %v", e.rt.cmds)
 	}
-	fi, err := os.Stat(e.svc.LocalPath(b))
+	fi, err := os.Stat(e.path(b))
 	if err != nil || fi.Size() != b.Size {
 		t.Fatalf("archive file: %v %v", fi, err)
 	}
 	if fi.Mode().Perm() != 0o600 {
 		t.Errorf("archive mode %v", fi.Mode())
 	}
-	if fi, _ := os.Stat(e.svc.dir); fi.Mode().Perm() != 0o700 {
+	if fi, _ := os.Stat(e.rt.Root); fi.Mode().Perm() != 0o700 {
 		t.Errorf("backups dir mode %v", fi.Mode())
 	}
 	got, _ := e.st.Backup(context.Background(), b.ID)
@@ -248,7 +256,7 @@ func kinds(t *testing.T, e *env) (manual, sched, safety int) {
 			safety++
 		}
 		if b.File != "" {
-			if _, err := os.Stat(e.svc.LocalPath(b)); err != nil {
+			if _, err := os.Stat(e.path(b)); err != nil {
 				t.Errorf("listed backup without a file: %v", err)
 			}
 		}
@@ -274,7 +282,7 @@ func TestRetention(t *testing.T) {
 	if _, err := e.st.Backup(ctx, last.ID); err != nil {
 		t.Error("the newest scheduled backup was pruned")
 	}
-	files, _ := filepath.Glob(filepath.Join(e.svc.dir, e.srv.ID, "*"))
+	files, _ := filepath.Glob(filepath.Join(e.rt.Root, e.srv.ID, "*"))
 	if len(files) != 3 {
 		t.Errorf("%d files on disk, want 3", len(files))
 	}
@@ -345,8 +353,8 @@ func TestRestore(t *testing.T) {
 		t.Fatalf("no safety backup: %+v", list)
 	}
 	check := t.TempDir()
-	f, _ := os.Open(e.svc.LocalPath(safety))
-	Extract(f, check)
+	f, _ := os.Open(e.path(safety))
+	backupfs.Extract(f, check)
 	f.Close()
 	if got, _ := os.ReadFile(filepath.Join(check, "griefed.txt")); string(got) != "x" {
 		t.Error("safety backup does not hold the pre-restore files")
@@ -362,7 +370,7 @@ func TestRestoreDamagedBackupKeepsFiles(t *testing.T) {
 	b := e.backup(t, Request{})
 	write(t, e.dir, "world/level.dat", "level two", 0o644)
 	// flip a byte in the archive
-	p := e.svc.LocalPath(b)
+	p := e.path(b)
 	data, _ := os.ReadFile(p)
 	data[len(data)-5] ^= 0xff
 	os.WriteFile(p, data, 0o600)
@@ -383,13 +391,14 @@ func TestRecoverInterruptedSwap(t *testing.T) {
 	e := newEnv(t)
 	parent := filepath.Dir(e.dir)
 	// crash after the old folder was moved aside, before the new one moved in
-	os.Rename(e.dir, filepath.Join(parent, replacedPrefix+e.srv.ID))
-	os.MkdirAll(filepath.Join(parent, restorePrefix+e.srv.ID), 0o750)
+	os.Rename(e.dir, filepath.Join(parent, ".replaced-"+e.srv.ID))
+	os.MkdirAll(filepath.Join(parent, ".restore-"+e.srv.ID), 0o750)
 	b := &store.Backup{ServerID: e.srv.ID, Kind: store.BackupManual}
 	e.st.CreateBackup(context.Background(), b)
-	os.MkdirAll(filepath.Join(e.svc.dir, e.srv.ID), 0o700)
-	os.WriteFile(filepath.Join(e.svc.dir, e.srv.ID, "x.tar.zst.partial"), nil, 0o600)
+	os.MkdirAll(filepath.Join(e.rt.Root, e.srv.ID), 0o700)
+	os.WriteFile(filepath.Join(e.rt.Root, e.srv.ID, "x.tar.zst.partial"), nil, 0o600)
 
+	e.rt.Disk.Recover(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	e.svc.Recover(context.Background())
 	if got, _ := os.ReadFile(filepath.Join(e.dir, "world/level.dat")); string(got) != "level one" {
 		t.Errorf("server folder not rolled back: %q", got)
@@ -401,7 +410,7 @@ func TestRecoverInterruptedSwap(t *testing.T) {
 	if got, _ := e.st.Backup(context.Background(), b.ID); got.Status != store.BackupFailed {
 		t.Errorf("running backup after recover: %+v", got)
 	}
-	if p, _ := filepath.Glob(filepath.Join(e.svc.dir, "*", "*.partial")); len(p) != 0 {
+	if p, _ := filepath.Glob(filepath.Join(e.rt.Root, "*", "*.partial")); len(p) != 0 {
 		t.Errorf("partial files: %v", p)
 	}
 }
@@ -449,7 +458,7 @@ func TestS3UploadAndRestore(t *testing.T) {
 	if b.File != "" || !strings.HasPrefix(b.RemoteKey, "panel/"+e.srv.ID+"/") || len(m.objects) != 1 || len(b.Warnings) != 0 {
 		t.Fatalf("after upload: %+v, objects %d", b, len(m.objects))
 	}
-	if files, _ := filepath.Glob(filepath.Join(e.svc.dir, e.srv.ID, "*")); len(files) != 0 {
+	if files, _ := filepath.Glob(filepath.Join(e.rt.Root, e.srv.ID, "*")); len(files) != 0 {
 		t.Errorf("local copy kept: %v", files)
 	}
 
@@ -476,5 +485,16 @@ func TestS3UploadAndRestore(t *testing.T) {
 	b = e.backup(t, Request{})
 	if b.Status != store.BackupDone || b.File == "" || b.RemoteKey != "" || len(b.Warnings) != 1 {
 		t.Errorf("failed upload: %+v", b)
+	}
+}
+
+func write(t *testing.T, dir, rel, content string, mode os.FileMode) {
+	t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), mode); err != nil {
+		t.Fatal(err)
 	}
 }

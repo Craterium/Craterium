@@ -21,7 +21,8 @@ import (
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
-// Runtime is what the scheduler needs from the process manager.
+// Runtime is what the scheduler needs from a server's node (nodes.Runtime,
+// local or remote).
 type Runtime interface {
 	Status(id string) (serverrt.State, time.Time)
 	Command(id, line string) error
@@ -32,6 +33,9 @@ type Runtime interface {
 	Start(s *serverrt.Server) error
 }
 
+// Nodes finds the runtime of a node; nil when the node has no runtime.
+type Nodes func(nodeID string) Runtime
+
 // MaxWarnSeconds bounds the restart countdown.
 const MaxWarnSeconds = 30 * 60
 
@@ -39,12 +43,11 @@ const MaxWarnSeconds = 30 * 60
 var ErrRunning = errors.New("this schedule is running right now")
 
 type Scheduler struct {
-	st        *store.Store
-	rt        Runtime
-	bk        *backup.Service
-	log       *slog.Logger
-	localNode string
-	now       func() time.Time
+	st    *store.Store
+	nodes Nodes
+	bk    *backup.Service
+	log   *slog.Logger
+	now   func() time.Time
 
 	wake chan struct{}
 	wg   sync.WaitGroup
@@ -59,10 +62,10 @@ type Scheduler struct {
 	tick        time.Duration // countdown unit (a second; shorter in tests)
 }
 
-// New creates a scheduler for the servers of the local node.
-func New(st *store.Store, rt Runtime, bk *backup.Service, log *slog.Logger, localNode string) *Scheduler {
+// New creates a scheduler for the servers of every node.
+func New(st *store.Store, nodes Nodes, bk *backup.Service, log *slog.Logger) *Scheduler {
 	return &Scheduler{
-		st: st, rt: rt, bk: bk, log: log, localNode: localNode, now: time.Now,
+		st: st, nodes: nodes, bk: bk, log: log, now: time.Now,
 		wake: make(chan struct{}, 1), loc: time.Local, ctx: context.Background(),
 		running: map[string]bool{}, serverMu: map[string]*sync.Mutex{},
 		stopTimeout: 75 * time.Second, tick: time.Second,
@@ -294,7 +297,12 @@ func (s *Scheduler) dispatch(ctx context.Context, v *store.Schedule) {
 	}()
 }
 
-var errNotRunning = errors.New("the server is not running")
+var (
+	errNotRunning = errors.New("the server is not running")
+	errNoRuntime  = errors.New("the server's node has no runtime")
+	// the runs of servers on other nodes go on; this one is recorded as failed
+	errOffline = errors.New("the node is offline: its agent is not connected")
+)
 
 // run executes one run and returns its status (ok, failed, skipped).
 func (s *Scheduler) run(ctx context.Context, v *store.Schedule) (string, error) {
@@ -302,25 +310,32 @@ func (s *Scheduler) run(ctx context.Context, v *store.Schedule) (string, error) 
 	if err != nil {
 		return store.RunFailed, err
 	}
-	if srv.NodeID != s.localNode {
-		return store.RunFailed, errors.New("schedules on remote nodes need the Craterium agent, which is not released yet")
+	var rt Runtime
+	if s.nodes != nil {
+		rt = s.nodes(srv.NodeID)
+	}
+	if rt == nil {
+		return store.RunFailed, errNoRuntime
+	}
+	if st, _ := rt.Status(srv.ID); st == serverrt.StateUnknown {
+		return store.RunFailed, errOffline
 	}
 	switch v.Kind {
 	case store.ScheduleBackup:
 		_, err := s.bk.Run(ctx, backup.Request{Server: srv, Kind: store.BackupScheduled, ScheduleID: v.ID, Keep: v.Keep, Note: v.Name})
 		return result(err)
 	case store.ScheduleCommand:
-		if st, _ := s.rt.Status(srv.ID); st != serverrt.StateRunning {
+		if st, _ := rt.Status(srv.ID); st != serverrt.StateRunning {
 			return store.RunSkipped, errNotRunning
 		}
 		for _, line := range Commands(v.Payload) {
-			if err := s.rt.Command(srv.ID, line); err != nil {
+			if err := rt.Command(srv.ID, line); err != nil {
 				return store.RunFailed, err
 			}
 		}
 		return store.RunOK, nil
 	case store.ScheduleRestart:
-		return s.restart(ctx, srv, v)
+		return s.restart(ctx, rt, srv, v)
 	}
 	return store.RunFailed, fmt.Errorf("unknown schedule kind %q", v.Kind)
 }
@@ -349,8 +364,8 @@ func Commands(payload string) []string {
 // countdown marks, in seconds before the restart
 var countdown = []int{1800, 900, 600, 300, 120, 60, 30, 10, 5, 4, 3, 2, 1}
 
-func (s *Scheduler) restart(ctx context.Context, srv *store.Server, v *store.Schedule) (string, error) {
-	if st, _ := s.rt.Status(srv.ID); st != serverrt.StateRunning {
+func (s *Scheduler) restart(ctx context.Context, rt Runtime, srv *store.Server, v *store.Schedule) (string, error) {
+	if st, _ := rt.Status(srv.ID); st != serverrt.StateRunning {
 		return store.RunSkipped, errNotRunning
 	}
 	unlock, err := s.bk.Lock(ctx, srv.ID, backup.Operation{Kind: "restart", Step: "countdown"})
@@ -359,15 +374,15 @@ func (s *Scheduler) restart(ctx context.Context, srv *store.Server, v *store.Sch
 	}
 	defer unlock()
 	// a backup may have run while we waited for the lock; check again
-	if st, _ := s.rt.Status(srv.ID); st != serverrt.StateRunning {
+	if st, _ := rt.Status(srv.ID); st != serverrt.StateRunning {
 		return store.RunSkipped, errNotRunning
 	}
 	if v.Name != "" {
-		s.rt.Note(srv.ID, "Scheduled restart (%s).", v.Name)
+		rt.Note(srv.ID, "Scheduled restart (%s).", v.Name)
 	} else {
-		s.rt.Note(srv.ID, "Scheduled restart.")
+		rt.Note(srv.ID, "Scheduled restart.")
 	}
-	if warn := min(v.WarnSeconds, MaxWarnSeconds); warn > 0 && srv.Kind != "proxy" && s.rt.CanCommand(srv.ID) {
+	if warn := min(v.WarnSeconds, MaxWarnSeconds); warn > 0 && srv.Kind != "proxy" && rt.CanCommand(srv.ID) {
 		left := warn
 		marks := []int{warn}
 		for _, m := range countdown {
@@ -380,7 +395,7 @@ func (s *Scheduler) restart(ctx context.Context, srv *store.Server, v *store.Sch
 				return store.RunFailed, err
 			}
 			left = m
-			if err := s.rt.Command(srv.ID, "say "+RestartMessage(m)); err != nil {
+			if err := rt.Command(srv.ID, "say "+RestartMessage(m)); err != nil {
 				break // stopped in the meantime; the state check below decides
 			}
 		}
@@ -388,14 +403,14 @@ func (s *Scheduler) restart(ctx context.Context, srv *store.Server, v *store.Sch
 			return store.RunFailed, err
 		}
 	}
-	if st, _ := s.rt.Status(srv.ID); st != serverrt.StateRunning {
+	if st, _ := rt.Status(srv.ID); st != serverrt.StateRunning {
 		return store.RunSkipped, errors.New("the server stopped during the countdown")
 	}
 	s.bk.SetStep(srv.ID, "stopping")
-	if err := s.rt.Stop(srv.ID); err != nil && !errors.Is(err, serverrt.ErrNotRunning) {
+	if err := rt.Stop(srv.ID); err != nil && !errors.Is(err, serverrt.ErrNotRunning) {
 		return store.RunFailed, err
 	}
-	if !s.rt.WaitStopped(srv.ID, s.stopTimeout) {
+	if !rt.WaitStopped(srv.ID, s.stopTimeout) {
 		return store.RunFailed, fmt.Errorf("the server did not stop within %s", s.stopTimeout)
 	}
 	s.bk.SetStep(srv.ID, "starting")
@@ -403,7 +418,7 @@ func (s *Scheduler) restart(ctx context.Context, srv *store.Server, v *store.Sch
 	if err != nil {
 		return store.RunFailed, err
 	}
-	return result(s.rt.Start(fresh.Spec()))
+	return result(rt.Start(fresh.Spec()))
 }
 
 // RestartMessage is the in-game warning m seconds before a restart.

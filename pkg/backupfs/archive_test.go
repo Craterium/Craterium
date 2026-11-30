@@ -1,4 +1,4 @@
-package backup
+package backupfs
 
 import (
 	"archive/tar"

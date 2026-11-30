@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Craterium/Craterium/internal/backup"
+	"github.com/Craterium/Craterium/pkg/backupfs"
 )
 
 type apiBackup struct {
@@ -80,7 +80,7 @@ func TestBackupsAPI(t *testing.T) {
 		t.Fatalf("download: %d %v", res.StatusCode, res.Header)
 	}
 	check := t.TempDir()
-	if _, err := backup.Extract(res.Body, check); err != nil {
+	if _, err := backupfs.Extract(res.Body, check); err != nil {
 		t.Fatal(err)
 	}
 	res.Body.Close()

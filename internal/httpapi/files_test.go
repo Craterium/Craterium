@@ -51,8 +51,9 @@ func newFilesPanel(t *testing.T) *filesPanel {
 	}
 	rt := serverrt.New(st, srv.API(), log, filepath.Join(dataDir, "servers"), nil, srv.CrateriumAPIURL)
 	srv.SetRuntime(rt, node.ID)
-	bk := backup.New(st, rt, log, dataDir)
-	sched := schedule.New(st, rt, bk, log, node.ID)
+	reg := srv.Nodes()
+	bk := backup.New(st, func(id string) backup.Node { return reg.For(id) }, log)
+	sched := schedule.New(st, func(id string) schedule.Runtime { return reg.For(id) }, bk, log)
 	sched.Start(t.Context())
 	srv.SetBackups(bk, sched)
 	v := &store.Server{NodeID: node.ID, Name: "Survival", Runtime: "native", Software: "paper", Kind: "server",

@@ -40,7 +40,7 @@ func TestSource(t *testing.T) {
 	b := mk("B", "", 30002)
 
 	key := []byte("ban key")
-	src := New(st, nodes.NewRegistry(node.ID, nodes.Local{Manager: rt}, nil), key, log)
+	src := New(st, nodes.NewRegistry(node.ID, nodes.NewLocal(rt), nil), key, log)
 
 	tg, ok := src.Lookup("a.example.com")
 	if !ok || tg.ServerID != a.ID || tg.Dial == nil || tg.State != "stopped" || tg.WakeMode != store.WakeLimbo || tg.IdleMinutes != 30 || !tg.Installed {

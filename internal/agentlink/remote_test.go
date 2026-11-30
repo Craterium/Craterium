@@ -30,6 +30,7 @@ type fakeAgent struct {
 	peer   *protocol.Peer
 	ws     *websocket.Conn
 	starts chan string
+	extra  func(p *protocol.Peer) // more handlers, set before connect
 }
 
 func (f *fakeAgent) connect(ctx context.Context) {
@@ -82,6 +83,9 @@ func (f *fakeAgent) connect(ctx context.Context) {
 		go func() { io.Copy(c, c); c.Close() }() // echo "server"
 		return nil, nil
 	})
+	if f.extra != nil {
+		f.extra(p)
+	}
 	f.peer = p
 	go p.Run(context.Background())
 }

@@ -1,0 +1,368 @@
+package backupfs
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/Craterium/Craterium/pkg/s3"
+)
+
+// ErrMissing: the backup's archive is not in the node's backups folder.
+var ErrMissing = errors.New("the backup file is missing from the node disk")
+
+// ArchiveRequest asks a node to archive a server folder into File.
+type ArchiveRequest struct {
+	File string `json:"file"`
+	// Ignore is the server's ignore list as text (see ParseIgnore). An invalid
+	// list is not used and becomes a warning.
+	Ignore string `json:"ignore,omitempty"`
+}
+
+// ArchiveResult describes a finished archive.
+type ArchiveResult struct {
+	Size     int64    `json:"size"`
+	SHA256   string   `json:"sha256"`
+	Warnings []string `json:"warnings"`
+}
+
+// S3Target is an object in S3-compatible storage, with the settings to reach
+// it. The panel sends it with every call that needs it; a node never stores it
+// (it holds the secret key).
+type S3Target struct {
+	Config s3.Config `json:"config"`
+	Key    string    `json:"key"`
+}
+
+// Source is the backup a restore extracts: the archive in the node's backups
+// folder, or else the copy in S3 (downloaded by the node itself).
+type Source struct {
+	File   string    `json:"file,omitempty"`
+	S3     *S3Target `json:"s3,omitempty"`
+	SHA256 string    `json:"sha256,omitempty"`
+}
+
+// Temporary folders next to the server folders (same file system, so the swap
+// is a rename). Recover finishes or rolls back a swap a crash interrupted.
+const (
+	restorePrefix  = ".restore-"  // the archive is extracted here
+	replacedPrefix = ".replaced-" // the old folder, until the new one is in place
+)
+
+// Disk is a node's backups folder: <Root>/<server id>/<file>, folders 0700 and
+// files 0600, outside every server folder. Its methods are the node side of
+// every backup operation; the panel decides when they run.
+type Disk struct {
+	Root      string                 // <data>/backups
+	ServerDir func(id string) string // a server's folder (serverrt.Manager.Dir)
+}
+
+// names are server ids and archive file names; anything else could walk out of
+// the folder, so the agent refuses it whatever the panel sends
+var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+func validName(s string) bool { return nameRe.MatchString(s) && !strings.Contains(s, "..") }
+
+func (d Disk) path(serverID, file string) (string, error) {
+	if !validName(serverID) || !validName(file) || !strings.HasSuffix(file, ".tar.zst") {
+		return "", fmt.Errorf("invalid backup name %q/%q", serverID, file)
+	}
+	return filepath.Join(d.Root, serverID, file), nil
+}
+
+// BackupArchive writes the server's folder to <Root>/<serverID>/<req.File>,
+// through a .partial file that is renamed when complete. The caller makes sure
+// the server is not writing (save-off) while it runs.
+func (d Disk) BackupArchive(ctx context.Context, serverID string, req ArchiveRequest) (ArchiveResult, error) {
+	var res ArchiveResult
+	final, err := d.path(serverID, req.File)
+	if err != nil {
+		return res, err
+	}
+	res.Warnings = []string{}
+	ig, err := ParseIgnore(req.Ignore)
+	if err != nil {
+		res.Warnings = append(res.Warnings, "The ignore list is invalid and was not used: "+err.Error())
+		ig = nil
+	}
+	// backups hold whole worlds and configs: only the node's user may read them
+	if err := os.MkdirAll(d.Root, 0o700); err != nil {
+		return res, err
+	}
+	_ = os.Chmod(d.Root, 0o700)
+	if err := os.MkdirAll(filepath.Dir(final), 0o700); err != nil {
+		return res, err
+	}
+	partial := final + ".partial"
+	f, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return res, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			f.Close()
+			os.Remove(partial)
+		}
+	}()
+	h := sha256.New()
+	cw := &countWriter{}
+	bw := bufio.NewWriterSize(io.MultiWriter(f, h, cw), 1<<20)
+	st, err := Write(d.ServerDir(serverID), ig, &ctxWriter{ctx: ctx, w: bw})
+	if err != nil {
+		return res, err
+	}
+	if err := bw.Flush(); err != nil {
+		return res, err
+	}
+	if err := f.Sync(); err != nil {
+		return res, err
+	}
+	if err := f.Close(); err != nil {
+		return res, err
+	}
+	if err := os.Rename(partial, final); err != nil {
+		return res, err
+	}
+	ok = true
+	res.Size, res.SHA256 = cw.n, hex.EncodeToString(h.Sum(nil))
+	res.Warnings = append(res.Warnings, st.Warnings...)
+	return res, nil
+}
+
+// BackupUpload copies an archive to S3.
+func (d Disk) BackupUpload(ctx context.Context, serverID, file string, t S3Target) error {
+	p, err := d.path(serverID, file)
+	if err != nil {
+		return err
+	}
+	c, err := s3.New(t.Config)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrMissing
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	return c.Put(ctx, t.Key, f, fi.Size())
+}
+
+// BackupRemove deletes an archive; with file "" it deletes every archive of the
+// server (the server is being deleted). A missing file is not an error.
+func (d Disk) BackupRemove(_ context.Context, serverID, file string) error {
+	if file == "" {
+		if !validName(serverID) {
+			return fmt.Errorf("invalid server id %q", serverID)
+		}
+		return os.RemoveAll(filepath.Join(d.Root, serverID))
+	}
+	p, err := d.path(serverID, file)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// BackupOpen opens an archive for download; it fails with ErrMissing when the
+// file is not there.
+func (d Disk) BackupOpen(_ context.Context, serverID, file string) (io.ReadCloser, int64, error) {
+	p, err := d.path(serverID, file)
+	if err != nil {
+		return nil, 0, err
+	}
+	f, err := os.Open(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, ErrMissing
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	return f, fi.Size(), nil
+}
+
+// open returns the source's archive: the file on this disk, or else the copy in S3.
+func (d Disk) open(ctx context.Context, serverID string, src Source) (io.ReadCloser, error) {
+	if src.File != "" {
+		r, _, err := d.BackupOpen(ctx, serverID, src.File)
+		if err == nil || !errors.Is(err, ErrMissing) || src.S3 == nil {
+			return r, err
+		}
+	}
+	if src.S3 == nil {
+		return nil, errors.New("the backup has no file")
+	}
+	c, err := s3.New(src.S3.Config)
+	if err != nil {
+		return nil, fmt.Errorf("the backup is in S3, but the S3 settings are incomplete: %w", err)
+	}
+	r, _, err := c.Get(ctx, src.S3.Key)
+	return r, err
+}
+
+// BackupReplace extracts the source next to the server folder, checks its
+// checksum and swaps it in. If anything fails before the swap, the server
+// keeps its files. The caller makes sure the server is stopped and cannot be
+// started meanwhile. It returns the extractor's warnings.
+func (d Disk) BackupReplace(ctx context.Context, serverID string, src Source) ([]string, error) {
+	if !validName(serverID) {
+		return nil, fmt.Errorf("invalid server id %q", serverID)
+	}
+	dir := d.ServerDir(serverID)
+	parent := filepath.Dir(dir)
+	tmp := filepath.Join(parent, restorePrefix+serverID)
+	old := filepath.Join(parent, replacedPrefix+serverID)
+	if err := os.RemoveAll(tmp); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(parent, 0o750); err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(tmp, 0o750); err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			os.RemoveAll(tmp)
+		}
+	}()
+
+	r, err := d.open(ctx, serverID, src)
+	if err != nil {
+		return nil, err
+	}
+	hr := &hashReader{r: r, h: sha256.New()}
+	st, err := Extract(hr, tmp)
+	if err == nil {
+		_, err = io.Copy(io.Discard, hr) // the checksum covers the whole file
+	}
+	r.Close()
+	if err != nil {
+		return nil, fmt.Errorf("extract: %w", err)
+	}
+	if src.SHA256 != "" && hex.EncodeToString(hr.h.Sum(nil)) != src.SHA256 {
+		return nil, errors.New("the backup file is damaged (checksum mismatch)")
+	}
+	if err := matchOwner(tmp, dir); err != nil {
+		return nil, fmt.Errorf("set the owner of the restored files: %w", err)
+	}
+
+	// swap: old folder aside, new one in place
+	if err := os.RemoveAll(old); err != nil {
+		return nil, err
+	}
+	hadDir := true
+	if err := os.Rename(dir, old); errors.Is(err, os.ErrNotExist) {
+		hadDir = false
+	} else if err != nil {
+		return nil, fmt.Errorf("move the old files aside: %w", err)
+	}
+	if err := os.Rename(tmp, dir); err != nil {
+		if hadDir {
+			_ = os.Rename(old, dir)
+		}
+		return nil, fmt.Errorf("move the restored files in place: %w", err)
+	}
+	ok = true
+	if hadDir {
+		// a legacy .craterium folder (console log, pidfile) stays with the server
+		if _, err := os.Lstat(filepath.Join(old, MetaDir)); err == nil {
+			_ = os.Rename(filepath.Join(old, MetaDir), filepath.Join(dir, MetaDir))
+		}
+		// the restore succeeded; a leftover is removed by the next Recover
+		_ = os.RemoveAll(old)
+	}
+	return st.Warnings, nil
+}
+
+// Recover cleans up after a crash, before servers are started again: partial
+// archives are removed, and a restore interrupted in the middle of the swap is
+// rolled back (the server folder is missing but the replaced one exists) or
+// its leftovers removed.
+func (d Disk) Recover(log *slog.Logger) {
+	partials, _ := filepath.Glob(filepath.Join(d.Root, "*", "*.partial"))
+	for _, p := range partials {
+		_ = os.Remove(p)
+	}
+	parent := filepath.Dir(d.ServerDir("x"))
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		p := filepath.Join(parent, name)
+		switch {
+		case strings.HasPrefix(name, replacedPrefix):
+			dir := d.ServerDir(strings.TrimPrefix(name, replacedPrefix))
+			if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+				if err := os.Rename(p, dir); err == nil {
+					log.Warn("rolled back an interrupted restore", "path", dir)
+					continue
+				}
+			}
+			_ = os.RemoveAll(p)
+		case strings.HasPrefix(name, restorePrefix):
+			_ = os.RemoveAll(p)
+		}
+	}
+}
+
+type countWriter struct{ n int64 }
+
+func (c *countWriter) Write(p []byte) (int, error) {
+	c.n += int64(len(p))
+	return len(p), nil
+}
+
+// ctxWriter stops a long archive when ctx is cancelled.
+type ctxWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (c *ctxWriter) Write(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.w.Write(p)
+}
+
+// hashReader hashes what is read through it.
+type hashReader struct {
+	r io.Reader
+	h hash.Hash
+}
+
+func (h *hashReader) Read(p []byte) (int, error) {
+	n, err := h.r.Read(p)
+	h.h.Write(p[:n])
+	return n, err
+}

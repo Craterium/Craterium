@@ -16,6 +16,14 @@
 //	server.note      Note                → nothing
 //	stream.open      StreamOpen          → UploadResult for uploads, else nothing; answered when the stream is done
 //	files.op         FilesOp             → the operation's result (pkg/fileops)
+//	backup.archive   BackupArchive       → backupfs.ArchiveResult (answered when the archive is written)
+//	backup.s3upload  BackupUpload        → nothing (answered when the upload is done)
+//	backup.remove    BackupRemove        → nothing
+//	backup.replace   BackupReplace       → BackupReplaced (the server must be stopped; held while files are swapped)
+//
+// Backups of a server are stored on its node (<data>/backups/<id>, see
+// pkg/backupfs). S3 settings travel with each call that needs them; the agent
+// never stores them.
 //
 // Agent → panel notifications:
 //
@@ -27,6 +35,7 @@ package nodeapi
 import (
 	"encoding/json"
 
+	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -43,6 +52,11 @@ const (
 	CallNote    = "server.note"
 	CallStream  = "stream.open"
 	CallFiles   = "files.op"
+
+	CallBackupArchive = "backup.archive"
+	CallBackupUpload  = "backup.s3upload"
+	CallBackupRemove  = "backup.remove"
+	CallBackupReplace = "backup.replace"
 )
 
 // Notifications.
@@ -57,6 +71,8 @@ const (
 	CodeRunning    = "running"
 	CodeNotRunning = "not_running"
 	CodeBusy       = "busy"
+	// CodeBackupMissing: the archive is not on the node (backupfs.ErrMissing).
+	CodeBackupMissing = "backup_missing"
 )
 
 type Restore struct {
@@ -144,13 +160,16 @@ const (
 	StreamGame     = "game"     // connect to the server's game port and pass bytes both ways
 	StreamUpload   = "upload"   // the panel sends a file's bytes and closes; stored at Path
 	StreamDownload = "download" // the agent sends Paths (one file as is, else a zip) and closes
+	// the agent sends the backup archive Path of Server and closes; the call
+	// fails before the stream opens when the file is missing
+	StreamBackupDownload = "backup.download"
 )
 
 type StreamOpen struct {
 	Token  string   `json:"token"`
 	Kind   string   `json:"kind"`
 	Server string   `json:"server"`
-	Path   string   `json:"path,omitempty"`  // upload
+	Path   string   `json:"path,omitempty"`  // upload; backup.download: the archive's file name
 	Paths  []string `json:"paths,omitempty"` // download
 }
 
@@ -163,4 +182,33 @@ type FilesOp struct {
 	Server string          `json:"server"`
 	Op     string          `json:"op"`
 	Params json.RawMessage `json:"params,omitempty"`
+}
+
+// BackupArchive writes a server's folder to <data>/backups/<Server>/<File>.
+type BackupArchive struct {
+	Server string `json:"server"`
+	backupfs.ArchiveRequest
+}
+
+// BackupUpload copies an archive to S3.
+type BackupUpload struct {
+	Server string            `json:"server"`
+	File   string            `json:"file"`
+	Target backupfs.S3Target `json:"target"`
+}
+
+// BackupRemove deletes an archive; File "" deletes every archive of Server.
+type BackupRemove struct {
+	Server string `json:"server"`
+	File   string `json:"file,omitempty"`
+}
+
+// BackupReplace replaces a stopped server's folder with a backup.
+type BackupReplace struct {
+	Server string          `json:"server"`
+	Source backupfs.Source `json:"source"`
+}
+
+type BackupReplaced struct {
+	Warnings []string `json:"warnings"`
 }
