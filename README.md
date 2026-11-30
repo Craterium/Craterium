@@ -12,13 +12,23 @@ A self-hosted panel for running Minecraft servers on your own hardware.
 
 ## Run it (Docker)
 
-```sh
-mkdir -p /opt/craterium && cd /opt/craterium
-curl -fLO https://raw.githubusercontent.com/Craterium/Craterium/main/docker-compose.yml
-# set CRATERIUM_SERVER_PUBLIC_URL in docker-compose.yml, then:
-docker compose up -d
-docker compose logs craterium   # shows the one-time setup code
+On a Linux server with Docker:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Craterium/Craterium/main/install.sh -o install.sh
 ```
+
+```bash
+less install.sh
+```
+
+```bash
+sudo sh install.sh --port 8420 --game-port 25565
+```
+
+The script writes `/opt/craterium/docker-compose.yml`, starts the panel and prints the web address and the one-time setup code. Options: `--port` (web interface), `--game-port` (Minecraft), `--url https://panel.example.com`, `--dir`, `--version`, `--uninstall`. Re-running it changes the ports and keeps your data. Players join on the game port: mark one server as **Default server** to let them connect by IP, or give servers hostnames.
+
+By hand instead: download `docker-compose.yml` into a folder, set `CRATERIUM_SERVER_PUBLIC_URL`, run `docker compose up -d`, and read the setup code with `docker compose logs craterium`.
 
 Open the panel and enter the setup code. The onboarding walks you through your account, passkey or authenticator app, the Craterium API, and your nodes.
 

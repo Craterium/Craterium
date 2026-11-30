@@ -1,0 +1,166 @@
+#!/bin/sh
+# Craterium panel installer: runs the panel in Docker on this machine.
+#
+#   curl -fsSL https://raw.githubusercontent.com/Craterium/Craterium/main/install.sh -o install.sh
+#   less install.sh                       # read it first
+#   sudo sh install.sh --port 6493
+#
+# Options:
+#   --port N        web interface (and agents) port        default 8420
+#   --game-port N   Minecraft port for players             default 25565
+#   --dir PATH      where the compose file and data live   default /opt/craterium
+#   --url URL       the URL people open, e.g. https://panel.example.com
+#                   (default: asked in the browser during setup)
+#   --version V     image tag, e.g. 0.1.1                  default latest
+#   --uninstall     stop and remove the panel container (keeps the data folder)
+#
+# Game servers keep running when the panel restarts or updates. Updates are one
+# click in Settings, Updates once installed.
+set -eu
+
+PORT=8420
+GAME_PORT=25565
+DIR=/opt/craterium
+URL=
+VERSION=latest
+UNINSTALL=
+IMAGE=ghcr.io/craterium/craterium
+
+die() { printf 'craterium install: %s\n' "$*" >&2; exit 1; }
+say() { printf '==> %s\n' "$*"; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) PORT=${2:-}; shift 2 ;;
+    --game-port) GAME_PORT=${2:-}; shift 2 ;;
+    --dir) DIR=${2:-}; shift 2 ;;
+    --url) URL=${2:-}; shift 2 ;;
+    --version) VERSION=${2:-}; shift 2 ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    *) die "unknown option $1 (see --help)" ;;
+  esac
+done
+
+port_ok() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+port_ok "$PORT" || die "--port must be a port number"
+port_ok "$GAME_PORT" || die "--game-port must be a port number"
+[ "$PORT" != "$GAME_PORT" ] || die "--port and --game-port must differ"
+case "$DIR" in /*) ;; *) die "--dir must be an absolute path" ;; esac
+case "$VERSION" in latest|[0-9]*.[0-9]*.[0-9]*) ;; *) die "--version looks like 0.1.1 (or latest)" ;; esac
+case "$VERSION" in *[!0-9A-Za-z.+-]*) die "bad --version" ;; esac
+if [ -n "$URL" ]; then
+  case "$URL" in http://*|https://*) ;; *) die "--url must start with https:// (or http://)" ;; esac
+  case "$URL" in *[\ \"\'\\\$\`]*) die "--url must not contain spaces, quotes or backslashes" ;; esac
+fi
+
+[ "$(id -u)" = 0 ] || die "run it as root (sudo sh install.sh ...): it installs a system service"
+[ "$(uname -s)" = Linux ] || die "this installer is for Linux; see the README for other systems"
+
+command -v docker >/dev/null 2>&1 || die "Docker is not installed. Install it first: https://docs.docker.com/engine/install/ (or your distribution's docker package)"
+docker info >/dev/null 2>&1 || die "Docker is installed but not running (try: systemctl enable --now docker)"
+if docker compose version >/dev/null 2>&1; then
+  COMPOSE="docker compose"
+elif command -v docker-compose >/dev/null 2>&1; then
+  COMPOSE=docker-compose
+else
+  die "the Docker Compose plugin is missing (package docker-compose-plugin)"
+fi
+
+if [ -n "$UNINSTALL" ]; then
+  [ -f "$DIR/docker-compose.yml" ] || die "no installation in $DIR"
+  (cd "$DIR" && $COMPOSE down)
+  say "the panel is stopped and removed; data stays in $DIR/data"
+  say "game servers in Docker keep running; remove them with: docker ps --filter label=app.craterium.server"
+  exit 0
+fi
+
+in_use() {
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltnH "( sport = :$1 )" 2>/dev/null | grep -q .
+  else
+    return 1
+  fi
+}
+EXISTING=
+[ -f "$DIR/docker-compose.yml" ] && EXISTING=1
+if [ -z "$EXISTING" ]; then
+  in_use "$PORT" && die "port $PORT is already in use (pick another with --port)"
+  in_use "$GAME_PORT" && die "port $GAME_PORT is already in use (another Minecraft server? pick another with --game-port)"
+fi
+
+mkdir -p "$DIR/data"
+chmod 750 "$DIR"
+
+URL_LINE="      # CRATERIUM_SERVER_PUBLIC_URL: \"https://panel.example.com\"   # or set it in the browser during setup"
+[ -n "$URL" ] && URL_LINE="      CRATERIUM_SERVER_PUBLIC_URL: \"$URL\""
+
+if [ -n "$EXISTING" ]; then
+  cp "$DIR/docker-compose.yml" "$DIR/docker-compose.yml.bak"
+  say "updating $DIR/docker-compose.yml (the old one is docker-compose.yml.bak)"
+fi
+cat > "$DIR/docker-compose.yml" <<EOF
+# Craterium panel, written by install.sh. Re-run the installer to change ports.
+services:
+  craterium:
+    image: $IMAGE:$VERSION
+    container_name: craterium
+    restart: unless-stopped
+    # host networking: the panel listens on the host's ports directly, and game
+    # servers publish theirs on 127.0.0.1 only, where just the panel's proxy
+    # reaches them
+    network_mode: host
+    volumes:
+      - ./data:/data
+      # the panel runs game servers in Docker and updates itself through it
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      CRATERIUM_SERVER_ADDR: ":$PORT"
+      CRATERIUM_PROXY_ADDR: ":$GAME_PORT"
+$URL_LINE
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+EOF
+
+say "pulling $IMAGE:$VERSION"
+if ! (cd "$DIR" && $COMPOSE pull -q); then
+  if docker image inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+    say "could not pull; using the $IMAGE:$VERSION image already on this machine"
+  else
+    die "could not pull $IMAGE:$VERSION (no internet, or the image is not public yet)"
+  fi
+fi
+say "starting the panel"
+(cd "$DIR" && $COMPOSE up -d)
+
+say "waiting for the panel"
+i=0
+until curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; do
+  i=$((i + 1))
+  if [ "$i" -ge 60 ]; then
+    (cd "$DIR" && $COMPOSE logs --tail 50)
+    die "the panel did not come up; the log is above"
+  fi
+  sleep 1
+done
+
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+[ -n "$IP" ] || IP=this-server
+CODE=$(cd "$DIR" && $COMPOSE logs 2>/dev/null | sed -n 's/.*setup_code=\([A-Za-z0-9-]*\).*/\1/p' | tail -1)
+
+echo
+say "Craterium is running."
+echo "    Web interface:  ${URL:-http://$IP:$PORT}"
+echo "    Players join:   $IP:$GAME_PORT (mark a server as Default server, or give servers hostnames)"
+if [ -n "$CODE" ]; then
+  echo "    Setup code:     $CODE   (enter it in the browser to create the first admin)"
+elif [ -z "$EXISTING" ]; then
+  echo "    Setup code:     see: cd $DIR && $COMPOSE logs craterium"
+fi
+echo
+echo "    Open port $PORT/tcp (web) and $GAME_PORT/tcp (Minecraft) in your firewall."
+echo "    For https, put a reverse proxy (Caddy, Nginx, Nginx Proxy Manager) in front of port $PORT."
+echo "    Data and config: $DIR/data   Logs: cd $DIR && $COMPOSE logs -f"
