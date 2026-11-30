@@ -127,11 +127,15 @@ func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
 
 // Pull downloads an image. progress gets one line per status change.
 func (c *Client) Pull(ctx context.Context, ref string, progress func(string)) error {
-	name, tag := ref, "latest"
-	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-		name, tag = ref[:i], ref[i+1:]
+	q := url.Values{"fromImage": {ref}}
+	if !strings.Contains(ref, "@") { // a digest reference pulls as it is
+		name, tag := ref, "latest"
+		if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+			name, tag = ref[:i], ref[i+1:]
+		}
+		q = url.Values{"fromImage": {name}, "tag": {tag}}
 	}
-	res, err := c.request(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {name}, "tag": {tag}}, nil)
+	res, err := c.request(ctx, http.MethodPost, "/images/create", q, nil)
 	if err != nil {
 		return err
 	}
@@ -417,4 +421,47 @@ func Demux(r io.Reader, w io.Writer) error {
 			return err
 		}
 	}
+}
+
+// InspectRaw returns the container's inspect document as Docker sent it (for
+// recreating a container with every setting it has).
+func (c *Client) InspectRaw(ctx context.Context, id string) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := c.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/json", nil, nil, &out)
+	return out, err
+}
+
+// CreateRaw creates a container from a raw create body.
+func (c *Client) CreateRaw(ctx context.Context, name string, body json.RawMessage) (string, error) {
+	var out struct {
+		ID string `json:"Id"`
+	}
+	q := url.Values{}
+	if name != "" {
+		q.Set("name", name)
+	}
+	err := c.do(ctx, http.MethodPost, "/containers/create", q, body, &out)
+	return out.ID, err
+}
+
+// Rename gives a container a new name.
+func (c *Client) Rename(ctx context.Context, id, name string) error {
+	return c.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(id)+"/rename", url.Values{"name": {name}}, nil, nil)
+}
+
+// Stop asks the container to stop (its stop signal), killing it after timeout.
+func (c *Client) Stop(ctx context.Context, id string, timeout time.Duration) error {
+	err := c.do(ctx, http.MethodPost, "/containers/"+url.PathEscape(id)+"/stop", url.Values{"t": {fmt.Sprint(int(timeout.Seconds()))}}, nil, nil)
+	var de *Error
+	if errors.As(err, &de) && de.Status == http.StatusNotModified {
+		return nil // already stopped
+	}
+	return err
+}
+
+// ImageInspectRaw returns an image's inspect document.
+func (c *Client) ImageInspectRaw(ctx context.Context, ref string) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := c.do(ctx, http.MethodGet, "/images/"+url.PathEscape(ref)+"/json", nil, nil, &out)
+	return out, err
 }
