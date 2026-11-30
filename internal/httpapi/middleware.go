@@ -119,7 +119,10 @@ func (s *Server) checkOrigin(next http.Handler) http.Handler {
 			return
 		}
 		if o := r.Header.Get("Origin"); o != "" {
-			allowed := append(s.allowedOrigins(r), requestOrigin(r))
+			// a reverse proxy that terminates TLS without being in trusted_proxies
+			// forwards plain http: the browser's https origin for this very host
+			// is still this site
+			allowed := append(s.allowedOrigins(r), requestOrigin(r), "https://"+r.Host)
 			if !slices.Contains(allowed, o) {
 				problem(w, http.StatusForbidden, fmt.Sprintf("Origin %s is not allowed. Set server.public_url or auth.extra_origins.", o))
 				return

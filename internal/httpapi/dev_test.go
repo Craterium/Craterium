@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -27,6 +28,31 @@ func TestDevLocalOnly(t *testing.T) {
 		h.ServeHTTP(w, r)
 		if w.Code != c.want {
 			t.Errorf("%s Host %s: %d, want %d", c.remote, c.host, w.Code, c.want)
+		}
+	}
+}
+
+// Behind a reverse proxy that terminates TLS (and is not a trusted proxy) the
+// panel sees http while the browser sends its https origin for the same host;
+// that is this site. Another host's origin stays blocked.
+func TestOriginBehindTLSProxy(t *testing.T) {
+	fp := newFilesPanel(t)
+	host := strings.TrimPrefix(fp.admin.url, "http://")
+	for origin, want := range map[string]int{
+		"https://" + host:      200,
+		"http://" + host:       200,
+		"https://evil.example": 403,
+	} {
+		req, _ := http.NewRequest("PUT", fp.admin.url+"/api/v1/servers/"+fp.id+"/files/content", strings.NewReader(`{"path":"o.txt","content":"x"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		res, err := fp.admin.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("%s: %d, want %d", origin, res.StatusCode, want)
 		}
 	}
 }

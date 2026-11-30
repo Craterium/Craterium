@@ -11,6 +11,10 @@
 #   --dir PATH      where the compose file and data live   default /opt/craterium
 #   --url URL       the URL people open, e.g. https://panel.example.com
 #                   (default: asked in the browser during setup)
+#   --trusted-proxy LIST  reverse proxy addresses whose X-Forwarded-For/-Proto
+#                   are believed, comma separated          default 127.0.0.1/32,::1/128
+#                   (a proxy on this machine; for Nginx Proxy Manager in Docker
+#                   use its container IP, never a whole Docker range)
 #   --version V     image tag, e.g. 0.1.1                  default latest
 #   --uninstall     stop and remove the panel container (keeps the data folder)
 #
@@ -22,6 +26,7 @@ PORT=8420
 GAME_PORT=25565
 DIR=/opt/craterium
 URL=
+TRUSTED=127.0.0.1/32,::1/128
 VERSION=latest
 UNINSTALL=
 IMAGE=ghcr.io/craterium/craterium
@@ -35,9 +40,10 @@ while [ $# -gt 0 ]; do
     --game-port) GAME_PORT=${2:-}; shift 2 ;;
     --dir) DIR=${2:-}; shift 2 ;;
     --url) URL=${2:-}; shift 2 ;;
+    --trusted-proxy) TRUSTED=${2:-}; shift 2 ;;
     --version) VERSION=${2:-}; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -49,6 +55,7 @@ port_ok "$GAME_PORT" || die "--game-port must be a port number"
 case "$DIR" in /*) ;; *) die "--dir must be an absolute path" ;; esac
 case "$VERSION" in latest|[0-9]*.[0-9]*.[0-9]*) ;; *) die "--version looks like 0.1.1 (or latest)" ;; esac
 case "$VERSION" in *[!0-9A-Za-z.+-]*) die "bad --version" ;; esac
+case "$TRUSTED" in *[!0-9A-Fa-f.:/,]*) die "--trusted-proxy is a comma separated list of IPs or CIDRs" ;; esac
 if [ -n "$URL" ]; then
   case "$URL" in http://*|https://*) ;; *) die "--url must start with https:// (or http://)" ;; esac
   case "$URL" in *[\ \"\'\\\$\`]*) die "--url must not contain spaces, quotes or backslashes" ;; esac
@@ -117,6 +124,8 @@ services:
     environment:
       CRATERIUM_SERVER_ADDR: ":$PORT"
       CRATERIUM_PROXY_ADDR: ":$GAME_PORT"
+      # the reverse proxy in front of the web port (its X-Forwarded-* headers count)
+      CRATERIUM_SERVER_TRUSTED_PROXIES: "$TRUSTED"
 $URL_LINE
     logging:
       driver: json-file
