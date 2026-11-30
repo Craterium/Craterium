@@ -19,6 +19,7 @@ import (
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/fileops"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -281,7 +282,10 @@ func TestCodeOfConductAPI(t *testing.T) {
 	fp := newFilesPanel(t)
 	base := "/api/v1/servers/" + fp.id
 
-	var st cocState
+	var st struct {
+		fileops.CoCState
+		CanWrite bool `json:"can_write"`
+	}
 	if c := fp.viewer.do("GET", base+"/coc", nil, &st); c != 200 || !st.Supported || st.Enabled || len(st.Languages) != 0 || st.CanWrite {
 		t.Fatalf("initial: %d %+v", c, st)
 	}

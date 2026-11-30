@@ -14,7 +14,8 @@
 //	server.delete    IDParams            → nothing
 //	server.command   Command             → nothing
 //	server.note      Note                → nothing
-//	stream.open      StreamOpen          → nothing (the agent dials StreamPath)
+//	stream.open      StreamOpen          → UploadResult for uploads, else nothing; answered when the stream is done
+//	files.op         FilesOp             → the operation's result (pkg/fileops)
 //
 // Agent → panel notifications:
 //
@@ -24,6 +25,8 @@
 package nodeapi
 
 import (
+	"encoding/json"
+
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -39,6 +42,7 @@ const (
 	CallCommand = "server.command"
 	CallNote    = "server.note"
 	CallStream  = "stream.open"
+	CallFiles   = "files.op"
 )
 
 // Notifications.
@@ -137,11 +141,26 @@ const StreamPath = "/api/agent/v1/stream"
 
 // Stream kinds.
 const (
-	StreamGame = "game" // connect to the server's game port and pass bytes both ways
+	StreamGame     = "game"     // connect to the server's game port and pass bytes both ways
+	StreamUpload   = "upload"   // the panel sends a file's bytes and closes; stored at Path
+	StreamDownload = "download" // the agent sends Paths (one file as is, else a zip) and closes
 )
 
 type StreamOpen struct {
-	Token  string `json:"token"`
-	Kind   string `json:"kind"`
-	Server string `json:"server"`
+	Token  string   `json:"token"`
+	Kind   string   `json:"kind"`
+	Server string   `json:"server"`
+	Path   string   `json:"path,omitempty"`  // upload
+	Paths  []string `json:"paths,omitempty"` // download
+}
+
+type UploadResult struct {
+	Size int64 `json:"size"`
+}
+
+// FilesOp runs a pkg/fileops operation in a server's folder.
+type FilesOp struct {
+	Server string          `json:"server"`
+	Op     string          `json:"op"`
+	Params json.RawMessage `json:"params,omitempty"`
 }

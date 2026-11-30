@@ -1,0 +1,102 @@
+package agentlink
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+
+	"github.com/Craterium/Craterium/internal/auth"
+	"github.com/Craterium/Craterium/pkg/fileops"
+	"github.com/Craterium/Craterium/pkg/nodeapi"
+	"github.com/Craterium/Craterium/pkg/protocol"
+)
+
+// fileErr turns the agent's answer into the error the local runtime would give.
+func fileErr(err error) error {
+	var re *protocol.RemoteError
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, protocol.ErrClosed):
+		return &fileops.Error{Code: fileops.CodeConflict, Message: "The node is offline: its agent is not connected."}
+	case errors.As(err, &re):
+		code := re.Code
+		if code == "" {
+			code = fileops.CodeUnprocessable
+		}
+		return &fileops.Error{Code: code, Message: re.Message}
+	}
+	return err
+}
+
+func (r *Remote) FileOp(ctx context.Context, serverID, op string, params, out any) error {
+	p, err := r.peerOrErr()
+	if err != nil {
+		return fileErr(protocol.ErrClosed)
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, callTimeout*4) // extract and compress can take a while
+	defer cancel()
+	return fileErr(p.Call(cctx, nodeapi.CallFiles, nodeapi.FilesOp{Server: serverID, Op: op, Params: raw}, out))
+}
+
+// stream opens a stream of the given kind. The call's reply arrives when the
+// agent is done with the stream; it is sent on the returned channel.
+func (r *Remote) stream(ctx context.Context, open nodeapi.StreamOpen, out any) (net.Conn, <-chan error, error) {
+	p, err := r.peerOrErr()
+	if err != nil {
+		return nil, nil, fileErr(protocol.ErrClosed)
+	}
+	open.Token, _ = auth.NewToken("crst_")
+	ch := r.hub.expectStream(open.Token, r.nodeID)
+	reply := make(chan error, 1)
+	go func() { reply <- fileErr(p.Call(ctx, nodeapi.CallStream, open, out)) }()
+	select {
+	case c := <-ch:
+		return c, reply, nil
+	case err := <-reply:
+		r.hub.forgetStream(open.Token)
+		if err == nil {
+			err = errors.New("the node answered without opening the stream")
+		}
+		return nil, nil, err
+	case <-ctx.Done():
+		r.hub.forgetStream(open.Token)
+		return nil, nil, ctx.Err()
+	}
+}
+
+func (r *Remote) Upload(ctx context.Context, serverID, path string, body io.Reader) (int64, error) {
+	var res nodeapi.UploadResult
+	c, reply, err := r.stream(ctx, nodeapi.StreamOpen{Kind: nodeapi.StreamUpload, Server: serverID, Path: path}, &res)
+	if err != nil {
+		return 0, err
+	}
+	_, cerr := io.Copy(c, body)
+	c.Close()
+	if err := <-reply; err != nil {
+		return 0, err
+	}
+	if cerr != nil {
+		return 0, cerr
+	}
+	return res.Size, nil
+}
+
+func (r *Remote) Download(ctx context.Context, serverID string, paths []string, w io.Writer) error {
+	c, reply, err := r.stream(ctx, nodeapi.StreamOpen{Kind: nodeapi.StreamDownload, Server: serverID, Paths: paths}, nil)
+	if err != nil {
+		return err
+	}
+	_, cerr := io.Copy(w, c)
+	c.Close()
+	if err := <-reply; err != nil {
+		return err
+	}
+	return cerr
+}
