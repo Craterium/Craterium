@@ -71,7 +71,7 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 4. ~~**CI and releases**~~ **done 2026-11-29** (see "Releases and CI" in docs/decisions.md and "Before the first release" below).
 5. ~~**Panel in Docker**~~ **done 2026-11-29** (see "Panel in Docker: status" below) (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
 6. ~~**Security review**~~ **done 2026-11-29**, fixes in (see "Security review: status" below).
-7. **The agent**, in progress (2026-11-30): runtime in `pkg/`, RPC and node registry in the panel, agent repo with connect, restore, install, power, console, metrics and game streams, tested end to end with a real Paper 26.3 on a second node (see docs/decisions.md "Remote nodes and the agent"). Packaging (install script, systemd, image, releases) is being built in the agent repo. **Next:** files and config for remote servers (calls plus upload/download streams), then backups and schedules on remote nodes.
+7. **The agent**, in progress (2026-11-30): runtime in `pkg/`, RPC and node registry in the panel, agent repo with connect, restore, install, power, console, metrics and game streams, tested end to end with a real Paper 26.3 on a second node (see docs/decisions.md "Remote nodes and the agent"). Packaging (install script, systemd, image, releases) is being built in the agent repo. Files, config and Code of Conduct of remote servers work too (20 MB upload and download checked end to end). **Next:** backups and schedules on remote nodes.
 
 ### Panel in Docker: status (2026-11-29)
 
