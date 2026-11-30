@@ -29,10 +29,9 @@
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
   let node = $state<Node | null>(null);
-  // backups and schedules are not in the agent yet: local node only
+  // a remote node keeps the backups of its servers on its own disk
   const remote = $derived(!!node && !node.local);
   const hasFiles = $derived(!!server && server.install_state === 'installed');
-  const hasBackups = $derived(hasFiles && !!node && node.local);
   const wide = $derived(tab === 'files' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules');
 
   // settings form
@@ -168,7 +167,7 @@
         </button>
       {/if}
     {/if}
-    {#if hasBackups}
+    {#if hasFiles}
       <button role="tab" aria-selected={tab === 'backups'} class:on={tab === 'backups'} onclick={() => (tab = 'backups')}>
         <Icon name="backup" /> Backups
       </button>
@@ -182,10 +181,6 @@
       </button>
     {/if}
   </div>
-
-  {#if remote && server.install_state === 'installed'}
-    <p class="note small"><Icon name="info" /> This server runs on the remote node {server.node_name}. Backups and schedules of remote servers come in a later version of the agent.</p>
-  {/if}
 
   <div class="cols" class:wide>
     <div class="main" class:fixed={tab === 'console'} class:fill={tab === 'files'}>
@@ -229,7 +224,7 @@
       {:else if tab === 'coc'}
         <CodeOfConduct serverID={server.id} />
       {:else if tab === 'backups'}
-        <BackupsTab serverID={server.id} running={isUp(server.state)} />
+        <BackupsTab serverID={server.id} running={isUp(server.state)} nodeName={remote ? server.node_name : ''} />
       {:else if tab === 'schedules'}
         <SchedulesTab serverID={server.id} isProxy={server.kind === 'proxy'} />
       {:else}

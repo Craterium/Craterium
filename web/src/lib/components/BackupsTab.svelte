@@ -7,7 +7,10 @@
   import Status from '#lib/components/Status.svelte';
   import Modal from '#lib/components/Modal.svelte';
 
-  let { serverID, running }: { serverID: string; running: boolean } = $props();
+  // nodeName is set for servers on a remote node: their backups are stored on that node
+  let { serverID, running, nodeName = '' }: { serverID: string; running: boolean; nodeName?: string } = $props();
+  const diskLabel = $derived(nodeName ? 'Node' : 'Disk');
+  const diskText = $derived(nodeName ? `the disk of the node ${nodeName}` : 'the node disk');
 
   let list = $state<BackupList | null>(null);
   let error = $state('');
@@ -115,7 +118,7 @@
     {/if}
   </header>
   <p class="small muted">
-    Archives of the server folder (tar.zst) on the node disk{list?.s3_enabled ? ', also uploaded to S3' : ''}. A running server keeps running: saving is paused while the
+    Archives of the server folder (tar.zst) on {diskText}{list?.s3_enabled ? ', also uploaded to S3' : ''}. A running server keeps running: saving is paused while the
     files are archived.
     {#if list?.max_per_server}At most {list.max_per_server} per server; the oldest scheduled ones go first, manual ones stay until you delete them.{/if}
   </p>
@@ -145,7 +148,7 @@
               <td data-label="Kind"><span class="tag" class:safety={b.kind === 'safety'}>{kindLabel[b.kind]}</span></td>
               <td data-label="Note" class="note">{b.note || '–'}</td>
               <td data-label="Size" class="mono">{b.status === 'done' ? bytes(b.size) : '–'}</td>
-              <td data-label="Where">{b.storage.map((s) => (s === 'local' ? 'Disk' : 'S3')).join(' + ') || '–'}</td>
+              <td data-label="Where">{b.storage.map((s) => (s === 'local' ? diskLabel : 'S3')).join(' + ') || '–'}</td>
               <td data-label="Status">
                 {#if b.status === 'running'}
                   <Status state="starting" label="Running" />
@@ -266,7 +269,7 @@
   {#if deleting}
     <p>
       The backup from {new Date(deleting.created_at).toLocaleString()}{deleting.note ? ` (“${deleting.note}”)` : ''} is deleted from
-      {deleting.storage.map((s) => (s === 'local' ? 'the node disk' : 'S3')).join(' and ') || 'the list'}. There is no undo.
+      {deleting.storage.map((s) => (s === 'local' ? diskText : 'S3')).join(' and ') || 'the list'}. There is no undo.
     </p>
   {/if}
   {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
