@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 // Temporary folders next to the server folders (same file system, so the swap is
@@ -121,7 +121,7 @@ func (s *Service) restore(ctx context.Context, srv *store.Server, b *store.Backu
 func (s *Service) startAgain(ctx context.Context, id string) {
 	srv, err := s.st.Server(ctx, id)
 	if err == nil {
-		err = s.rt.Start(srv)
+		err = s.rt.Start(srv.Spec())
 	}
 	if err != nil {
 		s.rt.Note(id, "\x1b[31mCould not start the server again:\x1b[0m %v", err)

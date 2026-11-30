@@ -15,10 +15,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/configedit"
 	"github.com/Craterium/Craterium/pkg/files"
-	"github.com/Craterium/Craterium/internal/serverrt"
-	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 const (

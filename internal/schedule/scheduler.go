@@ -17,8 +17,8 @@ import (
 	_ "time/tzdata" // time zones on hosts without zoneinfo (Windows, slim containers)
 
 	"github.com/Craterium/Craterium/internal/backup"
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 // Runtime is what the scheduler needs from the process manager.
@@ -29,7 +29,7 @@ type Runtime interface {
 	Note(id, format string, a ...any)
 	Stop(id string) error
 	WaitStopped(id string, d time.Duration) bool
-	Start(s *store.Server) error
+	Start(s *serverrt.Server) error
 }
 
 // MaxWarnSeconds bounds the restart countdown.
@@ -403,7 +403,7 @@ func (s *Scheduler) restart(ctx context.Context, srv *store.Server, v *store.Sch
 	if err != nil {
 		return store.RunFailed, err
 	}
-	return result(s.rt.Start(fresh))
+	return result(s.rt.Start(fresh.Spec()))
 }
 
 // RestartMessage is the in-game warning m seconds before a restart.

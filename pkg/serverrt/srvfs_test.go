@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
-
-	"github.com/Craterium/Craterium/internal/store"
 )
 
 // A server can replace any file in its folder with a symlink. The panel must
@@ -19,7 +17,7 @@ func TestServerFolderSymlinksStayInside(t *testing.T) {
 	m.SetBehindProxy(true)
 	outside := filepath.Join(t.TempDir(), "authorized_keys")
 	writeFile(t, outside, "keep me\n")
-	s := &store.Server{ID: "evil", Kind: "server", Software: "paper", MCVersion: "1.21.11", Port: 30001}
+	s := &Server{ID: "evil", Kind: "server", Software: "paper", MCVersion: "1.21.11", Port: 30001}
 	dir := m.Dir(s.ID)
 	os.MkdirAll(filepath.Join(dir, "config"), 0o755)
 	for _, name := range []string{"server.properties", "config/paper-global.yml", "eula.txt"} {
@@ -77,7 +75,7 @@ func TestMigrateLegacyMeta(t *testing.T) {
 // A pidfile that does not match the server's runtime is not adopted.
 func TestAdoptRuntimeMismatch(t *testing.T) {
 	m := testManager(t)
-	s := &store.Server{ID: "d1", Runtime: "docker", InstallState: store.InstallInstalled}
+	s := &Server{ID: "d1", Runtime: "docker", InstallState: InstallInstalled}
 	b, _ := json.Marshal(pidfile{PID: os.Getpid(), Token: "x"})
 	writeFile(t, m.pidPath(s.ID), string(b))
 	m.adopt(s, m.inst(s.ID))

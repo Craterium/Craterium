@@ -23,13 +23,13 @@ import (
 	"github.com/Craterium/Craterium/internal/agentlink"
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
-	"github.com/Craterium/Craterium/pkg/dockerapi"
-	"github.com/Craterium/Craterium/pkg/hostinfo"
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/localnode"
 	"github.com/Craterium/Craterium/internal/schedule"
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/dockerapi"
+	"github.com/Craterium/Craterium/pkg/hostinfo"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -138,7 +138,7 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("local node servers: %w", err)
 		}
-		rt.Restore(servers)
+		rt.Restore(store.Specs(servers))
 		srv.SetRuntime(rt, node.ID)
 		sched := schedule.New(st, rt, bk, log, node.ID)
 		sched.Start(ctx)
@@ -149,7 +149,7 @@ func run() error {
 			}
 		}
 		// after the proxy: a server behind it needs the PROXY header from the start
-		go rt.Autostart(ctx, servers)
+		go rt.Autostart(ctx, store.Specs(servers))
 	}
 	code, err := srv.SetupCode(ctx)
 	if err != nil {

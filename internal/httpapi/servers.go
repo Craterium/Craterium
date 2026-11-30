@@ -17,8 +17,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/go-chi/chi/v5"
 
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 const (
@@ -266,7 +266,7 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 	}
 	s.proxyChanged()
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.created", v.ID, fmt.Sprintf("%s %s %s eula=%t", v.Name, v.Software, v.MCVersion, in.AcceptEULA))
-	s.rt.Install(v, in.AcceptEULA)
+	s.rt.Install(v.Spec(), in.AcceptEULA)
 	v.InstallState = store.InstallInstalling
 	writeJSON(w, http.StatusCreated, s.viewServer(v, map[string]string{node.ID: node.Name}))
 }
@@ -484,11 +484,11 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch in.Action {
 	case "start":
-		err = s.rt.Start(v)
+		err = s.rt.Start(v.Spec())
 	case "stop":
 		err = s.rt.Stop(v.ID)
 	case "restart":
-		err = s.rt.Restart(v)
+		err = s.rt.Restart(v.Spec())
 	case "kill":
 		err = s.rt.Kill(v.ID)
 	default:
@@ -526,7 +526,7 @@ func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusConflict, "The server is busy: "+held+".")
 		return
 	}
-	s.rt.Install(v, in.AcceptEULA)
+	s.rt.Install(v.Spec(), in.AcceptEULA)
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.reinstall", v.ID, "")
 	w.WriteHeader(http.StatusAccepted)
 }

@@ -15,8 +15,6 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	"github.com/Craterium/Craterium/internal/store"
 )
 
 // "Done (3.214s)! For help, type "help"" (vanilla, Paper, Fabric, Forge, Velocity)
@@ -37,8 +35,8 @@ func (m *Manager) pidPath(id string) string { return filepath.Join(m.meta(id), "
 func (m *Manager) logPath(id string) string { return filepath.Join(m.meta(id), "console.log") }
 
 // Start launches an installed server.
-func (m *Manager) Start(s *store.Server) error {
-	if s.InstallState != store.InstallInstalled {
+func (m *Manager) Start(s *Server) error {
+	if s.InstallState != InstallInstalled {
 		return errors.New("the server is not installed yet")
 	}
 	i := m.inst(s.ID)
@@ -144,7 +142,7 @@ func (m *Manager) Start(s *store.Server) error {
 
 // javaArgs are the arguments after "java". inContainer: the server runs on Linux
 // whatever the panel's OS is.
-func javaArgs(s *store.Server, inContainer bool) ([]string, error) {
+func javaArgs(s *Server, inContainer bool) ([]string, error) {
 	var launch Launch
 	_ = json.Unmarshal([]byte(s.Launch), &launch)
 	mem := max(s.MemoryMB, 256)
@@ -181,7 +179,7 @@ func stopCommand(kind string) string {
 }
 
 // adopt reconnects to a server process started by an earlier panel process.
-func (m *Manager) adopt(s *store.Server, i *instance) {
+func (m *Manager) adopt(s *Server, i *instance) {
 	b, err := os.ReadFile(m.pidPath(s.ID))
 	if err != nil {
 		return
@@ -254,7 +252,7 @@ func (m *Manager) adopt(s *store.Server, i *instance) {
 }
 
 // exited cleans up after the process ended. code is -1 when unknown (adopted process).
-func (m *Manager) exited(s *store.Server, i *instance, code int, err error, tailed chan struct{}) {
+func (m *Manager) exited(s *Server, i *instance, code int, err error, tailed chan struct{}) {
 	i.mu.Lock()
 	stopping := i.stopping
 	if i.stdin != nil {
@@ -423,7 +421,7 @@ func (m *Manager) Kill(id string) error {
 }
 
 // Restart stops (if running) and starts again.
-func (m *Manager) Restart(s *store.Server) error {
+func (m *Manager) Restart(s *Server) error {
 	if err := m.inst(s.ID).heldErr(); err != nil {
 		return err
 	}

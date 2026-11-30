@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 func TestSource(t *testing.T) {

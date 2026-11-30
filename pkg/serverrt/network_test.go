@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/Craterium/Craterium/internal/store"
 )
 
 func testManager(t *testing.T) *Manager {
@@ -34,7 +32,7 @@ const paperGlobal = "# Paper\nproxies:\n  bungee-cord:\n    online-mode: true\n 
 func TestPrepareNetworkBehindProxy(t *testing.T) {
 	m := testManager(t)
 	m.SetBehindProxy(true)
-	s := &store.Server{ID: "p1", Kind: "server", Software: "paper", Port: 30001}
+	s := &Server{ID: "p1", Kind: "server", Software: "paper", Port: 30001}
 	dir := m.Dir(s.ID)
 	writeFile(t, filepath.Join(dir, "server.properties"), "#Minecraft server properties\nserver-ip=\nserver-port=25565\nmotd=Hi\n")
 	writeFile(t, filepath.Join(dir, "config", "paper-global.yml"), paperGlobal)
@@ -71,7 +69,7 @@ func TestPrepareNetworkBehindUserVelocity(t *testing.T) {
 	// the user's own Velocity connects straight to the server, without a PROXY header
 	m := testManager(t)
 	m.SetBehindProxy(true)
-	s := &store.Server{ID: "p2", Kind: "server", Software: "paper", Port: 30002}
+	s := &Server{ID: "p2", Kind: "server", Software: "paper", Port: 30002}
 	path := filepath.Join(m.Dir(s.ID), "config", "paper-global.yml")
 	cfg := strings.Replace(paperGlobal, "    enabled: false", "    enabled: true", 1)
 	writeFile(t, path, strings.Replace(cfg, "proxy-protocol: false", "proxy-protocol: true", 1))
@@ -99,7 +97,7 @@ func TestPrepareNetworkFirstStart(t *testing.T) {
 	for i, c := range cases {
 		m := testManager(t)
 		m.SetBehindProxy(true)
-		s := &store.Server{ID: fmt.Sprint("f", i), Kind: "server", Software: c.software, MCVersion: c.version, Port: 30003}
+		s := &Server{ID: fmt.Sprint("f", i), Kind: "server", Software: c.software, MCVersion: c.version, Port: 30003}
 		os.MkdirAll(m.Dir(s.ID), 0o755) // the install created the folder
 		pp, err := m.prepareNetwork(s)
 		if err != nil || pp != c.seeded {
@@ -118,7 +116,7 @@ func TestPrepareNetworkFirstStart(t *testing.T) {
 func TestPrepareNetworkVelocity(t *testing.T) {
 	m := testManager(t)
 	m.SetBehindProxy(true)
-	s := &store.Server{ID: "v1", Kind: "proxy", Software: "velocity", Port: 30004}
+	s := &Server{ID: "v1", Kind: "proxy", Software: "velocity", Port: 30004}
 	path := filepath.Join(m.Dir(s.ID), "velocity.toml")
 	writeFile(t, path, "# Velocity\nbind = \"0.0.0.0:25577\"\nmotd = \"x\"\n\n[advanced]\n# PROXY protocol\nhaproxy-protocol = false\n")
 	pp, err := m.prepareNetwork(s)

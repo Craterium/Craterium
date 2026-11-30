@@ -13,8 +13,8 @@ import (
 	"github.com/Craterium/Craterium/internal/gameproxy/limbo"
 	"github.com/Craterium/Craterium/internal/gameproxy/panelsrc"
 	"github.com/Craterium/Craterium/internal/httpapi"
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 const settingBanKey = "proxy_ban_key"

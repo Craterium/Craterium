@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/internal/gameproxy"
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 // cacheTTL bounds how stale routes and bans can be when nobody called Invalidate.
@@ -128,7 +128,7 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 	return gameproxy.Target{
 		ServerID:      v.ID,
 		Name:          v.Name,
-		Addr:          s.rt.BackendAddr(v),
+		Addr:          s.rt.BackendAddr(v.Spec()),
 		State:         string(st),
 		Installed:     v.InstallState == store.InstallInstalled,
 		ProxyProtocol: s.rt.ProxyProtocol(v.ID),
@@ -179,7 +179,7 @@ func (s *Source) Start(id string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.rt.Start(v); err != nil && !errors.Is(err, serverrt.ErrRunning) {
+	if err := s.rt.Start(v.Spec()); err != nil && !errors.Is(err, serverrt.ErrRunning) {
 		return err
 	}
 	s.st.Audit(ctx, "", "server.wake", id, "a player joined")

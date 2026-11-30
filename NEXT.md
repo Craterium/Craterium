@@ -8,7 +8,7 @@ Run `make dev`, then open <http://localhost:5173/api/v1/dev/login> (user `dev`, 
 
 - **Accounts and security:** setup code printed at first start, onboarding wizard, password + TOTP + passkeys, roles (admin, operator, viewer), sessions, CSRF checks, login throttling.
 - **Nodes:** the panel host is a node by default (`local`, in-process, with CPU/RAM/disk charts). Remote nodes have the WebSocket handshake and tokens, but no agent exists yet.
-- **Servers on the local node (native Java):** create wizard, install with live step progress (lookup, Java, download, checksum, installer, configure), start/stop/restart/kill, live console (xterm.js), settings, reinstall, delete. Servers survive a panel crash or restart and are reconnected (`internal/serverrt`).
+- **Servers on the local node (native Java):** create wizard, install with live step progress (lookup, Java, download, checksum, installer, configure), start/stop/restart/kill, live console (xterm.js), settings, reinstall, delete. Servers survive a panel crash or restart and are reconnected (`pkg/serverrt`).
 - **Craterium API client:** software list, versions, builds, verified downloads, read-only catalog passthrough (`/api/v1/catalog/*`).
 - **Error pages** in the SPA and from the Go server, Dockerfile, compose file, Makefile.
 
@@ -71,7 +71,7 @@ The user asked for multiple agents. Plan: I do 1 and 2 on main myself; 3 to 6 ru
 4. ~~**CI and releases**~~ **done 2026-11-29** (see "Releases and CI" in docs/decisions.md and "Before the first release" below).
 5. ~~**Panel in Docker**~~ **done 2026-11-29** (see "Panel in Docker: status" below) (agent): build the image, run compose with the host Docker socket, create a Docker server, check `docker_data_dir`, fix what breaks. Sandbox: containers have no internet; `docker build --network host` with the HTTPS proxy build args may be needed.
 6. ~~**Security review**~~ **done 2026-11-29**, fixes in (see "Security review: status" below).
-7. **The agent** (separate repo `Craterium/Agent`, the user creates it empty): extract the shared runtime from `internal/serverrt` first, then the agent; then proxy routing to remote nodes.
+7. **The agent** (separate repo `Craterium/Agent`, the user creates it empty): extract the shared runtime from `pkg/serverrt` first, then the agent; then proxy routing to remote nodes.
 
 ### Panel in Docker: status (2026-11-29)
 
@@ -105,7 +105,7 @@ Still open:
 
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
 2. ~~Docker runtime~~ **done 2026-11-29** (`pkg/dockerapi`, `serverrt/docker.go`; images in the separate repo Craterium/images, built weekly by CI). Open: publish the images once (run the workflow, make the `java` package public); re-pull images that are older than N days on start (today: only on install); Bedrock/UDP ports; Docker on remote nodes comes with the agent.
-3. **Agent** in a separate repo (`github.com/Craterium/Agent`, folder `F:\Zed\craterium\Agent` not created yet). The wire protocol is in `pkg/protocol`; the panel side is `internal/agentlink`. The agent should reuse the logic in `internal/serverrt` (extract it into a shared package first).
+3. **Agent** in a separate repo (`github.com/Craterium/Agent`, folder `F:\Zed\craterium\Agent` not created yet). The wire protocol is in `pkg/protocol`; the panel side is `internal/agentlink`. The agent should reuse the logic in `pkg/serverrt` (extract it into a shared package first).
 4. ~~Backups and schedules~~ done 2026-11-29 (local node only; remote nodes need the agent).
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
 6. **Per-server metrics** (CPU, RAM, Spark for TPS and players) with rollups (10 s for 24 h, 1 min for 7 d, 1 h for 1 y), **per-server permissions** (presets plus individual rights), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.

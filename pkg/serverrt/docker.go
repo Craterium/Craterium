@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/pkg/dockerapi"
-	"github.com/Craterium/Craterium/internal/store"
 )
 
 // Docker runtime: the server runs in a container from Craterium's Java image
@@ -65,7 +64,7 @@ func containerMemoryMB(heapMB int) int {
 
 // image picks and, if needed, pulls the image for the server. pull forces a
 // pull even when the image is present (install and reinstall: newest patches).
-func (m *Manager) image(ctx context.Context, s *store.Server, i *instance, pull bool) (ref string, own bool, err error) {
+func (m *Manager) image(ctx context.Context, s *Server, i *instance, pull bool) (ref string, own bool, err error) {
 	dc, _ := m.dockerClient()
 	if dc == nil {
 		return "", false, errNoDocker
@@ -120,7 +119,7 @@ func (m *Manager) containerUser(dir string) (string, error) {
 }
 
 // containerConfig builds the container for a server.
-func (m *Manager) containerConfig(s *store.Server, image string, ownImg bool, user string, cmd []string, publish bool) dockerapi.ContainerConfig {
+func (m *Manager) containerConfig(s *Server, image string, ownImg bool, user string, cmd []string, publish bool) dockerapi.ContainerConfig {
 	initProc := !ownImg // our image has tini as its entrypoint
 	cfg := dockerapi.ContainerConfig{
 		Image:        image,
@@ -199,7 +198,7 @@ func (m *Manager) containerIP(ctx context.Context, id string) string {
 // BackendAddr is where the built-in proxy reaches a server: 127.0.0.1 on this
 // host, or the server container on the network it shares with a panel
 // container that is not on the host's network (see dockerhost.go).
-func (m *Manager) BackendAddr(s *store.Server) string {
+func (m *Manager) BackendAddr(s *Server) string {
 	port := fmt.Sprint(s.Port)
 	if s.Runtime == "docker" {
 		if _, h := m.dockerClient(); h.Shared {
@@ -217,7 +216,7 @@ func (m *Manager) BackendAddr(s *store.Server) string {
 }
 
 // startDocker runs the server in a container. logf is the truncated console log.
-func (m *Manager) startDocker(s *store.Server, i *instance, args []string, proxyProtocol bool, logf *os.File) error {
+func (m *Manager) startDocker(s *Server, i *instance, args []string, proxyProtocol bool, logf *os.File) error {
 	dc, _ := m.dockerClient()
 	if dc == nil {
 		logf.Close()
@@ -300,7 +299,7 @@ func (m *Manager) startDocker(s *store.Server, i *instance, args []string, proxy
 }
 
 // waitContainer reports the container's end like a process exit and removes it.
-func (m *Manager) waitContainer(s *store.Server, i *instance, id string, copied <-chan struct{}, tailed chan struct{}) {
+func (m *Manager) waitContainer(s *Server, i *instance, id string, copied <-chan struct{}, tailed chan struct{}) {
 	dc, _ := m.dockerClient()
 	code, err := dc.Wait(context.Background(), id)
 	select {
@@ -346,7 +345,7 @@ func skipLogged(have []string, out []byte) []byte {
 }
 
 // adoptDocker reconnects to a server container started by an earlier panel process.
-func (m *Manager) adoptDocker(s *store.Server, i *instance, pf pidfile) {
+func (m *Manager) adoptDocker(s *Server, i *instance, pf pidfile) {
 	dc, _ := m.dockerClient()
 	if dc == nil {
 		m.log.Warn("server runs in Docker but Docker is not available; cannot reconnect", "server", s.Name)
@@ -431,7 +430,7 @@ func (m *Manager) adoptDocker(s *store.Server, i *instance, pf pidfile) {
 
 // runOnce runs a command to completion in a fresh container (installers) and
 // returns its output.
-func (m *Manager) runOnce(ctx context.Context, s *store.Server, image string, ownImg bool, cmd []string) (string, int, error) {
+func (m *Manager) runOnce(ctx context.Context, s *Server, image string, ownImg bool, cmd []string) (string, int, error) {
 	dc, _ := m.dockerClient()
 	if dc == nil {
 		return "", -1, errNoDocker

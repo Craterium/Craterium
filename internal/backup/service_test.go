@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 // fakeRT stands in for serverrt.Manager: it records commands and answers
@@ -71,7 +71,7 @@ func (f *fakeRT) Stop(string) error {
 	f.state = serverrt.StateStopped
 	return nil
 }
-func (f *fakeRT) Start(*store.Server) error {
+func (f *fakeRT) Start(*serverrt.Server) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.held != "" {

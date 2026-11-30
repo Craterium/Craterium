@@ -1,0 +1,38 @@
+package serverrt
+
+import "context"
+
+// Server is what the runtime needs to know about a server. The panel keeps the
+// full record in its database; an agent gets this from the panel.
+type Server struct {
+	ID            string  `json:"id"`
+	Name          string  `json:"name"`
+	Runtime       string  `json:"runtime"`  // native, docker
+	Software      string  `json:"software"` // paper, velocity, ...
+	Kind          string  `json:"kind"`     // server, proxy
+	MCVersion     string  `json:"mc_version"`
+	Build         string  `json:"build"`
+	MemoryMB      int     `json:"memory_mb"`
+	Port          int     `json:"port"`
+	JavaMajor     int     `json:"java_major"`
+	Launch        string  `json:"launch"` // how to start it, from the install (JSON)
+	InstallState  string  `json:"install_state"`
+	CPULimit      float64 `json:"cpu_limit"`
+	DockerImage   string  `json:"docker_image"`
+	DockerRelaxed bool    `json:"docker_relaxed"`
+	Autostart     bool    `json:"autostart"`
+}
+
+// Install states (the same strings as in the panel's database).
+const (
+	InstallInstalling = "installing"
+	InstallInstalled  = "installed"
+	InstallFailed     = "failed"
+)
+
+// Store records install results. The panel writes them to its database; an
+// agent reports them to the panel.
+type Store interface {
+	SetInstallResult(ctx context.Context, id, state, errMsg, mcVersion, build string, javaMajor int, launch string) error
+	SetInstallState(ctx context.Context, id, state string) error
+}

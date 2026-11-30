@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 	"time"
 )
 
@@ -178,4 +179,23 @@ func (s *Store) UsedPorts(ctx context.Context, nodeID string) (map[int]bool, err
 		out[p] = true
 	}
 	return out, rows.Err()
+}
+
+// Spec is the part of the record the server runtime needs.
+func (v *Server) Spec() *serverrt.Server {
+	return &serverrt.Server{
+		ID: v.ID, Name: v.Name, Runtime: v.Runtime, Software: v.Software, Kind: v.Kind,
+		MCVersion: v.MCVersion, Build: v.Build, MemoryMB: v.MemoryMB, Port: v.Port, JavaMajor: v.JavaMajor,
+		Launch: v.Launch, InstallState: v.InstallState, CPULimit: v.CPULimit, DockerImage: v.DockerImage,
+		DockerRelaxed: v.DockerRelaxed, Autostart: v.Autostart,
+	}
+}
+
+// Specs converts a list of records.
+func Specs(list []*Server) []*serverrt.Server {
+	out := make([]*serverrt.Server, len(list))
+	for i, v := range list {
+		out[i] = v.Spec()
+	}
+	return out
 }

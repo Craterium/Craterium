@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/internal/backup"
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 type fakeRT struct {
@@ -54,7 +54,7 @@ func (f *fakeRT) Stop(string) error {
 	f.state = serverrt.StateStopped
 	return nil
 }
-func (f *fakeRT) Start(*store.Server) error {
+func (f *fakeRT) Start(*serverrt.Server) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.starts++

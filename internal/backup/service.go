@@ -25,9 +25,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Craterium/Craterium/pkg/s3"
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/s3"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 // Runtime is what the service needs from the process manager (serverrt.Manager).
@@ -40,7 +40,7 @@ type Runtime interface {
 	Note(id, format string, a ...any)
 	Stop(id string) error
 	WaitStopped(id string, d time.Duration) bool
-	Start(s *store.Server) error
+	Start(s *serverrt.Server) error
 	Hold(id, reason string) (release func(), err error)
 }
 

@@ -10,8 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"github.com/Craterium/Craterium/internal/store"
 )
 
 // Launch describes how to start an installed server.
@@ -23,7 +21,7 @@ type Launch struct {
 }
 
 // Install downloads and prepares a server in the background. Progress goes to its console.
-func (m *Manager) Install(s *store.Server, acceptEULA bool) {
+func (m *Manager) Install(s *Server, acceptEULA bool) {
 	i := m.inst(s.ID)
 	i.mu.Lock()
 	if i.state == StateRunning || i.state == StateStarting || i.state == StateStopping || i.state == StateInstalling || i.held != "" {
@@ -40,7 +38,7 @@ func (m *Manager) Install(s *store.Server, acceptEULA bool) {
 		{ID: "configure", Label: "Write eula.txt and server.properties", Status: "pending", Progress: -1},
 	})
 	i.setState(StateInstalling)
-	_ = m.st.SetInstallState(context.Background(), s.ID, store.InstallInstalling)
+	_ = m.st.SetInstallState(context.Background(), s.ID, InstallInstalling)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
@@ -57,13 +55,13 @@ func (m *Manager) Install(s *store.Server, acceptEULA bool) {
 			i.emit(Event{Type: "install", Install: append([]InstallStep(nil), i.install...)})
 			i.mu.Unlock()
 			i.note("\x1b[31mInstall failed:\x1b[0m %v", err)
-			_ = m.st.SetInstallResult(context.Background(), s.ID, store.InstallFailed, err.Error(), s.MCVersion, s.Build, s.JavaMajor, s.Launch)
+			_ = m.st.SetInstallResult(context.Background(), s.ID, InstallFailed, err.Error(), s.MCVersion, s.Build, s.JavaMajor, s.Launch)
 			i.setState(StateFailed)
 			m.log.Warn("install failed", "server", s.Name, "err", err)
 			return
 		}
 		launch, _ := json.Marshal(res.launch)
-		_ = m.st.SetInstallResult(context.Background(), s.ID, store.InstallInstalled, "", res.version, res.build, res.java, string(launch))
+		_ = m.st.SetInstallResult(context.Background(), s.ID, InstallInstalled, "", res.version, res.build, res.java, string(launch))
 		i.note("Installed %s %s (build %s). Press Start.", s.Software, res.version, res.build)
 		i.setState(StateStopped)
 	}()
@@ -75,7 +73,7 @@ type installResult struct {
 	launch         Launch
 }
 
-func (m *Manager) install(ctx context.Context, i *instance, s *store.Server, acceptEULA bool) (*installResult, error) {
+func (m *Manager) install(ctx context.Context, i *instance, s *Server, acceptEULA bool) (*installResult, error) {
 	base := m.apiURL(ctx)
 	dir := m.Dir(s.ID)
 	if err := os.MkdirAll(dir, 0o750); err != nil {

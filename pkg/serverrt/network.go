@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 
 	"github.com/Craterium/Craterium/pkg/configedit"
-	"github.com/Craterium/Craterium/internal/store"
 )
 
 // SetBehindProxy tells the manager that the built-in proxy fronts its servers:
@@ -36,7 +35,7 @@ func (m *Manager) ProxyProtocol(id string) bool {
 // bindLocal reports whether the server itself should listen on 127.0.0.1 only.
 // In a container it listens on every interface of its own network namespace;
 // Docker publishes the port on the host's 127.0.0.1 instead.
-func (m *Manager) bindLocal(s *store.Server) bool {
+func (m *Manager) bindLocal(s *Server) bool {
 	return m.isBehindProxy() && s.Runtime != "docker"
 }
 
@@ -68,7 +67,7 @@ func readProperty(dir, key string) string {
 
 // prepareNetwork applies the managed network settings before a start and
 // reports whether the server will expect a PROXY v2 header.
-func (m *Manager) prepareNetwork(s *store.Server) (bool, error) {
+func (m *Manager) prepareNetwork(s *Server) (bool, error) {
 	dir := m.Dir(s.ID)
 	behind := m.isBehindProxy()
 	if s.Kind != "proxy" {
@@ -100,7 +99,7 @@ func (m *Manager) prepareNetwork(s *store.Server) (bool, error) {
 // paperFamily are the softwares that read config/paper-global.yml (Paper 1.19+).
 var paperFamily = map[string]bool{"paper": true, "folia": true, "purpur": true, "pufferfish": true, "leaf": true}
 
-func paperGlobalConfig(s *store.Server) bool {
+func paperGlobalConfig(s *Server) bool {
 	if !paperFamily[s.Software] {
 		return false
 	}

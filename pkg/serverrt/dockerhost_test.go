@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/Craterium/Craterium/pkg/dockerapi"
-	"github.com/Craterium/Craterium/internal/store"
 )
 
 func TestSelfContainerID(t *testing.T) {
@@ -50,7 +49,7 @@ func TestHostPath(t *testing.T) {
 }
 
 func TestContainerNetworking(t *testing.T) {
-	s := &store.Server{ID: "abc", Runtime: "docker", Port: 30001, MemoryMB: 1024}
+	s := &Server{ID: "abc", Runtime: "docker", Port: 30001, MemoryMB: 1024}
 	isolated := DockerHost{Network: IsolatedNetwork}
 	shared := DockerHost{Network: SharedNetwork, Shared: true}
 	for _, c := range []struct {
@@ -100,7 +99,7 @@ func TestContainerNetworking(t *testing.T) {
 		t.Fatal(got)
 	}
 	// native servers are always on the panel's loopback
-	if got := m.BackendAddr(&store.Server{ID: "n", Runtime: "native", Port: 30002}); got != "127.0.0.1:30002" {
+	if got := m.BackendAddr(&Server{ID: "n", Runtime: "native", Port: 30002}); got != "127.0.0.1:30002" {
 		t.Fatal(got)
 	}
 }

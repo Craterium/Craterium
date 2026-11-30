@@ -18,8 +18,8 @@ import (
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/schedule"
-	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 // filesPanel is a panel with a local node, one installed server and two signed-in

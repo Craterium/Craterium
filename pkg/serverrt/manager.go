@@ -18,7 +18,6 @@ import (
 	"context"
 	"github.com/Craterium/Craterium/pkg/craterapi"
 	"github.com/Craterium/Craterium/pkg/dockerapi"
-	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/protocol"
 )
 
@@ -70,7 +69,7 @@ var (
 )
 
 type Manager struct {
-	st     *store.Store
+	st     Store
 	api    *craterapi.Client
 	log    *slog.Logger
 	dir    string // base folder: <data>/servers
@@ -116,7 +115,7 @@ type instance struct {
 }
 
 // New creates a manager. apiURL returns the Craterium API currently configured.
-func New(st *store.Store, api *craterapi.Client, log *slog.Logger, dataDir string, javas []protocol.JavaRuntime, apiURL func(context.Context) string) *Manager {
+func New(st Store, api *craterapi.Client, log *slog.Logger, dataDir string, javas []protocol.JavaRuntime, apiURL func(context.Context) string) *Manager {
 	m := &Manager{
 		st: st, api: api, log: log, dir: filepath.Join(dataDir, "servers"), runDir: filepath.Join(dataDir, "run"),
 		javas: javas, apiURL: apiURL,
@@ -256,20 +255,20 @@ func (m *Manager) Shutdown(keepRunning bool) {
 }
 
 // Restore sets states after a panel start and reconnects to servers that kept running.
-func (m *Manager) Restore(servers []*store.Server) {
+func (m *Manager) Restore(servers []*Server) {
 	for _, s := range servers {
 		i := m.inst(s.ID)
 		switch s.InstallState {
-		case store.InstallInstalled:
+		case InstallInstalled:
 			i.state = StateStopped
 			m.migrateLegacyMeta(s.ID)
 			m.adopt(s, i)
-		case store.InstallFailed:
+		case InstallFailed:
 			i.state = StateFailed
 		default:
 			// an install was interrupted by a restart
 			i.state = StateFailed
-			_ = m.st.SetInstallResult(context.Background(), s.ID, store.InstallFailed, "The install was interrupted by a panel restart. Reinstall to try again.",
+			_ = m.st.SetInstallResult(context.Background(), s.ID, InstallFailed, "The install was interrupted by a panel restart. Reinstall to try again.",
 				s.MCVersion, s.Build, s.JavaMajor, s.Launch)
 		}
 	}

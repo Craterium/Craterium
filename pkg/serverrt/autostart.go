@@ -4,8 +4,6 @@ import (
 	"context"
 	"sort"
 	"time"
-
-	"github.com/Craterium/Craterium/internal/store"
 )
 
 // autostartWait is how long Autostart waits for one server to come up before it
@@ -17,7 +15,7 @@ var autostartWait = 90 * time.Second
 // other: proxies first, then by name. Servers that are already running (they
 // kept running through a panel restart and were reconnected) are left alone.
 // Call it after Restore; it returns when all are started or ctx ends.
-func (m *Manager) Autostart(ctx context.Context, servers []*store.Server) {
+func (m *Manager) Autostart(ctx context.Context, servers []*Server) {
 	for _, s := range autostartOrder(servers) {
 		if ctx.Err() != nil {
 			return
@@ -38,10 +36,10 @@ func (m *Manager) Autostart(ctx context.Context, servers []*store.Server) {
 
 // autostartOrder returns the installed servers flagged for autostart, proxies
 // first (backends behind a user's Velocity register with it), then by name.
-func autostartOrder(servers []*store.Server) []*store.Server {
-	var todo []*store.Server
+func autostartOrder(servers []*Server) []*Server {
+	var todo []*Server
 	for _, s := range servers {
-		if s.Autostart && s.InstallState == store.InstallInstalled {
+		if s.Autostart && s.InstallState == InstallInstalled {
 			todo = append(todo, s)
 		}
 	}
