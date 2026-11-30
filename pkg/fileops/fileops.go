@@ -71,7 +71,9 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-func fail(code, format string, a ...any) error { return &Error{Code: code, Message: fmt.Sprintf(format, a...)} }
+func fail(code, format string, a ...any) error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, a...)}
+}
 
 // Classify turns an error from the files package or the OS into an *Error
 // with a message that names no host paths.

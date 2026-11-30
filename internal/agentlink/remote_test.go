@@ -159,7 +159,10 @@ func TestRemoteNode(t *testing.T) {
 	st.CreateServer(ctx, w, "")
 	agent.peer.Notify(ctx, nodeapi.NotifyInstallResult, nodeapi.InstallResult{ID: v.ID, State: "failed", Error: "boom"})
 	agent.peer.Notify(ctx, nodeapi.NotifyInstallResult, nodeapi.InstallResult{ID: w.ID, State: "failed", Error: "not yours"})
-	waitFor(t, func() bool { x, _ := st.Server(ctx, v.ID); return x.InstallState == "failed" && x.InstallError == "boom" })
+	waitFor(t, func() bool {
+		x, _ := st.Server(ctx, v.ID)
+		return x.InstallState == "failed" && x.InstallError == "boom"
+	})
 	if x, _ := st.Server(ctx, w.ID); x.InstallState != store.InstallInstalled {
 		t.Errorf("an agent changed another node's server: %+v", x)
 	}

@@ -10,8 +10,8 @@ import (
 
 	"github.com/Craterium/Craterium/internal/agentlink"
 	"github.com/Craterium/Craterium/internal/auth"
-	"github.com/Craterium/Craterium/pkg/hostinfo"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/hostinfo"
 	"github.com/Craterium/Craterium/pkg/protocol"
 )
 

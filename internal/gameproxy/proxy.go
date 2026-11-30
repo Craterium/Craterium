@@ -24,12 +24,12 @@ const (
 
 // Target is a server the proxy can route to.
 type Target struct {
-	ServerID      string
-	Name          string
-	Addr          string // backend address, e.g. 127.0.0.1:30001 (when Dial is nil)
+	ServerID string
+	Name     string
+	Addr     string // backend address, e.g. 127.0.0.1:30001 (when Dial is nil)
 	// Dial connects to the backend; for servers on remote nodes it opens a
 	// stream through the node's agent.
-	Dial func(ctx context.Context) (net.Conn, error)
+	Dial          func(ctx context.Context) (net.Conn, error)
 	State         string // running, starting, stopped, ...
 	Installed     bool
 	ProxyProtocol bool // the backend expects a PROXY v2 header

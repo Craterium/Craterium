@@ -11,8 +11,8 @@ import (
 
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/store"
-	"github.com/Craterium/Craterium/pkg/files"
 	"github.com/Craterium/Craterium/pkg/fileops"
+	"github.com/Craterium/Craterium/pkg/files"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -343,4 +343,3 @@ func (s *Server) putCoC(w http.ResponseWriter, r *http.Request) {
 		s.store.Audit(r.Context(), userFrom(r).ID, "coc.update", v.ID, fmt.Sprintf("enabled=%t languages=%s", in.Enabled, strings.Join(sortedKeys(in.Languages), ",")))
 	}
 }
-
