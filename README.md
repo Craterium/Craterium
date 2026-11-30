@@ -12,7 +12,13 @@ A self-hosted panel for running Minecraft servers on your own hardware.
 
 ## Run it (Docker)
 
-On a Linux server with Docker:
+On a Linux server with Docker, one line that asks for the ports:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Craterium/Craterium/main/install.sh | sudo sh
+```
+
+Or download and read it first, then pass the options:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Craterium/Craterium/main/install.sh -o install.sh

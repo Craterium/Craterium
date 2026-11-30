@@ -5,6 +5,9 @@
 #   less install.sh                       # read it first
 #   sudo sh install.sh --port 6493
 #
+# Or in one line; without options it asks for the ports interactively:
+#   curl -fsSL https://raw.githubusercontent.com/Craterium/Craterium/main/install.sh | sudo sh
+#
 # Options:
 #   --port N        web interface (and agents) port        default 8420
 #   --game-port N   Minecraft port for players             default 25565
@@ -29,6 +32,8 @@ URL=
 TRUSTED=127.0.0.1/32,::1/128
 VERSION=latest
 UNINSTALL=
+ASK=
+[ $# -eq 0 ] && ASK=1
 IMAGE=ghcr.io/craterium/craterium
 
 die() { printf 'craterium install: %s\n' "$*" >&2; exit 1; }
@@ -43,12 +48,30 @@ while [ $# -gt 0 ]; do
     --trusted-proxy) TRUSTED=${2:-}; shift 2 ;;
     --version) VERSION=${2:-}; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    --interactive) ASK=1; shift ;;
+    -h|--help) echo "see the top of https://github.com/Craterium/Craterium/blob/main/install.sh"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
 
 port_ok() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+
+# interactive questions read the terminal, so they also work with curl ... | sudo sh
+if [ -n "$ASK" ] && [ -z "$UNINSTALL" ] && { : </dev/tty; } 2>/dev/null; then
+  ask() { # ask QUESTION DEFAULT -> ANSWER
+    printf '%s [%s]: ' "$1" "$2" >/dev/tty
+    IFS= read -r a </dev/tty || a=
+    [ -n "$a" ] && printf '%s' "$a" || printf '%s' "$2"
+  }
+  echo "Craterium installer. Press Enter to keep the value in brackets." >/dev/tty
+  d=$PORT; while :; do PORT=$(ask "Web interface port" "$d"); port_ok "$PORT" && break; echo "  not a port number" >/dev/tty; done
+  d=$GAME_PORT; while :; do GAME_PORT=$(ask "Minecraft port for players" "$d"); port_ok "$GAME_PORT" && [ "$GAME_PORT" != "$PORT" ] && break; echo "  not a port number, or the same as the web port" >/dev/tty; done
+  URL=$(ask "Public URL behind a reverse proxy (empty for none), e.g. https://panel.example.com" "")
+  if [ -n "$URL" ]; then
+    TRUSTED=$(ask "IP of the reverse proxy (a proxy on this machine: keep the default)" "$TRUSTED")
+    case "$TRUSTED" in */*|*,*) ;; *:*) TRUSTED="$TRUSTED/128" ;; *) TRUSTED="$TRUSTED/32" ;; esac
+  fi
+fi
 port_ok "$PORT" || die "--port must be a port number"
 port_ok "$GAME_PORT" || die "--game-port must be a port number"
 [ "$PORT" != "$GAME_PORT" ] || die "--port and --game-port must differ"
