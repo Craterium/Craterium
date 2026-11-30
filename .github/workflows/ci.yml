@@ -29,7 +29,7 @@ jobs:
       - name: go mod tidy
         run: go mod tidy -diff
       - run: go vet ./...
-      # release targets with their own code paths (internal/hostinfo calls kernel32 on Windows)
+      # release targets with their own code paths (pkg/hostinfo calls kernel32 on Windows)
       - name: go vet (windows, darwin)
         run: |
           GOOS=windows GOARCH=amd64 go vet ./...

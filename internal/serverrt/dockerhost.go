@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Craterium/Craterium/internal/dockerapi"
+	"github.com/Craterium/Craterium/pkg/dockerapi"
 )
 
 // Networking of server containers (see docs/decisions.md, "Panel in Docker"):

@@ -16,7 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Craterium/Craterium/internal/backup"
-	"github.com/Craterium/Craterium/internal/s3"
+	"github.com/Craterium/Craterium/pkg/s3"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/store"
 )

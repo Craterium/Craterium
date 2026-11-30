@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Craterium/Craterium/internal/s3"
+	"github.com/Craterium/Craterium/pkg/s3"
 	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"
 )

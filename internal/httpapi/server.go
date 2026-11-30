@@ -21,7 +21,7 @@ import (
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
-	"github.com/Craterium/Craterium/internal/craterapi"
+	"github.com/Craterium/Craterium/pkg/craterapi"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/serverrt"
 	"github.com/Craterium/Craterium/internal/store"

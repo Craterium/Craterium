@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"context"
-	"github.com/Craterium/Craterium/internal/craterapi"
-	"github.com/Craterium/Craterium/internal/dockerapi"
+	"github.com/Craterium/Craterium/pkg/craterapi"
+	"github.com/Craterium/Craterium/pkg/dockerapi"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/protocol"
 )

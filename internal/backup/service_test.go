@@ -407,7 +407,7 @@ func TestRecoverInterruptedSwap(t *testing.T) {
 }
 
 // memS3 is an object store without auth checks, enough to see what the service
-// uploads, downloads and deletes (the client itself is tested in internal/s3).
+// uploads, downloads and deletes (the client itself is tested in pkg/s3).
 type memS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Craterium/Craterium/internal/dockerapi"
+	"github.com/Craterium/Craterium/pkg/dockerapi"
 	"github.com/Craterium/Craterium/internal/store"
 )
 

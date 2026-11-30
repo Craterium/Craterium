@@ -14,7 +14,7 @@ Run `make dev`, then open <http://localhost:5173/api/v1/dev/login> (user `dev`, 
 
 ## Files, config and Code of Conduct: done
 
-Backend (`internal/files`, `internal/configedit`, `internal/httpapi/files.go`) and UI (`FileManager`, `ConfigTab`, `CodeOfConduct`, `CodeEditor` in `web/src/lib/components`) are done and tested (Go tests plus a Playwright pass on a seeded server).
+Backend (`pkg/files`, `pkg/configedit`, `internal/httpapi/files.go`) and UI (`FileManager`, `ConfigTab`, `CodeOfConduct`, `CodeEditor` in `web/src/lib/components`) are done and tested (Go tests plus a Playwright pass on a seeded server).
 
 - YAML and TOML edits replace only the bytes of the edited value and are refused if anything else would change (`checkOnlyChanged`). The re-encoding risk noted here before is gone.
 - Monaco 0.57.0 is lazy-loaded via `#lib/monaco.ts`; only the contributions in `monaco-contribs.ts` and YAML/JSON/INI/shell plus a small TOML grammar are bundled. In 0.57 the package uses subpath exports (`monaco-editor/editor/editor.api`, `languages/definitions/*`); CSS files cannot be imported through them, use `features/codicon/register`.
@@ -29,7 +29,7 @@ Backend (`internal/files`, `internal/configedit`, `internal/httpapi/files.go`) a
 
 ## Backups and schedules: done
 
-Decisions are in docs/decisions.md ("Backups and schedules"). Code: `internal/backup` (archive, extractor, service, restore), `internal/schedule` (cron parser, scheduler), `internal/s3` (SigV4 client), `internal/httpapi/backups.go`, store migration 00007, `serverrt/hold.go` (Hold, Note, WaitStopped). UI: `BackupsTab`, `SchedulesTab`, the Backups section in Settings.
+Decisions are in docs/decisions.md ("Backups and schedules"). Code: `internal/backup` (archive, extractor, service, restore), `internal/schedule` (cron parser, scheduler), `pkg/s3` (SigV4 client), `internal/httpapi/backups.go`, store migration 00007, `serverrt/hold.go` (Hold, Note, WaitStopped). UI: `BackupsTab`, `SchedulesTab`, the Backups section in Settings.
 
 Tested: Go tests (archive round trip, traversal and symlink rejection, retention, S3 upload/restore against a fake server, SigV4 known answer, cron math incl. DST, missed runs, restart countdown, API roles), and by hand on a real Paper 1.21.11 server in Docker: live backup (save-off, "Saved the game", save-on; 253 MB in 3 s), restore while running (stop, safety backup, swap, start), scheduled restart with countdown.
 
@@ -104,7 +104,7 @@ Still open:
 ## After that (priority order)
 
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
-2. ~~Docker runtime~~ **done 2026-11-29** (`internal/dockerapi`, `serverrt/docker.go`; images in the separate repo Craterium/images, built weekly by CI). Open: publish the images once (run the workflow, make the `java` package public); re-pull images that are older than N days on start (today: only on install); Bedrock/UDP ports; Docker on remote nodes comes with the agent.
+2. ~~Docker runtime~~ **done 2026-11-29** (`pkg/dockerapi`, `serverrt/docker.go`; images in the separate repo Craterium/images, built weekly by CI). Open: publish the images once (run the workflow, make the `java` package public); re-pull images that are older than N days on start (today: only on install); Bedrock/UDP ports; Docker on remote nodes comes with the agent.
 3. **Agent** in a separate repo (`github.com/Craterium/Agent`, folder `F:\Zed\craterium\Agent` not created yet). The wire protocol is in `pkg/protocol`; the panel side is `internal/agentlink`. The agent should reuse the logic in `internal/serverrt` (extract it into a shared package first).
 4. ~~Backups and schedules~~ done 2026-11-29 (local node only; remote nodes need the agent).
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
@@ -132,7 +132,7 @@ Run the first release as a pre-release (`v0.1.0-rc.1`) to check the workflow bef
 - **Icons** come from the `web/icons` git submodule (Craterium/icons) through its sprites; run `git submodule update --init` (or `make icons`) after cloning. The five status glyphs are not in that repo, so they live in `web/static/brand/status/`. Render icons at multiples of 12 px only.
 - **Design rules:** pixel-brutalist and Minecraft-like. Flat surfaces, 2px borders, hard offset shadows. No hairlines, glows, gradients (except the slider track's hard color stop), blur, or animated logos.
 - **Tests:** `make check` runs go vet, Go tests, the third-party notices check and svelte-check. After changing Go or npm dependencies run `make notices` and commit `THIRD_PARTY_NOTICES.txt`; it fails on licenses that are not AGPL-compatible or not recognised (allow list in `tools/notices/main.go`). The end-to-end test in `internal/httpapi/flow_test.go` covers setup, TOTP login, nodes and a fake agent.
-- **Windows:** `x/sys` does not wrap `GetSystemTimes`/`GlobalMemoryStatusEx`, so `internal/hostinfo` calls kernel32 directly. Reconnected servers on Windows cannot receive console commands (no FIFO) and are killed instead of stopped gracefully.
+- **Windows:** `x/sys` does not wrap `GetSystemTimes`/`GlobalMemoryStatusEx`, so `pkg/hostinfo` calls kernel32 directly. Reconnected servers on Windows cannot receive console commands (no FIFO) and are killed instead of stopped gracefully.
 - **A force-killed panel leaves servers running on purpose** (they are reconnected next start). When testing, check `netstat -ano | grep :30000`.
 - **Dev mode** (`-dev`, `make dev`) seeds `dev` / `craterium-dev`, refuses non-localhost `public_url`, and exposes `/api/v1/dev/login`. Never expose it.
 - **Docker in this cloud sandbox:** start `dockerd` by hand; containers have no internet (the sandbox's HTTPS proxy is on the host loopback), so Paper's first start cannot download the Mojang jar. Copy `cache/`, `libraries/` and `versions/` from a native server of the same version. Other agents may run servers on host ports 30000+ at the same time. For image builds, see "Panel in Docker: status".

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/Craterium/Craterium/internal/configedit"
+	"github.com/Craterium/Craterium/pkg/configedit"
 	"github.com/Craterium/Craterium/internal/store"
 )
 
