@@ -24,6 +24,7 @@ import (
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/nodes"
+	"github.com/Craterium/Craterium/internal/players"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/internal/updater"
@@ -74,6 +75,9 @@ type Server struct {
 
 	addons *addons.Client // Modrinth and Hangar
 	images *addons.Images // their icons and description images, proxied
+
+	playerSvc *players.Service // the players tab (players.go)
+	heads     *players.Heads
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -84,7 +88,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 	ac := addons.New(version)
 	// the node that downloads a plugin introduces itself the same way
 	fileops.UserAgent = ac.UserAgent()
-	return &Server{
+	s := &Server{
 		cfg: cfg, store: st, hub: hub, log: log, version: version, ips: ips,
 		addons:     ac,
 		images:     addons.NewImages(ac.UserAgent()),
@@ -97,7 +101,10 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		ceremonies:   newCeremonyStore(),
 		totpSetup:    &pendingTOTP{m: map[string]pendingSecret{}},
 		netw:         newNetworkState(),
-	}, nil
+		heads:        players.NewHeads(),
+	}
+	s.playerSvc = s.newPlayers()
+	return s, nil
 }
 
 // SetupCode creates the one-time code needed to create the first admin. It is
@@ -234,6 +241,12 @@ func (s *Server) Handler() http.Handler {
 				r.Delete("/servers/{id}/schedules/{schedule}", s.deleteSchedule)
 				r.Post("/servers/{id}/schedules/{schedule}/run", s.runSchedule)
 			})
+			// players: everyone reads, admins and operators change (players.go)
+			r.Get("/servers/{id}/players", s.getPlayers)
+			r.Get("/servers/{id}/players/online", s.onlinePlayers)
+			r.Get("/players/{uuid}/head", s.playerHead)
+			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Post("/servers/{id}/players", s.changePlayers)
+			r.With(requireRole(store.RoleAdmin)).Put("/settings/player-skins", s.putPlayerSkins)
 			r.Get("/nodes", s.listNodes)
 			r.Get("/nodes/{id}", s.getNode)
 			r.Get("/nodes/{id}/metrics", s.nodeMetrics)

@@ -176,6 +176,8 @@ func run() error {
 	}, bk, log)
 	sched.Start(ctx)
 	srv.SetBackups(bk, sched)
+	// timed Minecraft bans of running servers are lifted by the panel
+	go srv.Players().Run(ctx, time.Minute)
 	upd := updater.New(st, log, version, dockerapi.SocketPath(cfg.LocalNode.DockerSocket))
 	upd.SetAgents(hub)
 	srv.SetUpdater(upd)

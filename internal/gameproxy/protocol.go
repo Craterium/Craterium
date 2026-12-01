@@ -253,3 +253,75 @@ func StatusResponse(protocol int32, motd string, online, max int) []byte {
 func LoginDisconnect(msg string) []byte {
 	return Frame(0x00, AppendString(nil, textJSON(msg)))
 }
+
+// ---- login start ----
+
+// MaxLoginStart bounds the Login Start packet (1.19 to 1.19.2 carry a signed
+// public key of up to a few KB).
+const MaxLoginStart = 1 << 14
+
+// LoginStart is the player's name and, from 1.19.1 on, the UUID of the
+// client's profile (the account UUID; offline-mode servers replace it with
+// the OfflinePlayer:<name> UUID).
+type LoginStart struct {
+	Name string
+	UUID string // "" when the client did not send one
+}
+
+// ParseLoginStart reads Login Start (packet 0x00 in the login state) as the
+// given protocol version lays it out.
+func ParseLoginStart(protocol int32, data []byte) (LoginStart, error) {
+	s := &sliceReader{b: data}
+	var ls LoginStart
+	var err error
+	if ls.Name, err = s.string(16); err != nil {
+		return ls, err
+	}
+	readUUID := func() error {
+		b, err := s.bytes(16)
+		if err != nil {
+			return err
+		}
+		h := fmt.Sprintf("%x", b)
+		ls.UUID = h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+		return nil
+	}
+	optional := func() (bool, error) {
+		b, err := s.ReadByte()
+		return b == 1, err
+	}
+	switch {
+	case protocol >= 764: // 1.20.2+: the UUID is always there
+		err = readUUID()
+	case protocol >= 761: // 1.19.3 to 1.20.1: optional UUID
+		var has bool
+		if has, err = optional(); err == nil && has {
+			err = readUUID()
+		}
+	case protocol >= 759: // 1.19 to 1.19.2: optional signature data, then (1.19.1+) an optional UUID
+		var has bool
+		if has, err = optional(); err != nil {
+			return ls, err
+		}
+		if has {
+			if _, err = s.bytes(8); err != nil { // key expiry
+				return ls, err
+			}
+			for range 2 { // public key, signature
+				n, err := ReadVarInt(s)
+				if err != nil || n < 0 {
+					return ls, errors.New("bad signature data")
+				}
+				if _, err = s.bytes(int(n)); err != nil {
+					return ls, err
+				}
+			}
+		}
+		if protocol >= 760 {
+			if has, err = optional(); err == nil && has {
+				err = readUUID()
+			}
+		}
+	}
+	return ls, err
+}

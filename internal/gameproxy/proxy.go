@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -86,16 +87,57 @@ type Proxy struct {
 	total    int
 	players  map[string]int       // forwarded logins per server
 	idleFrom map[string]time.Time // when a running server last had no players
+	// online are the players behind each forwarded login, per server and
+	// connection. Kept in memory only and without addresses.
+	online map[string]map[uint64]OnlinePlayer
+	connID uint64
 
 	now func() time.Time
+}
+
+// OnlinePlayer is a player the proxy forwards to a server right now.
+type OnlinePlayer struct {
+	Name string `json:"name"`
+	// UUID is what the client sent ("" before 1.19.1). Offline-mode servers
+	// use the OfflinePlayer:<name> UUID instead.
+	UUID     string    `json:"uuid"`
+	Since    time.Time `json:"since"`
+	Protocol int32     `json:"protocol"`
 }
 
 func New(dir Directory, bans Bans, log *slog.Logger) *Proxy {
 	return &Proxy{
 		dir: dir, bans: bans, log: log,
 		perIP: map[netip.Addr]int{}, players: map[string]int{}, idleFrom: map[string]time.Time{},
-		now: time.Now,
+		online: map[string]map[uint64]OnlinePlayer{},
+		now:    time.Now,
 	}
+}
+
+// Online lists the players the proxy forwards to serverID, oldest first. A
+// name that is connected twice (a second login the server will refuse or
+// that replaces the first) is listed once, with its newest connection.
+func (p *Proxy) Online(serverID string) []OnlinePlayer {
+	p.mu.Lock()
+	byName := map[string]OnlinePlayer{}
+	for _, pl := range p.online[serverID] {
+		k := strings.ToLower(pl.Name)
+		if cur, ok := byName[k]; !ok || pl.Since.After(cur.Since) {
+			byName[k] = pl
+		}
+	}
+	p.mu.Unlock()
+	out := make([]OnlinePlayer, 0, len(byName))
+	for _, pl := range byName {
+		out = append(out, pl)
+	}
+	slices.SortFunc(out, func(a, b OnlinePlayer) int {
+		if c := a.Since.Compare(b.Since); c != 0 {
+			return c
+		}
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return out
 }
 
 // Serve accepts players until ctx ends.
@@ -258,6 +300,20 @@ func (p *Proxy) answerStatus(conn net.Conn, br *bufio.Reader, hs Handshake, motd
 
 // forward connects the player to the backend and copies bytes both ways.
 func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort) {
+	// a login is followed by Login Start (name and UUID): read it for the
+	// online list, then pass it on unchanged
+	var loginStart []byte
+	var who LoginStart
+	if hs.Intent != IntentStatus {
+		pkt, err := ReadPacket(br, MaxLoginStart)
+		if err != nil {
+			return
+		}
+		loginStart = Frame(pkt.ID, pkt.Data)
+		if pkt.ID == 0x00 {
+			who, _ = ParseLoginStart(hs.Protocol, pkt.Data)
+		}
+	}
 	var backend net.Conn
 	var err error
 	if t.Dial != nil {
@@ -286,6 +342,7 @@ func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target,
 		hs.Intent = IntentLogin
 	}
 	head = append(head, hs.Encode()...)
+	head = append(head, loginStart...)
 	if n := br.Buffered(); n > 0 {
 		b, _ := br.Peek(n)
 		head = append(head, b...)
@@ -296,8 +353,8 @@ func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target,
 	_ = conn.SetDeadline(time.Time{})
 
 	if hs.Intent == IntentLogin {
-		p.playerJoined(t.ServerID)
-		defer p.playerLeft(t.ServerID)
+		id := p.playerJoined(t.ServerID, who, hs.Protocol)
+		defer p.playerLeft(t.ServerID, id)
 	}
 	done := make(chan struct{}, 2)
 	go func() { io.Copy(backend, conn); closeWrite(backend); done <- struct{}{} }()
@@ -318,15 +375,31 @@ func closeWrite(c net.Conn) {
 	}
 }
 
-func (p *Proxy) playerJoined(id string) {
+// playerJoined counts a forwarded login and, when Login Start named the
+// player, lists them as online. It returns the connection's id for playerLeft.
+func (p *Proxy) playerJoined(id string, who LoginStart, protocol int32) uint64 {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.players[id]++
 	delete(p.idleFrom, id)
-	p.mu.Unlock()
+	p.connID++
+	if who.Name != "" {
+		if p.online[id] == nil {
+			p.online[id] = map[uint64]OnlinePlayer{}
+		}
+		p.online[id][p.connID] = OnlinePlayer{Name: who.Name, UUID: who.UUID, Since: p.now().UTC(), Protocol: protocol}
+	}
+	return p.connID
 }
 
-func (p *Proxy) playerLeft(id string) {
+func (p *Proxy) playerLeft(id string, conn uint64) {
 	p.mu.Lock()
+	if m := p.online[id]; m != nil {
+		delete(m, conn)
+		if len(m) == 0 {
+			delete(p.online, id)
+		}
+	}
 	if p.players[id]--; p.players[id] <= 0 {
 		delete(p.players, id)
 		p.idleFrom[id] = p.now()

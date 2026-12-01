@@ -28,6 +28,7 @@ func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *ht
 	p := gameproxy.New(src, src, log.With("component", "proxy"))
 	p.Limbo, p.LimboSupports = limbo.Run, limbo.Supports
 	srv.SetProxy(src, p.Players)
+	srv.SetOnlinePlayers(p.Online)
 
 	ln, err := net.Listen("tcp", cfg.Proxy.Addr)
 	if err != nil {

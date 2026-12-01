@@ -259,6 +259,7 @@ func TestNoProxyHeaderWhenBackendDoesNotExpectIt(t *testing.T) {
 	addr, _ := startProxy(t, dir, fakeBans{})
 	c := dial(t, addr)
 	c.Write(Handshake{Protocol: 765, Host: "a.example.com", Port: 25565, Intent: IntentLogin}.Encode())
+	c.Write(loginStart("Steve"))
 	c.Write([]byte("END"))
 	if got := <-be.got; bytes.HasPrefix(got, proxyV2Sig) {
 		t.Fatal("PROXY header sent to a backend that does not expect it")
@@ -401,7 +402,7 @@ func TestIdleStop(t *testing.T) {
 	p := New(dir, fakeBans{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	now := time.Unix(1_800_000_000, 0)
 	p.now = func() time.Time { return now }
-	p.playerJoined("s3") // someone is playing on C
+	conn := p.playerJoined("s3", LoginStart{Name: "Alex"}, 773) // someone is playing on C
 
 	p.stopIdle() // first sight: idle clock starts
 	now = now.Add(29 * time.Minute)
@@ -415,7 +416,7 @@ func TestIdleStop(t *testing.T) {
 		t.Fatalf("stops: %v (only the sleeping, empty server should stop)", dir.stops)
 	}
 	// the last player leaving restarts the clock
-	p.playerLeft("s3")
+	p.playerLeft("s3", conn)
 	now = now.Add(29 * time.Minute)
 	p.stopIdle()
 	if len(dir.stops) != 1 {
