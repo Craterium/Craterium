@@ -183,6 +183,13 @@
     }
   }
 
+  // inside a Crafty install the folder name is enough; the full path is the tooltip
+  function shortPath(c: Candidate): string {
+    if (c.upload_id) return 'Uploaded zip';
+    if (c.crafty_root && c.path.startsWith(c.crafty_root + '/')) return c.path.slice(c.crafty_root.length + 1);
+    return c.path;
+  }
+
   const segments = 24;
   const pct = $derived(total ? Math.min(1, sent / total) : 0);
 </script>
@@ -317,7 +324,7 @@
         </div>
 
         <div class="field">
-          <span>Memory <strong class="mono">{mb(memory)}</strong>{#if c.memory_mb}<span class="muted"> · Crafty gave it {mb(c.memory_mb)}</span>{/if}</span>
+          <span>Memory: <strong class="mono">{mb(memory)}</strong>{#if c.memory_mb}&nbsp;· Crafty gave it {mb(c.memory_mb)}{/if}</span>
           <input
             type="range"
             min="512"
@@ -393,7 +400,10 @@
       <button role="tab" aria-selected={tab === 'folder'} class:on={tab === 'folder'} onclick={() => (tab = 'folder')}>Folder</button>
       <button role="tab" aria-selected={tab === 'zip'} class:on={tab === 'zip'} onclick={() => (tab = 'zip')}>Zip upload</button>
     </div>
-    <p class="note small remote"><Icon name="info" /> Imports go to <strong>{localNode?.name ?? 'this machine'}</strong>, the panel host's own node. Importing onto remote nodes is not supported yet.</p>
+    <p class="note small remote">
+      <Icon name="info" />
+      <span>Imports go to <strong>{localNode?.name ?? 'this machine'}</strong>, the panel host's own node. Importing onto remote nodes is not supported yet.</span>
+    </p>
 
     {#if tab === 'crafty'}
       {#if loading}
@@ -504,7 +514,7 @@
     <Icon name={c.kind === 'proxy' ? 'network' : 'server'} size={36} duotone />
     <div class="title">
       <strong>{c.name}</strong>
-      <span class="small muted path">{c.upload_id ? 'Uploaded zip' : c.path}</span>
+      <span class="small muted path" title={c.path}>{shortPath(c)}</span>
       {#if c.problem}<span class="small problem">{c.problem}</span>{/if}
     </div>
     <div class="meta">
@@ -668,6 +678,29 @@
       grid-row: 3;
     }
   }
+  @media (max-width: 640px) {
+    .install {
+      padding: var(--crt-space-3);
+    }
+    .install-head > :global(.icon),
+    .cand > :global(.icon) {
+      display: none;
+    }
+    .cand {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding: var(--crt-space-3);
+    }
+    .cand .meta {
+      grid-column: 1 / -1;
+    }
+    .cand .state {
+      grid-column: 1;
+    }
+    .cand > .btn {
+      grid-column: 2;
+      grid-row: 3;
+    }
+  }
 
   .tag {
     padding: 0 6px;
@@ -729,9 +762,6 @@
   @media (max-width: 1100px) {
     .layout {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .summary {
-      order: -1;
     }
   }
   .form {
@@ -805,6 +835,47 @@
     cursor: not-allowed;
     border-style: dashed;
   }
+  /* chunky pixel slider, as in the create wizard: hard color stop, no blending */
+  input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 24px;
+    background: transparent;
+    cursor: pointer;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 12px;
+    background: linear-gradient(to right, var(--crt-accent) var(--pct), var(--crt-surface-3) var(--pct));
+    border: 2px solid var(--crt-border-strong);
+    border-radius: var(--crt-radius-sm);
+  }
+  input[type='range']::-moz-range-track {
+    height: 8px;
+    background: var(--crt-surface-3);
+    border: 2px solid var(--crt-border-strong);
+  }
+  input[type='range']::-moz-range-progress {
+    height: 8px;
+    background: var(--crt-accent);
+  }
+  input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 24px;
+    height: 24px;
+    margin-top: -8px;
+    background: var(--crt-text);
+    border: 2px solid var(--crt-bg);
+    border-radius: var(--crt-radius-sm);
+    box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.5);
+  }
+  input[type='range']::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    background: var(--crt-text);
+    border: 2px solid var(--crt-bg);
+    border-radius: var(--crt-radius-sm);
+  }
   input.bad {
     border-color: var(--crt-status-error);
   }
@@ -877,9 +948,11 @@
     min-height: 52px;
   }
 
-  .summary {
-    position: sticky;
-    top: var(--crt-space-5);
+  @media (min-width: 1101px) {
+    .summary {
+      position: sticky;
+      top: var(--crt-space-5);
+    }
   }
   .summary h3 {
     margin: 0;

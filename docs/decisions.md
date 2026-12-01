@@ -32,6 +32,8 @@ Decisions made with the maintainer on 2026-11-11. "v1" means the first usable re
   - `local_node.keep_servers_running = false` stops servers together with the panel instead.
 - While a server installs, a step-by-step progress screen shows lookup, Java, download (with progress), checksum, installer and configure. After a fresh install, a "ready" card offers a Start button.
 
+- **Importing existing servers** (2026-12-01): Servers, Import takes a Crafty Controller 4 install (its `crafty.sqlite` read from a temporary copy, or its `servers/` folder scanned), any server folder on the panel host, or a zip upload. Admin only and audited, since it reads host folders; `/`, system folders, a home folder and anything overlapping the panel's data dir are refused. The source is only read (os.Root; symlinks copied only when they stay inside), a server whose world is locked (`session.lock` held) is refused, and softer signs (port answers, Crafty says running) need a confirmation. The import keeps the server's own jar (marked installed, so it is never reinstalled over the world) or downloads a fresh jar through the normal install. Local node only for now. The panel in Docker sees host folders only when mounted: `install.sh --import-dir PATH` mounts them read-only at the same path.
+
 ## Networking: built-in proxy (no Velocity needed)
 
 - The panel runs a Minecraft **Java proxy** on `:25565` that routes by the handshake hostname. **Hostnames are free-form per server**, so there is no wildcard requirement.

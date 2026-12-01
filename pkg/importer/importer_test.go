@@ -62,7 +62,8 @@ func TestDetectSoftware(t *testing.T) {
 		java                        int
 	}{
 		{"vanilla", func(t *testing.T, d string) {
-			jar(t, d, "server.jar", "net.minecraft.bundler.Main", "26.3", 25)
+			// the real bundler jar also has META-INF/versions.list, like Paper's
+			jar(t, d, "server.jar", "net.minecraft.bundler.Main", "26.3", 25, "META-INF/versions.list", "META-INF/libraries.list")
 			write(t, d, "server.properties", props(25565))
 		}, "vanilla", "26.3", "server.jar", "", 25},
 		{"vanilla-old", func(t *testing.T, d string) {

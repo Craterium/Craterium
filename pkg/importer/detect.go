@@ -499,7 +499,8 @@ func jarSoftware(ji *jarInfo, c *Candidate, ev func(string)) {
 		if strings.Contains(strings.ToLower(ji.title), "waterfall") {
 			c.Software = "waterfall"
 		}
-	case strings.HasPrefix(main, "io.papermc.paperclip.") || ji.files["META-INF/versions.list"]:
+	case strings.HasPrefix(main, "io.papermc.paperclip.") || strings.HasPrefix(main, "com.destroystokyo.paperclip."):
+		// (vanilla's bundler has META-INF/versions.list too, so only the main class counts)
 		c.Software = "paper"
 		if ji.files["org/purpurmc/"] || strings.Contains(strings.ToLower(c.Jar), "purpur") {
 			c.Software = "purpur"
