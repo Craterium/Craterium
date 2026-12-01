@@ -146,7 +146,7 @@
                 <span class="muted small block">{ago(b.created_at)}</span>
               </td>
               <td data-label="Kind"><span class="tag" class:safety={b.kind === 'safety'}>{kindLabel[b.kind]}</span></td>
-              <td data-label="Note" class="note">{b.note || '–'}</td>
+              <td data-label="Note" class="note-cell">{b.note || '–'}</td>
               <td data-label="Size" class="mono">{b.status === 'done' ? bytes(b.size) : '–'}</td>
               <td data-label="Where">{b.storage.map((s) => (s === 'local' ? diskLabel : 'S3')).join(' + ') || '–'}</td>
               <td data-label="Status">
@@ -324,7 +324,8 @@
     font-size: var(--crt-type-code-size);
     white-space: nowrap;
   }
-  .note {
+  /* not .note: that global class is a bordered flex notice and broke the cell */
+  .note-cell {
     max-width: 240px;
     overflow-wrap: break-word;
   }

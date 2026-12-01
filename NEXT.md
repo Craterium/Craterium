@@ -21,8 +21,11 @@ Backend (`pkg/files`, `pkg/configedit`, `internal/httpapi/files.go`) and UI (`Fi
 - Monocraft 4.2 (OFL) is in `web/static/fonts` for in-game previews.
 - `Start` re-applies `server-port`, since the raw editor can change it.
 
+**Config tab, 2026-12-01:** two-column form with search, a "changed" filter, per-field undo and a sticky save bar (Ctrl+S). Schemas carry optional hints (`widget`: slider, duration, port, seed, segmented; `unit`, `slider_max`, `wide`, numeric `options` for special values, option `icon`, section `preview`: server-list, chunks, spawn), checked when `pkg/configedit` loads. server.properties shows a server-list entry with icon upload (cropped to 64×64 PNG in the browser, saved as `server-icon.png` through the files API), a chunk diagram and a spawn/border sketch.
+
 **Still open here:**
 
+- **Remote nodes build the config form on the agent** (`fileops.OpConfigDoc`), so the new hints, previews and ranges only show there once the agent is rebuilt against this `pkg/configedit`. An older agent sends plain fields; the UI falls back to plain controls.
 - **Code of Conduct format is unverified** against a real 1.21.9+ server (no Paper download in the environment it was built in). Check `codeofconduct/<lang>.txt`, the fallback order and whether § codes render, then drop "Approximate" from the preview caption if it matches.
 - **Viewers can read every file**, including secrets (Velocity forwarding secret, DB passwords in plugin configs). That follows the "viewers read" decision; revisit with per-server permissions.
 - A symlink inside a server folder that points at `.craterium` would expose it to the file API. Only the server process can create one today (native runtime = same user anyway); the Docker runtime should close this.

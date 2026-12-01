@@ -34,22 +34,40 @@ export interface ConfigListed {
   plugin: boolean;
 }
 
+// Hints come from the curated schemas (pkg/configedit/schemas, see doc.go).
+// Every hint is optional: an older agent on a remote node may not send them.
+export interface ConfigOption {
+  value: string;
+  label: string;
+  /** segmented widget: an icon name, or level-0 to level-3 for a strength meter */
+  icon?: string;
+}
+
 export interface ConfigField {
   key: string;
   label: string;
   help?: string;
   type: 'bool' | 'int' | 'float' | 'string' | 'enum';
-  widget?: 'slider' | 'motd' | 'secret' | string;
-  options?: { value: string; label: string }[];
+  widget?: 'slider' | 'duration' | 'port' | 'seed' | 'segmented' | 'motd' | 'secret' | string;
+  /** enum: the choices; numbers: names for special values (0 = "Never") */
+  options?: ConfigOption[];
   min?: number;
   max?: number;
   step?: number;
+  /** a slider's track ends here; larger values up to max can be typed */
+  slider_max?: number;
+  /** chunks, blocks, ms, s, min, ticks, ... */
+  unit?: string;
+  /** spans both form columns */
+  wide?: boolean;
   managed?: boolean;
   value: unknown;
 }
 
 export interface ConfigSection {
   title: string;
+  /** a visual aid for this section: server-list, chunks or spawn */
+  preview?: string;
   fields: ConfigField[];
 }
 

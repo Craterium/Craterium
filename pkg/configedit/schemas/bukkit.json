@@ -11,7 +11,7 @@
       "fields": [
         { "key": "settings.allow-end", "label": "Allow the End", "type": "bool" },
         { "key": "settings.warn-on-overload", "label": "Warn when overloaded", "type": "bool" },
-        { "key": "settings.connection-throttle", "label": "Connection throttle (ms)", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 60000, "help": "Minimum time between logins from the same IP. -1 turns it off; use it behind a proxy." },
+        { "key": "settings.connection-throttle", "label": "Connection throttle", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 60000, "help": "Minimum time between logins from the same IP. -1 turns it off; use it behind a proxy." },
         { "key": "settings.shutdown-message", "label": "Shutdown message", "type": "string" }
       ]
     },

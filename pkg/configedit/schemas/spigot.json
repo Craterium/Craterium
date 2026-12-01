@@ -11,7 +11,7 @@
       "fields": [
         { "key": "settings.bungeecord", "label": "BungeeCord mode", "type": "bool", "help": "Turn on when this server runs behind BungeeCord or Velocity with legacy forwarding." },
         { "key": "settings.restart-on-crash", "label": "Restart on crash", "type": "bool", "help": "Craterium shows crashes already; leave this off unless you set a restart script." },
-        { "key": "settings.timeout-time", "label": "Watchdog timeout (s)", "type": "int", "widget": "duration", "unit": "s", "min": 10, "max": 600 },
+        { "key": "settings.timeout-time", "label": "Watchdog timeout", "type": "int", "widget": "duration", "unit": "s", "min": 10, "max": 600 },
         { "key": "settings.save-user-cache-on-stop-only", "label": "Save user cache only on stop", "type": "bool" },
         { "key": "commands.log", "label": "Log commands", "type": "bool" },
         { "key": "commands.tab-complete", "label": "Tab completion", "type": "int", "options": [{ "value": "-1", "label": "Off" }, { "value": "0", "label": "All" }], "min": -1, "max": 10, "help": "-1 turns tab completion of commands off." }
@@ -42,7 +42,7 @@
       "fields": [
         { "key": "world-settings.default.merge-radius.item", "label": "Item merge radius", "type": "float", "widget": "slider", "unit": "blocks", "min": 0, "max": 10, "step": 0.5 },
         { "key": "world-settings.default.merge-radius.exp", "label": "XP merge radius", "type": "float", "widget": "slider", "unit": "blocks", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 10, "step": 0.5 },
-        { "key": "world-settings.default.mob-spawn-range", "label": "Mob spawn range (chunks)", "type": "int", "widget": "slider", "unit": "chunks", "min": 1, "max": 16 }
+        { "key": "world-settings.default.mob-spawn-range", "label": "Mob spawn range", "type": "int", "widget": "slider", "unit": "chunks", "min": 1, "max": 16 }
       ]
     }
   ]

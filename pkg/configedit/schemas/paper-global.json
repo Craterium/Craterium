@@ -26,8 +26,8 @@
     {
       "title": "Watchdog",
       "fields": [
-        { "key": "watchdog.early-warning-delay", "label": "Warn after (ms)", "type": "int", "widget": "duration", "unit": "ms", "min": 1000, "max": 600000 },
-        { "key": "watchdog.early-warning-every", "label": "Repeat every (ms)", "type": "int", "widget": "duration", "unit": "ms", "min": 1000, "max": 600000 }
+        { "key": "watchdog.early-warning-delay", "label": "Warn after", "type": "int", "widget": "duration", "unit": "ms", "min": 1000, "max": 600000 },
+        { "key": "watchdog.early-warning-every", "label": "Repeat every", "type": "int", "widget": "duration", "unit": "ms", "min": 1000, "max": 600000 }
       ]
     },
     {

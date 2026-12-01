@@ -32,9 +32,9 @@
       "fields": [
         { "key": "advanced.compression-threshold", "label": "Compression threshold", "type": "int", "unit": "bytes", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 65535 },
         { "key": "advanced.compression-level", "label": "Compression level", "type": "int", "widget": "slider", "options": [{ "value": "-1", "label": "Default" }], "min": -1, "max": 9 },
-        { "key": "advanced.login-ratelimit", "label": "Login rate limit (ms)", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "0", "label": "Off" }], "min": 0, "max": 60000 },
-        { "key": "advanced.connection-timeout", "label": "Connection timeout (ms)", "type": "int", "widget": "duration", "unit": "ms", "min": 100, "max": 600000 },
-        { "key": "advanced.read-timeout", "label": "Read timeout (ms)", "type": "int", "widget": "duration", "unit": "ms", "min": 100, "max": 600000 },
+        { "key": "advanced.login-ratelimit", "label": "Login rate limit", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "0", "label": "Off" }], "min": 0, "max": 60000 },
+        { "key": "advanced.connection-timeout", "label": "Connection timeout", "type": "int", "widget": "duration", "unit": "ms", "min": 100, "max": 600000 },
+        { "key": "advanced.read-timeout", "label": "Read timeout", "type": "int", "widget": "duration", "unit": "ms", "min": 100, "max": 600000 },
         { "key": "advanced.haproxy-protocol", "label": "PROXY protocol", "type": "bool" },
         { "key": "advanced.tcp-fast-open", "label": "TCP fast open", "type": "bool" }
       ]
