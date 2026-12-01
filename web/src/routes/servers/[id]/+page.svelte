@@ -22,11 +22,13 @@
   import BackupsTab from '#lib/components/BackupsTab.svelte';
   import SchedulesTab from '#lib/components/SchedulesTab.svelte';
   import StatsTab from '#lib/components/StatsTab.svelte';
+  import PluginsTab from '#lib/components/PluginsTab.svelte';
+  import { addonLabel } from '#lib/plugins.ts';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'stats' | 'settings';
+  type Tab = 'console' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'settings';
   let tab = $state<Tab>('console');
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
@@ -34,7 +36,7 @@
   // a remote node keeps the backups of its servers on its own disk
   const remote = $derived(!!node && !node.local);
   const hasFiles = $derived(!!server && server.install_state === 'installed');
-  const wide = $derived(tab === 'files' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules');
+  const wide = $derived(tab === 'files' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules' || tab === 'plugins');
 
   // settings form
   let fName = $state('');
@@ -165,6 +167,9 @@
       <button role="tab" aria-selected={tab === 'config'} class:on={tab === 'config'} onclick={() => (tab = 'config')}>
         <Icon name="sliders" /> Config
       </button>
+      <button role="tab" aria-selected={tab === 'plugins'} class:on={tab === 'plugins'} onclick={() => (tab = 'plugins')}>
+        <Icon name={addonLabel(server.software) === 'Mods' ? 'mods' : 'plugin'} /> {addonLabel(server.software)}
+      </button>
       {#if server.kind !== 'proxy'}
         <button role="tab" aria-selected={tab === 'coc'} class:on={tab === 'coc'} onclick={() => (tab = 'coc')}>
           <Icon name="shield" /> Code of Conduct
@@ -235,6 +240,8 @@
         <BackupsTab serverID={server.id} running={isUp(server.state)} nodeName={remote ? server.node_name : ''} />
       {:else if tab === 'schedules'}
         <SchedulesTab serverID={server.id} isProxy={server.kind === 'proxy'} />
+      {:else if tab === 'plugins'}
+        <PluginsTab serverID={server.id} running={isUp(server.state)} />
       {:else if tab === 'stats'}
         <StatsTab serverID={server.id} running={isUp(server.state)} />
       {:else}
