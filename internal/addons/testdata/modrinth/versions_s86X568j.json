@@ -1,0 +1,98 @@
+[
+ {
+  "game_versions": [
+   "26.1",
+   "26.1.1",
+   "26.1.2",
+   "26.2",
+   "26.3"
+  ],
+  "loaders": [
+   "folia",
+   "paper"
+  ],
+  "environment": "client_or_server_prefers_both",
+  "id": "tLk074dt",
+  "project_id": "s86X568j",
+  "author_id": "nfBsvT1J",
+  "featured": false,
+  "name": "Chunky Border 1.2.75",
+  "version_number": "1.2.75",
+  "changelog_url": null,
+  "date_published": "2026-11-04T03:02:46.685062Z",
+  "downloads": 2752,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "Vu1pqfRV",
+    "hashes": {
+     "sha1": "bdfee3ea1f4d550a9b8e22970a1908da4a39d9a0",
+     "sha512": "5904063cfbccddb058bcb115dca6b1713807b4b409df0dd2d1b24bc91dbe931d126d6eea1fa904395e1a4e45c904ae7f496f82f8bdf7f745e651f3fd51ebae96"
+    },
+    "url": "https://cdn.modrinth.com/data/s86X568j/versions/tLk074dt/ChunkyBorder-Paper-1.2.75.jar",
+    "filename": "ChunkyBorder-Paper-1.2.75.jar",
+    "primary": true,
+    "size": 123650,
+    "file_type": null
+   }
+  ],
+  "dependencies": [
+   {
+    "version_id": null,
+    "project_id": "fALzjamp",
+    "file_name": null,
+    "dependency_type": "required"
+   }
+  ]
+ },
+ {
+  "game_versions": [
+   "26.1",
+   "26.1.1",
+   "26.1.2",
+   "26.2",
+   "26.3"
+  ],
+  "loaders": [
+   "bukkit",
+   "spigot"
+  ],
+  "environment": "client_or_server_prefers_both",
+  "id": "sDz2iIOx",
+  "project_id": "s86X568j",
+  "author_id": "nfBsvT1J",
+  "featured": false,
+  "name": "Chunky Border 1.2.75",
+  "version_number": "1.2.75",
+  "changelog_url": null,
+  "date_published": "2026-11-04T03:02:27.144924Z",
+  "downloads": 112,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "8xfEua1F",
+    "hashes": {
+     "sha1": "45c447ff6bec2723e05bac0ac6de872e7550cddd",
+     "sha512": "2a96d09c73f6ab24228bd0a631a461361f4e84a98eccc4761cd16de220be86550b12636927ec3e7bb7bed31bc37ffe8b71bb185d1a8ffa374eb93ffcaa541d8d"
+    },
+    "url": "https://cdn.modrinth.com/data/s86X568j/versions/sDz2iIOx/ChunkyBorder-Bukkit-1.2.75.jar",
+    "filename": "ChunkyBorder-Bukkit-1.2.75.jar",
+    "primary": true,
+    "size": 121244,
+    "file_type": null
+   }
+  ],
+  "dependencies": [
+   {
+    "version_id": null,
+    "project_id": "fALzjamp",
+    "file_name": null,
+    "dependency_type": "required"
+   }
+  ]
+ }
+]

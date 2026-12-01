@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/Craterium/Craterium/internal/addons"
 	"github.com/Craterium/Craterium/internal/agentlink"
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/backup"
@@ -28,6 +29,7 @@ import (
 	"github.com/Craterium/Craterium/internal/updater"
 	"github.com/Craterium/Craterium/internal/webui"
 	"github.com/Craterium/Craterium/pkg/craterapi"
+	"github.com/Craterium/Craterium/pkg/fileops"
 	"github.com/Craterium/Craterium/pkg/nodeapi"
 	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
@@ -69,6 +71,9 @@ type Server struct {
 
 	bk    *backup.Service     // nil without a local node
 	sched *schedule.Scheduler // nil without a local node
+
+	addons *addons.Client // Modrinth and Hangar
+	images *addons.Images // their icons and description images, proxied
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -76,8 +81,13 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 	if err != nil {
 		return nil, err
 	}
+	ac := addons.New(version)
+	// the node that downloads a plugin introduces itself the same way
+	fileops.UserAgent = ac.UserAgent()
 	return &Server{
 		cfg: cfg, store: st, hub: hub, log: log, version: version, ips: ips,
+		addons:     ac,
+		images:     addons.NewImages(ac.UserAgent()),
 		api:        craterapi.New(version),
 		loginLimit: auth.NewLimiter(10, 30*time.Second),
 		// an account over all addresses: 100 tries, then one every 10 s
@@ -186,8 +196,19 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/config", s.listConfig)
 			r.Get("/servers/{id}/config/doc", s.configDoc)
 			r.Get("/servers/{id}/coc", s.getCoC)
+			// plugins and mods: everyone browses; installing, updating, toggling and
+			// removing follow the file-write rule (canWriteFiles)
+			r.Get("/servers/{id}/addons", s.addonInfo)
+			r.Get("/servers/{id}/addons/search", s.addonSearch)
+			r.Get("/servers/{id}/addons/project", s.addonProject)
+			r.Get("/servers/{id}/addons/versions", s.addonVersions)
+			r.Get("/servers/{id}/addons/installed", s.addonInstalled)
+			r.Get("/addons/image", s.images.ServeHTTP)
 			r.Group(func(r chi.Router) {
 				r.Use(requireRole(store.RoleAdmin, store.RoleOperator))
+				r.Post("/servers/{id}/addons/install", s.addonInstall)
+				r.Post("/servers/{id}/addons/toggle", s.addonToggle)
+				r.Post("/servers/{id}/addons/remove", s.addonRemove)
 				r.Put("/servers/{id}/files/content", s.writeFile)
 				r.Post("/servers/{id}/files/upload", s.uploadFile)
 				for _, a := range []string{"mkdir", "create", "rename", "delete", "extract", "compress"} {

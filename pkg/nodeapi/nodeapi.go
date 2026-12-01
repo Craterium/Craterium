@@ -15,7 +15,8 @@
 //	server.command   Command             → nothing
 //	server.note      Note                → nothing
 //	stream.open      StreamOpen          → UploadResult for uploads, else nothing; answered when the stream is done
-//	files.op         FilesOp             → the operation's result (pkg/fileops)
+//	files.op         FilesOp             → the operation's result (pkg/fileops; addons.* downloads and
+//	                                       manages plugin and mod jars on the node, see fileops/addons.go)
 //	agent.update     AgentUpdate         → AgentUpdateResult (the agent restarts after answering)
 //	backup.archive   BackupArchive       → backupfs.ArchiveResult (answered when the archive is written)
 //	backup.s3upload  BackupUpload        → nothing (answered when the upload is done)
