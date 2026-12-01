@@ -269,6 +269,7 @@ func (s *Server) Handler() http.Handler {
 				r.Delete("/servers/{id}/backups/{backup}", s.deleteBackup)
 
 				r.Post("/servers", s.createServer)
+				s.importRoutes(r)
 				r.Patch("/servers/{id}", s.updateServer)
 				r.Delete("/servers/{id}", s.deleteServer)
 				r.Post("/servers/{id}/reinstall", s.reinstallServer)
