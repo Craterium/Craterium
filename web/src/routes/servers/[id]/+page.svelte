@@ -412,8 +412,8 @@
   .tabs button {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 14px;
+    gap: 6px;
+    padding: 8px 10px;
     margin-bottom: -2px;
     font: inherit;
     font-weight: 600;
@@ -423,6 +423,19 @@
     border-bottom: 0;
     border-radius: var(--crt-radius-md) var(--crt-radius-md) 0 0;
     cursor: pointer;
+  }
+  /* ten tabs: below wide screens the icons go, so every label fits without
+     scrolling; where even that is too wide they wrap (phones keep scrolling) */
+  @media (max-width: 1540px) and (min-width: 701px) {
+    .tabs button :global(svg) {
+      display: none;
+    }
+  }
+  @media (max-width: 1300px) and (min-width: 701px) {
+    .tabs {
+      flex-wrap: wrap;
+      overflow-x: visible;
+    }
   }
   .tabs button.on {
     color: var(--crt-text);
