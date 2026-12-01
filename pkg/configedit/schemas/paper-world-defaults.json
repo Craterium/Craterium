@@ -17,7 +17,7 @@
       "title": "Performance",
       "fields": [
         { "key": "environment.optimize-explosions", "label": "Optimize explosions", "type": "bool" },
-        { "key": "collisions.max-entity-collisions", "label": "Max entity collisions", "type": "int", "min": 0, "max": 64 },
+        { "key": "collisions.max-entity-collisions", "label": "Max entity collisions", "type": "int", "widget": "slider", "unit": "entities", "min": 0, "max": 64 },
         { "key": "chunks.max-auto-save-chunks-per-tick", "label": "Max autosave chunks per tick", "type": "int", "min": 1, "max": 1000 },
         { "key": "chunks.prevent-moving-into-unloaded-chunks", "label": "Block moving into unloaded chunks", "type": "bool" },
         { "key": "hopper.disable-move-event", "label": "Skip hopper move events", "type": "bool", "help": "Faster hoppers, but plugins cannot see items moving." },
@@ -27,8 +27,8 @@
     {
       "title": "Tick rates",
       "fields": [
-        { "key": "tick-rates.grass-spread", "label": "Grass spread", "type": "int", "min": 1, "max": 100 },
-        { "key": "tick-rates.container-update", "label": "Container update", "type": "int", "min": 1, "max": 100 }
+        { "key": "tick-rates.grass-spread", "label": "Grass spread", "type": "int", "widget": "slider", "unit": "ticks", "min": 1, "max": 100 },
+        { "key": "tick-rates.container-update", "label": "Container update", "type": "int", "widget": "slider", "unit": "ticks", "min": 1, "max": 100 }
       ]
     }
   ]

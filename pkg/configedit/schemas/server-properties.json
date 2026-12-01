@@ -9,9 +9,10 @@
   "sections": [
     {
       "title": "Look and feel",
+      "preview": "server-list",
       "fields": [
-        { "key": "motd", "label": "Message of the day", "type": "string", "widget": "motd", "help": "Shown in the multiplayer server list, two lines at most. Type color codes with &, e.g. &aGreen; they are saved as § codes." },
-        { "key": "max-players", "label": "Max players", "type": "int", "min": 1, "max": 1000, "help": "How many players can be online at once." },
+        { "key": "motd", "label": "Message of the day", "type": "string", "widget": "motd", "wide": true, "help": "Shown in the multiplayer server list, two lines at most. Type color codes with &, e.g. &aGreen; they are saved as § codes." },
+        { "key": "max-players", "label": "Max players", "type": "int", "min": 1, "max": 1000, "widget": "slider", "slider_max": 200, "unit": "players", "help": "How many players can be online at once." },
         { "key": "hide-online-players", "label": "Hide online players", "type": "bool", "help": "Do not show the player list in the server list." },
         { "key": "enable-status", "label": "Show in server list", "type": "bool", "help": "Answer server list pings. Off makes the server appear offline in the list." }
       ]
@@ -19,36 +20,43 @@
     {
       "title": "Gameplay",
       "fields": [
-        { "key": "gamemode", "label": "Game mode", "type": "enum", "options": [{ "value": "survival", "label": "Survival" }, { "value": "creative", "label": "Creative" }, { "value": "adventure", "label": "Adventure" }, { "value": "spectator", "label": "Spectator" }] },
+        { "key": "gamemode", "label": "Game mode", "type": "enum", "widget": "segmented", "options": [{ "value": "survival", "label": "Survival", "icon": "heart" }, { "value": "creative", "label": "Creative", "icon": "layers" }, { "value": "adventure", "label": "Adventure", "icon": "map" }, { "value": "spectator", "label": "Spectator", "icon": "eye" }] },
+        { "key": "difficulty", "label": "Difficulty", "type": "enum", "widget": "segmented", "options": [{ "value": "peaceful", "label": "Peaceful", "icon": "level-0" }, { "value": "easy", "label": "Easy", "icon": "level-1" }, { "value": "normal", "label": "Normal", "icon": "level-2" }, { "value": "hard", "label": "Hard", "icon": "level-3" }] },
         { "key": "force-gamemode", "label": "Force game mode", "type": "bool", "help": "Put players into the default game mode every time they join." },
-        { "key": "difficulty", "label": "Difficulty", "type": "enum", "options": [{ "value": "peaceful", "label": "Peaceful" }, { "value": "easy", "label": "Easy" }, { "value": "normal", "label": "Normal" }, { "value": "hard", "label": "Hard" }] },
         { "key": "hardcore", "label": "Hardcore", "type": "bool", "help": "Players are set to spectator when they die. Difficulty is locked to hard." },
         { "key": "pvp", "label": "PvP", "type": "bool", "help": "Players can damage each other. In newer versions this is a game rule instead." },
         { "key": "allow-flight", "label": "Allow flight", "type": "bool", "help": "Do not kick players who fly in survival, e.g. with mods or plugins." },
-        { "key": "spawn-protection", "label": "Spawn protection radius", "type": "int", "min": 0, "max": 128, "help": "Non-operators cannot build within this many blocks of spawn. 0 turns it off." },
+        { "key": "allow-nether", "label": "Allow the Nether", "type": "bool" },
         { "key": "enable-command-block", "label": "Command blocks", "type": "bool" },
-        { "key": "player-idle-timeout", "label": "Kick idle players after (minutes)", "type": "int", "min": 0, "max": 1440, "help": "0 never kicks." }
+        { "key": "spawn-monsters", "label": "Spawn monsters", "type": "bool" },
+        { "key": "spawn-animals", "label": "Spawn animals", "type": "bool" },
+        { "key": "spawn-npcs", "label": "Spawn villagers", "type": "bool" },
+        { "key": "player-idle-timeout", "label": "Kick idle players after", "type": "int", "min": 0, "max": 1440, "widget": "duration", "unit": "min", "options": [{ "value": "0", "label": "Never" }], "help": "Minutes without input before a player is kicked." }
       ]
     },
     {
       "title": "World",
+      "preview": "spawn",
       "fields": [
         { "key": "level-name", "label": "World folder", "type": "string", "help": "Name of the world folder. Changing it creates or loads a different world." },
-        { "key": "level-seed", "label": "Seed", "type": "string", "help": "Only used when a new world is generated. Empty means random." },
-        { "key": "level-type", "label": "World type", "type": "enum", "options": [{ "value": "minecraft:normal", "label": "Normal" }, { "value": "minecraft:flat", "label": "Superflat" }, { "value": "minecraft:large_biomes", "label": "Large biomes" }, { "value": "minecraft:amplified", "label": "Amplified" }], "help": "Only used when a new world is generated." },
+        { "key": "level-seed", "label": "Seed", "type": "string", "widget": "seed", "help": "Only used when a new world is generated. Empty means random." },
+        { "key": "level-type", "label": "World type", "type": "enum", "widget": "segmented", "wide": true, "options": [{ "value": "minecraft:normal", "label": "Normal", "icon": "world" }, { "value": "minecraft:flat", "label": "Superflat", "icon": "minus" }, { "value": "minecraft:large_biomes", "label": "Large biomes", "icon": "maximize" }, { "value": "minecraft:amplified", "label": "Amplified", "icon": "arrow-up" }], "help": "Only used when a new world is generated." },
         { "key": "generate-structures", "label": "Generate structures", "type": "bool", "help": "Villages, temples and so on, for newly generated chunks." },
-        { "key": "max-world-size", "label": "World border radius", "type": "int", "min": 1, "max": 29999984 }
+        { "key": "spawn-protection", "label": "Spawn protection radius", "type": "int", "min": 0, "max": 128, "widget": "slider", "slider_max": 64, "unit": "blocks", "options": [{ "value": "0", "label": "Off" }], "help": "Non-operators cannot build this close to spawn. Has no effect while no one is an operator." },
+        { "key": "max-world-size", "label": "World border radius", "type": "int", "min": 1, "max": 29999984, "unit": "blocks", "options": [{ "value": "29999984", "label": "Maximum" }], "help": "How far from 0,0 the world reaches in each direction." }
       ]
     },
     {
       "title": "Performance",
+      "preview": "chunks",
       "fields": [
-        { "key": "view-distance", "label": "View distance (chunks)", "type": "int", "min": 3, "max": 32, "widget": "slider", "help": "How far players can see. Biggest impact on RAM and CPU. 8 to 10 suits most servers." },
-        { "key": "simulation-distance", "label": "Simulation distance (chunks)", "type": "int", "min": 3, "max": 32, "widget": "slider", "help": "How far from players mobs move and crops grow." },
-        { "key": "network-compression-threshold", "label": "Network compression threshold", "type": "int", "min": -1, "max": 65535, "help": "Packets larger than this many bytes are compressed. -1 turns compression off." },
-        { "key": "max-tick-time", "label": "Watchdog timeout (ms)", "type": "int", "min": -1, "max": 600000, "help": "The server stops itself if a single tick takes longer. -1 turns it off." },
-        { "key": "sync-chunk-writes", "label": "Synchronous chunk writes", "type": "bool" },
-        { "key": "rate-limit", "label": "Packet rate limit", "type": "int", "min": 0, "max": 100000, "help": "Kick players who send more packets per second. 0 turns it off." }
+        { "key": "view-distance", "label": "View distance", "type": "int", "min": 3, "max": 32, "widget": "slider", "unit": "chunks", "help": "How far players can see. Biggest impact on RAM and CPU. 8 to 10 suits most servers." },
+        { "key": "simulation-distance", "label": "Simulation distance", "type": "int", "min": 3, "max": 32, "widget": "slider", "unit": "chunks", "help": "How far from players mobs move and crops grow." },
+        { "key": "entity-broadcast-range-percentage", "label": "Entity render range", "type": "int", "min": 10, "max": 1000, "widget": "slider", "slider_max": 500, "step": 10, "unit": "%", "help": "How far away players see other entities, relative to the default. Lower saves bandwidth." },
+        { "key": "network-compression-threshold", "label": "Network compression threshold", "type": "int", "min": -1, "max": 65535, "unit": "bytes", "options": [{ "value": "-1", "label": "Off" }, { "value": "256", "label": "Default" }], "help": "Packets larger than this are compressed." },
+        { "key": "max-tick-time", "label": "Watchdog timeout", "type": "int", "min": -1, "max": 600000, "widget": "duration", "unit": "ms", "options": [{ "value": "-1", "label": "Off" }], "help": "The server stops itself if a single tick takes longer." },
+        { "key": "rate-limit", "label": "Packet rate limit", "type": "int", "min": 0, "max": 100000, "unit": "packets/s", "options": [{ "value": "0", "label": "Off" }], "help": "Kick players who send more packets per second." },
+        { "key": "sync-chunk-writes", "label": "Synchronous chunk writes", "type": "bool", "help": "Safer on crashes, slower on slow disks." }
       ]
     },
     {
@@ -59,23 +67,34 @@
         { "key": "enforce-whitelist", "label": "Enforce whitelist", "type": "bool", "help": "Kick players who are not on the whitelist when it is reloaded." },
         { "key": "enforce-secure-profile", "label": "Enforce secure chat", "type": "bool", "help": "Only allow players with Mojang-signed chat keys." },
         { "key": "prevent-proxy-connections", "label": "Block VPN connections", "type": "bool", "help": "Kick players whose IP differs from the one Mojang saw at login." },
-        { "key": "op-permission-level", "label": "Operator level", "type": "enum", "options": [{ "value": "1", "label": "1: bypass spawn protection" }, { "value": "2", "label": "2: cheat commands" }, { "value": "3", "label": "3: kick and ban" }, { "value": "4", "label": "4: everything" }] },
-        { "key": "accepts-transfers", "label": "Accept transfers", "type": "bool", "help": "Allow players to be transferred here from other servers." }
+        { "key": "accepts-transfers", "label": "Accept transfers", "type": "bool", "help": "Allow players to be transferred here from other servers." },
+        { "key": "op-permission-level", "label": "Operator level", "type": "enum", "wide": true, "widget": "segmented", "options": [{ "value": "1", "label": "1: bypass spawn protection" }, { "value": "2", "label": "2: cheat commands" }, { "value": "3", "label": "3: kick and ban" }, { "value": "4", "label": "4: everything" }], "help": "What /op grants by default." }
+      ]
+    },
+    {
+      "title": "Remote access",
+      "fields": [
+        { "key": "enable-rcon", "label": "RCON", "type": "bool", "help": "Remote console over TCP. It listens on the server's address, which is 127.0.0.1 behind Craterium's proxy." },
+        { "key": "rcon.port", "label": "RCON port", "type": "int", "widget": "port", "min": 1, "max": 65535 },
+        { "key": "rcon.password", "label": "RCON password", "type": "string", "widget": "secret", "help": "RCON stays off while this is empty." },
+        { "key": "broadcast-rcon-to-ops", "label": "Show RCON commands to operators", "type": "bool" },
+        { "key": "enable-query", "label": "Query", "type": "bool", "help": "GameSpy4 query over UDP, used by some server lists." },
+        { "key": "query.port", "label": "Query port", "type": "int", "widget": "port", "min": 1, "max": 65535, "help": "UDP. It may equal the game port." }
       ]
     },
     {
       "title": "Resource pack",
       "fields": [
-        { "key": "resource-pack", "label": "Resource pack URL", "type": "string" },
+        { "key": "resource-pack", "label": "Resource pack URL", "type": "string", "wide": true },
         { "key": "resource-pack-sha1", "label": "SHA-1 of the pack", "type": "string" },
         { "key": "require-resource-pack", "label": "Require the pack", "type": "bool", "help": "Kick players who decline it." },
-        { "key": "resource-pack-prompt", "label": "Prompt text", "type": "string" }
+        { "key": "resource-pack-prompt", "label": "Prompt text", "type": "string", "wide": true }
       ]
     },
     {
       "title": "Managed by Craterium",
       "fields": [
-        { "key": "server-port", "label": "Port", "type": "int", "managed": true, "help": "Assigned by Craterium. Players connect through the hostname." },
+        { "key": "server-port", "label": "Port", "type": "int", "widget": "port", "min": 1, "max": 65535, "managed": true, "help": "Assigned by Craterium. Players connect through the hostname." },
         { "key": "server-ip", "label": "Listen address", "type": "string", "managed": true, "help": "127.0.0.1 while Craterium's proxy is on, so players can only reach the server through it." },
         { "key": "enable-code-of-conduct", "label": "Code of Conduct", "type": "bool", "managed": true, "help": "Edit it in the Code of Conduct tab." }
       ]

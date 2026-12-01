@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,29 +16,68 @@ import (
 //go:embed schemas/*.json
 var schemaFS embed.FS
 
+// Option is one choice of an enum. On int and float fields, options name
+// special values instead (e.g. 0 = "Never"); any number in range stays valid.
 type Option struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
+	// Icon is a hint for the segmented widget: an icon name from web/icons, or
+	// "level-0" to "level-3" for a small strength meter.
+	Icon string `json:"icon,omitempty"`
 }
 
-// Field is one form control. Value is filled from the file.
+// Field is one form control. Value is filled from the file. Everything after
+// Type is an optional hint; schemas without them still work.
 type Field struct {
-	Key     string   `json:"key"`
-	Label   string   `json:"label"`
-	Help    string   `json:"help,omitempty"`
-	Type    string   `json:"type"` // bool, int, float, string, enum
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Help  string `json:"help,omitempty"`
+	Type  string `json:"type"` // bool, int, float, string, enum
+	// Widget picks a richer control, see widgets.
 	Widget  string   `json:"widget,omitempty"`
 	Options []Option `json:"options,omitempty"`
-	Min     *float64 `json:"min,omitempty"`
-	Max     *float64 `json:"max,omitempty"`
-	Step    *float64 `json:"step,omitempty"`
-	Managed bool     `json:"managed,omitempty"`
-	Value   any      `json:"value"`
+	// Min and Max are enforced on save; Step is a UI hint.
+	Min  *float64 `json:"min,omitempty"`
+	Max  *float64 `json:"max,omitempty"`
+	Step *float64 `json:"step,omitempty"`
+	// SliderMax ends a slider's track below Max: the common range is easy to
+	// drag, larger values can still be typed (e.g. max-players).
+	SliderMax *float64 `json:"slider_max,omitempty"`
+	// Unit is shown next to numbers; the duration widget converts from it.
+	Unit string `json:"unit,omitempty"`
+	// Wide makes the field span both columns of the form.
+	Wide    bool `json:"wide,omitempty"`
+	Managed bool `json:"managed,omitempty"`
+	Value   any  `json:"value"`
+}
+
+// widgets maps each widget name to the field types it works with.
+var widgets = map[string][]string{
+	"motd":      {"string"},       // Minecraft § text with a server list preview
+	"secret":    {"string"},       // hidden until revealed
+	"seed":      {"string"},       // world seed with a random button
+	"slider":    {"int", "float"}, // needs min and max
+	"duration":  {"int", "float"}, // needs a time unit; shown as e.g. "1 h 30 min"
+	"port":      {"int"},          // 1 to 65535, warns about clashes
+	"segmented": {"enum"},         // buttons instead of a select, for a few options
+}
+
+// durationUnits are the units the duration widget understands.
+var durationUnits = map[string]bool{"ticks": true, "ms": true, "s": true, "min": true}
+
+// previews are visual aids a section can show next to its fields; the
+// frontend reads the keys it needs from the form values.
+var previews = map[string]bool{
+	"server-list": true, // motd, max-players, hide-online-players, server icon
+	"chunks":      true, // view-distance, simulation-distance
+	"spawn":       true, // spawn-protection, max-world-size
 }
 
 type Section struct {
-	Title  string  `json:"title"`
-	Fields []Field `json:"fields"`
+	Title string `json:"title"`
+	// Preview names a visual aid shown in this section, see previews.
+	Preview string  `json:"preview,omitempty"`
+	Fields  []Field `json:"fields"`
 }
 
 // Schema is a curated form for one config file (see schemas/).
@@ -61,10 +101,97 @@ var schemas = func() map[string]*Schema {
 		if err := json.Unmarshal(b, &s); err != nil {
 			panic(fmt.Sprintf("schema %s: %v", e.Name(), err))
 		}
+		if err := checkSchema(&s); err != nil {
+			panic(fmt.Sprintf("schema %s: %v", e.Name(), err))
+		}
 		out[s.File] = &s
 	}
 	return out
 }()
+
+// checkSchema catches mistakes in a curated schema when the package loads, so a
+// typo in a hint fails every test instead of showing a broken control.
+func checkSchema(s *Schema) error {
+	seen := map[string]bool{}
+	for _, sec := range s.Sections {
+		if sec.Preview != "" && !previews[sec.Preview] {
+			return fmt.Errorf("section %q: unknown preview %q", sec.Title, sec.Preview)
+		}
+		for _, f := range sec.Fields {
+			if err := checkField(f); err != nil {
+				return fmt.Errorf("%s: %w", f.Key, err)
+			}
+			if seen[f.Key] {
+				return fmt.Errorf("%s: listed twice", f.Key)
+			}
+			seen[f.Key] = true
+		}
+	}
+	return nil
+}
+
+func checkField(f Field) error {
+	numeric := f.Type == "int" || f.Type == "float"
+	switch f.Type {
+	case "bool", "int", "float", "string":
+	case "enum":
+		if len(f.Options) == 0 {
+			return errors.New("enum without options")
+		}
+	default:
+		return fmt.Errorf("unknown type %q", f.Type)
+	}
+	if f.Widget != "" {
+		types, ok := widgets[f.Widget]
+		if !ok {
+			return fmt.Errorf("unknown widget %q", f.Widget)
+		}
+		if !slices.Contains(types, f.Type) {
+			return fmt.Errorf("widget %q does not fit type %s", f.Widget, f.Type)
+		}
+	}
+	if !numeric && (f.Min != nil || f.Max != nil || f.Step != nil || f.SliderMax != nil) {
+		return errors.New("min, max, step and slider_max are for numbers")
+	}
+	if f.Min != nil && f.Max != nil && *f.Min > *f.Max {
+		return errors.New("min is above max")
+	}
+	if f.Step != nil && *f.Step <= 0 {
+		return errors.New("step must be positive")
+	}
+	switch f.Widget {
+	case "slider":
+		if f.Min == nil || f.Max == nil {
+			return errors.New("a slider needs min and max")
+		}
+	case "duration":
+		if !durationUnits[f.Unit] {
+			return fmt.Errorf("duration needs a unit (ticks, ms, s, min), got %q", f.Unit)
+		}
+	case "port":
+		if f.Min == nil || f.Max == nil || *f.Min < 1 || *f.Max > 65535 {
+			return errors.New("a port needs min >= 1 and max <= 65535")
+		}
+	}
+	if f.SliderMax != nil && (f.Widget != "slider" || *f.SliderMax <= *f.Min || *f.SliderMax > *f.Max) {
+		return errors.New("slider_max must lie between min and max of a slider")
+	}
+	for _, o := range f.Options {
+		switch {
+		case numeric:
+			n, err := strconv.ParseFloat(o.Value, 64)
+			if err != nil {
+				return fmt.Errorf("option %q is not a number", o.Value)
+			}
+			if (f.Min != nil && n < *f.Min) || (f.Max != nil && n > *f.Max) {
+				return fmt.Errorf("option %q is out of range", o.Value)
+			}
+		case f.Type != "enum":
+			return errors.New("options are for enums and numbers")
+		}
+	}
+	return nil
+}
 
 // SchemaFor returns the curated schema for a root-relative path, if any.
 func SchemaFor(p string) *Schema { return schemas[p] }
@@ -140,7 +267,7 @@ func Build(p string, b []byte) (*Doc, error) {
 	if s := SchemaFor(p); s != nil {
 		doc.Title, doc.Description, doc.Curated, doc.Enhanced = s.Title, s.Description, true, s.Enhanced
 		for _, sec := range s.Sections {
-			out := Section{Title: sec.Title}
+			out := Section{Title: sec.Title, Preview: sec.Preview}
 			for _, f := range sec.Fields {
 				v, ok := byKey[f.Key]
 				if !ok {
