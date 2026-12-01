@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ampToSection, parseCodes } from '#lib/mctext.ts';
+  import { onDestroy } from 'svelte';
+  import { colorOf, layout, parse, sameStyle, widthOf, type Ch } from '#lib/motd.ts';
 
   // An entry of the in-game multiplayer list. text may use & or § codes; only
   // the first two lines show, as in game. icon is a data: URL of the 64×64
@@ -11,6 +12,44 @@
     players,
     offline = false,
   }: { text: string; name?: string; icon?: string; players?: { online: number; max: number }; offline?: boolean } = $props();
+
+  // wrapped as the client wraps it: rows past the second are cut off
+  const doc = $derived(parse(text));
+  const lay = $derived(layout(doc));
+  const rows = $derived(
+    lay.rows.slice(0, 2).map((row) => {
+      const runs: { chars: Ch[] }[] = [];
+      for (const i of row) {
+        const last = runs.at(-1);
+        if (last && sameStyle(last.chars[0].st, doc[i].st)) last.chars.push(doc[i]);
+        else runs.push({ chars: [doc[i]] });
+      }
+      return runs;
+    }),
+  );
+
+  // obfuscated text: random characters of the same width, every few frames
+  const pools = new Map<number, string[]>();
+  for (let cp = 33; cp < 127; cp++) {
+    const ch = String.fromCharCode(cp);
+    const w = widthOf(ch);
+    if (!pools.has(w)) pools.set(w, []);
+    pools.get(w)!.push(ch);
+  }
+  const scramble = (ch: string) => {
+    const pool = pools.get(widthOf(ch)) ?? pools.get(6)!;
+    return pool[Math.floor(Math.random() * pool.length)];
+  };
+  let tick = $state(0);
+  const obf = $derived(doc.some((x) => x.st.k));
+  let timer: ReturnType<typeof setInterval> | undefined;
+  $effect(() => {
+    clearInterval(timer);
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (obf && !still) timer = setInterval(() => tick++, 80);
+  });
+  onDestroy(() => clearInterval(timer));
+  const show = (chars: Ch[], _t: number) => chars.map((x) => (x.st.k ? scramble(x.ch) : x.ch)).join('');
 </script>
 
 <div class="motd" aria-label="Preview">
@@ -38,21 +77,25 @@
     {#if offline}
       <div class="motd-line"><span style:color="#AA0000">Can't connect to server</span></div>
     {:else}
-      {#each ampToSection(text).split('\n').slice(0, 2) as line}
+      {#each rows as runs}
         <div class="motd-line">
-          {#each parseCodes(line) as seg}
-            <span style:color={seg.color} class:b={seg.bold} class:i={seg.italic} class:u={seg.underline} class:s={seg.strike}
-              >{seg.obfuscated ? seg.text.replace(/\S/g, '▒') : seg.text}</span
+          {#each runs as r}
+            <span style:color={colorOf(r.chars[0].st)} class:b={r.chars[0].st.b} class:i={r.chars[0].st.i} class:u={r.chars[0].st.u} class:s={r.chars[0].st.s}
+              >{r.chars[0].st.k ? show(r.chars, tick) : r.chars.map((x) => x.ch).join('')}</span
             >
           {/each}
         </div>
       {/each}
+      {#if lay.hidden.size}
+        <span class="motd-cut" title="The server list wraps long lines and shows two rows">Cut off in game: {lay.hidden.size} {lay.hidden.size === 1 ? 'character' : 'characters'}</span>
+      {/if}
     {/if}
   </div>
 </div>
 
 <style>
   .motd {
+    position: relative;
     display: flex;
     gap: 6px;
     max-width: 620px;
@@ -114,6 +157,17 @@
   .motd-line {
     white-space: pre;
     overflow: hidden;
+  }
+  .motd-cut {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    padding: 0 6px;
+    font-family: var(--crt-font-ui);
+    font-size: 12px;
+    line-height: 18px;
+    color: #fff;
+    background: #aa0000;
   }
   .b {
     font-weight: 700;

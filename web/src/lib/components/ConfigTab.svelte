@@ -2,10 +2,11 @@
   import { get, message, type Server } from '#lib/api.ts';
   import { untrack } from 'svelte';
   import { files, type ConfigDoc, type ConfigField, type ConfigListed, type ConfigSection } from '#lib/files.ts';
-  import { ampToSection, mcColors, sectionToAmp } from '#lib/mctext.ts';
+  import { ampToSection, sectionToAmp } from '#lib/mctext.ts';
   import { fieldError, matches, randomSeed, sameValue } from '#lib/configform.ts';
   import MotdPreview from '#lib/components/MotdPreview.svelte';
   import ChunkPreview from '#lib/components/config/ChunkPreview.svelte';
+  import MotdEditor from '#lib/components/config/MotdEditor.svelte';
   import NumberField from '#lib/components/config/NumberField.svelte';
   import Segmented from '#lib/components/config/Segmented.svelte';
   import ServerIcon from '#lib/components/config/ServerIcon.svelte';
@@ -170,28 +171,6 @@
   const has = (...keys: string[]) => keys.every((k) => k in values);
   const wide = (f: ConfigField) => f.wide || f.widget === 'motd';
 
-  // MOTD helpers: insert a & code where the cursor is
-  const motdCodes: { code: string; label: string; color?: string; text?: string }[] = [
-    ...Object.entries(mcColors).map(([c, color]) => ({ code: c, color, label: `Color ${c}` })),
-    { code: 'l', text: 'B', label: 'Bold' },
-    { code: 'o', text: 'I', label: 'Italic' },
-    { code: 'n', text: 'U', label: 'Underline' },
-    { code: 'm', text: 'S', label: 'Strikethrough' },
-    { code: 'k', text: '?', label: 'Obfuscated' },
-    { code: 'r', text: 'R', label: 'Reset' },
-  ];
-  function insertCode(f: ConfigField, code: string) {
-    const ta = document.getElementById(fieldID(f.key)) as HTMLTextAreaElement | null;
-    const cur = String(values[f.key] ?? '');
-    const at = ta?.selectionStart ?? cur.length;
-    const end = ta?.selectionEnd ?? at;
-    values[f.key] = cur.slice(0, at) + '&' + code + cur.slice(end);
-    requestAnimationFrame(() => {
-      ta?.focus();
-      ta?.setSelectionRange(at + 2, at + 2);
-    });
-  }
-  const motdLines = (k: string) => String(values[k] ?? '').split(/\n|\\n/).length;
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -244,15 +223,7 @@
       {:else if f.type === 'int' || f.type === 'float'}
         <NumberField {f} {id} bind:value={values[f.key]} disabled={locked} warning={portWarnings[f.key]} describedby={hintID} />
       {:else if f.widget === 'motd'}
-        <textarea {id} rows="2" maxlength="512" spellcheck="false" disabled={locked} aria-describedby={hintID} bind:value={values[f.key]}></textarea>
-        {#if !locked}
-          <div class="codes" role="toolbar" aria-label="Insert a color or format code">
-            {#each motdCodes as c (c.code)}
-              <button type="button" title="{c.label} (&{c.code})" aria-label={c.label} style:--sw={c.color} class:sw={!!c.color} onclick={() => insertCode(f, c.code)}>{c.text ?? ''}</button>
-            {/each}
-          </div>
-        {/if}
-        {#if motdLines(f.key) > 2}<span class="warn small">Only the first two lines show in the server list.</span>{/if}
+        <MotdEditor {id} bind:value={values[f.key]} disabled={locked} describedby={hintID} />
       {:else if f.widget === 'secret'}
         <div class="inline">
           <input {id} type={reveal[f.key] ? 'text' : 'password'} autocomplete="off" spellcheck="false" bind:value={values[f.key]} disabled={locked} aria-describedby={hintID} />
@@ -684,8 +655,7 @@
   }
   .fld input[type='text'],
   .fld input[type='password'],
-  .fld select,
-  .fld textarea {
+  .fld select {
     width: 100%;
     min-height: 40px;
     padding: 6px 10px;
@@ -700,15 +670,8 @@
     font-size: var(--crt-type-code-size);
     letter-spacing: 0;
   }
-  .fld textarea {
-    font-family: 'Monocraft', var(--crt-font-mono);
-    font-variant-ligatures: none;
-    font-size: var(--crt-type-code-size);
-    resize: vertical;
-  }
   .fld input:focus,
-  .fld select:focus,
-  .fld textarea:focus {
+  .fld select:focus {
     outline: 0;
     border-color: var(--crt-focus);
   }
@@ -728,10 +691,6 @@
   .inline .btn {
     flex: none;
   }
-  .warn {
-    color: var(--crt-status-starting);
-  }
-
   /* booleans: tiles in the grid, switch first */
   .tile {
     display: flex;
@@ -768,35 +727,6 @@
     gap: 4px;
     align-items: center;
     flex: none;
-  }
-
-  /* MOTD code buttons */
-  .codes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .codes button {
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    font: inherit;
-    font-family: 'Monocraft', var(--crt-font-mono);
-    font-size: 12px;
-    line-height: 20px;
-    color: var(--crt-text);
-    background: var(--crt-surface-2);
-    border: 2px solid var(--crt-border-strong);
-    border-radius: 0;
-    cursor: pointer;
-  }
-  .codes button.sw {
-    background: var(--sw);
-  }
-  .codes button:hover {
-    border-color: var(--crt-text);
-    transform: translate(-1px, -1px);
-    box-shadow: 2px 2px 0 0 var(--crt-border-strong);
   }
 
   /* save bar: sticks to the bottom of the screen while there is something to save */
