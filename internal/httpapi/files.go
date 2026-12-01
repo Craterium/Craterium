@@ -144,6 +144,7 @@ func (s *Server) writeFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.op(w, r, rt, v, fileops.OpWrite, in, nil) {
 		s.store.Audit(r.Context(), userFrom(r).ID, "file.write", v.ID, in.Path)
+		s.netw.limits.forget(v.ID) // max-players may have changed
 	}
 }
 
@@ -305,6 +306,7 @@ func (s *Server) putConfigDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.op(w, r, rt, v, fileops.OpConfigPut, in, map[string]any{"can_write": true}) {
 		s.store.Audit(r.Context(), userFrom(r).ID, "config.update", v.ID, in.Path+": "+strings.Join(sortedKeys(in.Values), ", "))
+		s.netw.limits.forget(v.ID) // max-players may have changed
 	}
 }
 

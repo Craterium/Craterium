@@ -29,6 +29,7 @@ type filesPanel struct {
 	admin, viewer *testPanel
 	id, dir       string
 	st            *store.Store
+	srv           *Server
 }
 
 func newFilesPanel(t *testing.T) *filesPanel {
@@ -95,7 +96,7 @@ func newFilesPanel(t *testing.T) *filesPanel {
 	if c := viewer.do("POST", "/api/v1/auth/login", map[string]string{"username": "victor", "password": "another good password"}, nil); c != 200 {
 		t.Fatalf("viewer login: %d", c)
 	}
-	return &filesPanel{admin: admin, viewer: viewer, id: v.ID, dir: dir, st: st}
+	return &filesPanel{admin: admin, viewer: viewer, id: v.ID, dir: dir, st: st, srv: srv}
 }
 
 func (p *testPanel) raw(method, path, contentType string, body io.Reader) *http.Response {

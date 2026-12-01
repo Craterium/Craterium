@@ -62,6 +62,7 @@ type Server struct {
 
 	proxy   ProxyState // nil when the built-in proxy is off
 	players func(serverID string) int
+	netw    *networkState // player limits and the DNS check (network.go)
 
 	bk    *backup.Service     // nil without a local node
 	sched *schedule.Scheduler // nil without a local node
@@ -82,6 +83,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		setupLimit:   auth.NewLimiter(5, time.Minute),
 		ceremonies:   newCeremonyStore(),
 		totpSetup:    &pendingTOTP{m: map[string]pendingSecret{}},
+		netw:         newNetworkState(),
 	}, nil
 }
 
@@ -210,6 +212,8 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/nodes", s.listNodes)
 			r.Get("/nodes/{id}", s.getNode)
 			r.Get("/nodes/{id}/metrics", s.nodeMetrics)
+			r.Get("/network", s.network)
+			r.Get("/events", s.events)
 
 			r.Group(func(r chi.Router) {
 				r.Use(requireRole(store.RoleAdmin))

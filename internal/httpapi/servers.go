@@ -62,6 +62,8 @@ type serverView struct {
 	Address string `json:"address"`
 	// Players routed by the built-in proxy right now (-1 when the proxy is off).
 	Players int `json:"players"`
+	// MaxPlayers from the server's config file (-1 = unknown); see network.go.
+	MaxPlayers int `json:"max_players"`
 	// DefaultServer: players who connect by IP or an unknown name join it.
 	DefaultServer bool `json:"default_server"`
 }
@@ -78,7 +80,7 @@ func (s *Server) defaultServer() string {
 }
 
 func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView {
-	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, DefaultServer: s.defaultServer() == v.ID}
+	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID), DefaultServer: s.defaultServer() == v.ID}
 	if s.proxy != nil {
 		sv.Players = s.players(v.ID)
 		if v.Hostname != "" {
@@ -115,6 +117,7 @@ func (s *Server) listServers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	names := s.nodeNames(r.Context())
+	s.loadPlayerLimits(r.Context(), list)
 	out := make([]serverView, 0, len(list))
 	for _, v := range list {
 		out = append(out, s.viewServer(v, names))
@@ -147,6 +150,7 @@ func (s *Server) runtimeFor(w http.ResponseWriter, v *store.Server) nodes.Runtim
 
 func (s *Server) getServer(w http.ResponseWriter, r *http.Request) {
 	if v := s.loadServer(w, r); v != nil {
+		s.loadPlayerLimits(r.Context(), []*store.Server{v})
 		writeJSON(w, http.StatusOK, s.viewServer(v, s.nodeNames(r.Context())))
 	}
 }
