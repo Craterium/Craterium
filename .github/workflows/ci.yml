@@ -65,6 +65,9 @@ jobs:
       - name: svelte-check
         working-directory: web
         run: npm run check
+      - name: unit tests
+        working-directory: web
+        run: npm test
       # a source-mapped build shows which npm packages really end up in the bundle
       - name: build with source maps
         working-directory: web
