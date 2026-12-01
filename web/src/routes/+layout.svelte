@@ -50,8 +50,9 @@
   });
 
   const nav = [
-    { href: '/', label: 'Overview', icon: 'home' },
+    { href: '/', label: 'Dashboard', icon: 'home' },
     { href: '/servers', label: 'Servers', icon: 'server' },
+    { href: '/network', label: 'Network', icon: 'network' },
     { href: '/nodes', label: 'Nodes', icon: 'nodes' },
     { href: '/software', label: 'Software', icon: 'package' },
   ];

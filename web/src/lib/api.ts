@@ -171,6 +171,8 @@ export interface Server {
   address: string;
   /** players connected through the built-in proxy; -1 when the proxy is off */
   players: number;
+  /** max-players from the server's config file (next start); -1 when unknown */
+  max_players: number;
   // Docker runtime
   /** cores, 0 = unlimited */
   cpu_limit: number;

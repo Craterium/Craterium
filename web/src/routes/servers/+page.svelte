@@ -2,11 +2,12 @@
   import { onMount } from 'svelte';
   import { get, message, type Server } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
-  import { stateInfo, mb } from '#lib/servers.ts';
+  import { stateInfo, mb, isUp } from '#lib/servers.ts';
   import { ago } from '#lib/format.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import PowerButtons from '#lib/components/PowerButtons.svelte';
+  import Players from '#lib/components/Players.svelte';
 
   let servers = $state<Server[]>([]);
   let error = $state('');
@@ -68,7 +69,10 @@
         </div>
         <div class="state">
           <Status state={stateInfo[s.state].status} label={stateInfo[s.state].label} />
-          {#if s.started_at}<span class="small muted">{ago(s.started_at)}</span>{/if}
+          <span class="sub">
+            <Players players={s.players} max={s.max_players} dim={!isUp(s.state)} />
+            {#if s.started_at}<span class="small muted">{ago(s.started_at)}</span>{/if}
+          </span>
         </div>
         <PowerButtons server={s} compact onchange={replace} onerror={(m) => (error = m)} />
       </article>
@@ -141,6 +145,12 @@
   .state {
     display: grid;
     gap: 2px;
+  }
+  .sub {
+    display: flex;
+    align-items: center;
+    gap: var(--crt-space-3);
+    flex-wrap: wrap;
   }
   @media (max-width: 900px) {
     .srv {

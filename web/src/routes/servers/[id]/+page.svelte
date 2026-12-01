@@ -18,6 +18,7 @@
   import SleepSettings from '#lib/components/SleepSettings.svelte';
   import RuntimeSettings from '#lib/components/RuntimeSettings.svelte';
   import CopyText from '#lib/components/CopyText.svelte';
+  import Players from '#lib/components/Players.svelte';
   import BackupsTab from '#lib/components/BackupsTab.svelte';
   import SchedulesTab from '#lib/components/SchedulesTab.svelte';
 
@@ -140,7 +141,7 @@
         <Status state={info.status} label={info.label} />
         <span>{server.software} {server.mc_version}{server.build ? ` · build ${server.build}` : ''}</span>
         {#if server.started_at}<span>· up since {ago(server.started_at)}</span>{/if}
-        {#if server.players >= 0 && isUp(server.state)}<span>· {server.players} {server.players === 1 ? 'player' : 'players'}</span>{/if}
+        {#if server.players >= 0 && isUp(server.state)}<span>·</span> <Players players={server.players} max={server.max_players} />{/if}
         {#if server.sleep}<span class="sleep-tag"><Icon name="moon" size={12} /> sleeps when idle</span>{/if}
       </p>
     </div>

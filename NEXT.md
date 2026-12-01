@@ -105,6 +105,12 @@ Still open:
 - HSTS only behind a trusted proxy; Host header is not validated against `public_url` outside dev mode (cookies are host-bound, so rebinding gets no session; setup still needs the setup code).
 - govulncheck runs in CI (not run in the sandbox: running a downloaded tool was not permitted here). Not assessed: Windows/macOS behavior, load tests of the proxy, the agent (not written).
 
+## Dashboard, Network page, player counts: done 2026-12-01
+
+Decisions in docs/decisions.md ("Networking", player counts / network page / dashboard events). Code: `internal/httpapi/network.go` (+ tests), `internal/store/audit.go`, `web/src/lib/network.ts`, `Players.svelte`, `routes/network`, `routes/+page.svelte`. Checked in the dev panel with a real Paper 1.21.11 and three offline-mode bots through the proxy (3/40), an offline remote node, and real DNS (a name pointing elsewhere, a missing record).
+
+Still open: the "points here" DNS result was only covered by unit tests (no name in the sandbox resolves to it); no SRV record check (`_minecraft._tcp`) for proxies on a port other than 25565; events have no paging or filter; the server page's Details card still shows only the online count.
+
 ## After that (priority order)
 
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
