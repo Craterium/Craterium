@@ -40,7 +40,11 @@ func (r *Remote) FileOp(ctx context.Context, serverID, op string, params, out an
 	if err != nil {
 		return err
 	}
-	cctx, cancel := context.WithTimeout(ctx, callTimeout*4) // extract and compress can take a while
+	timeout := callTimeout * 4 // extract and compress can take a while
+	if op == fileops.OpAddonFetch || op == fileops.OpAddonScan {
+		timeout = fileops.AddonFetchTimeout + callTimeout // a download, or hashing many jars
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return fileErr(p.Call(cctx, nodeapi.CallFiles, nodeapi.FilesOp{Server: serverID, Op: op, Params: raw}, out))
 }

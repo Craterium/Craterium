@@ -106,7 +106,7 @@ func (l Local) root(id string) (*os.Root, error) {
 	return r, err
 }
 
-func (l Local) FileOp(_ context.Context, id, op string, params, out any) error {
+func (l Local) FileOp(ctx context.Context, id, op string, params, out any) error {
 	root, err := l.root(id)
 	if err != nil {
 		return err
@@ -116,7 +116,7 @@ func (l Local) FileOp(_ context.Context, id, op string, params, out any) error {
 	if err != nil {
 		return err
 	}
-	res, err := fileops.Do(root, op, raw)
+	res, err := fileops.DoContext(ctx, root, op, raw)
 	if err != nil || out == nil {
 		return err
 	}

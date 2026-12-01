@@ -205,6 +205,57 @@ func Upload(root *os.Root, p string, r io.Reader, max int64) (int64, error) {
 	return n, nil
 }
 
+// Place streams r (at most max bytes) into a new file at p. check runs once
+// every byte is written and before p appears; an error from it drops the file.
+// With replace false, Place never overwrites: an existing p is ErrExists, also
+// when it shows up while r is read. With replace true, p is swapped
+// atomically. Parent folders are created.
+func Place(root *os.Root, p string, r io.Reader, max int64, replace bool, check func() error) (int64, error) {
+	p, err := cleanNonRoot(p)
+	if err != nil {
+		return 0, err
+	}
+	if !replace {
+		if _, err := root.Lstat(p); err == nil {
+			return 0, ErrExists
+		}
+	}
+	if err := root.MkdirAll(path.Dir(p), 0o750); err != nil {
+		return 0, mapErr(err)
+	}
+	tmp := tempName(p)
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	n, err := io.Copy(f, io.LimitReader(r, max+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && n > max {
+		err = fmt.Errorf("the file is larger than %d MB", max>>20)
+	}
+	if err == nil && check != nil {
+		err = check()
+	}
+	if err != nil {
+		_ = root.Remove(tmp)
+		return 0, err
+	}
+	if replace {
+		err = root.Rename(tmp, p)
+	} else {
+		// a hard link fails when p exists, so nothing is ever overwritten
+		err = root.Link(tmp, p)
+	}
+	_ = root.Remove(tmp) // after Rename it is gone already
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	keepOwner(root, p)
+	return n, nil
+}
+
 // tempName returns a unique sibling of p for write-then-rename, so concurrent
 // writes to the same file never share a temp file.
 func tempName(p string) string {

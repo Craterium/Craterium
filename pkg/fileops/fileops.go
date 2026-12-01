@@ -8,6 +8,7 @@
 package fileops
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -205,7 +206,19 @@ type CoCPutParams struct {
 
 // Do runs one operation on the server folder.
 func Do(root *os.Root, op string, params json.RawMessage) (any, error) {
-	res, err := do(root, op, params)
+	return DoContext(context.Background(), root, op, params)
+}
+
+// DoContext is Do with a context; it stops downloads (addons.fetch) when ctx
+// is done.
+func DoContext(ctx context.Context, root *os.Root, op string, params json.RawMessage) (any, error) {
+	var res any
+	var err error
+	if strings.HasPrefix(op, "addons.") {
+		res, err = addonOp(ctx, root, op, params)
+	} else {
+		res, err = do(root, op, params)
+	}
 	if err != nil {
 		return nil, Classify(err)
 	}
