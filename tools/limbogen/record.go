@@ -99,11 +99,25 @@ func join(port int, protocol int32, x ids) (*recording, error) {
 	send(0x00, append(appendString(nil, "limbogen"), make([]byte, 16)...))
 
 	for {
-		id, _, err := readPacket(br)
+		id, payload, err := readPacket(br)
 		if err != nil {
 			return nil, fmt.Errorf("login: %w", err)
 		}
 		if id == x.LoginOK {
+			// the limbo writes login_finished by hand (limbo.login): profile id,
+			// name, no properties, then strictErrorHandling (766, 767) or a
+			// session id (776+). A release that changes the layout must fail here,
+			// not on players.
+			want := 16 + len(appendString(nil, "limbogen")) + 1
+			switch {
+			case protocol <= 767:
+				want++
+			case protocol >= 776:
+				want += 16
+			}
+			if len(payload) != want {
+				return nil, fmt.Errorf("login_finished is %d bytes, the limbo writes %d: update limbo.login for protocol %d", len(payload), want, protocol)
+			}
 			break
 		}
 		if id == 0x00 || id == 0x03 { // disconnect, or compression although it is off

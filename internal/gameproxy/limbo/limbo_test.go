@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -57,7 +58,7 @@ func start(t *testing.T, protocol int32, ready chan error) (*client, chan struct
 
 func TestTransferWhenReady(t *testing.T) {
 	waitingRoom(t)
-	for _, proto := range []int32{766, 767, 771, 775, 777} {
+	for _, proto := range []int32{766, 767, 771, 775, 776, 777} {
 		ids := protocols[proto]
 		ready := make(chan error, 1)
 		c, done := start(t, proto, ready)
@@ -71,8 +72,22 @@ func TestTransferWhenReady(t *testing.T) {
 		if proto <= 767 {
 			want = append(want, 1)
 		}
-		if !bytes.Equal(ok.Data, want) {
-			t.Errorf("%d: login_finished % x, want % x", proto, ok.Data, want)
+		got := ok.Data
+		if proto >= 776 {
+			// 26.2 added a random session id after the profile
+			if len(got) != len(want)+16 {
+				t.Fatalf("%d: login_finished is %d bytes, want %d with the session id", proto, len(got), len(want)+16)
+			}
+			if v := got[len(want)+6] >> 4; v != 4 {
+				t.Errorf("%d: session id is UUID version %d, want 4", proto, v)
+			}
+			if os.Getenv("LIMBO_DUMP") != "" {
+				t.Logf("login_finished %d: %x", proto, got)
+			}
+			got = got[:len(want)]
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%d: login_finished % x, want % x", proto, got, want)
 		}
 		c.send(ids.LoginAck, nil)
 		go c.c.Write(gameproxy.Frame(0x00, []byte{1, 2, 3})) // client chatter in configuration is ignored

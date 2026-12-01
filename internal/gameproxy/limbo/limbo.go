@@ -12,6 +12,7 @@ package limbo
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -170,6 +171,7 @@ func login(conn net.Conn, br *bufio.Reader, protocol int32, ids IDs) error {
 	if protocol <= 767 {
 		out = append(out, 1) // strictErrorHandling, 1.20.5 to 1.21.1
 	}
+	out = append(out, loginSessionID(protocol)...)
 	if _, err := conn.Write(gameproxy.Frame(ids.LoginOK, out)); err != nil {
 		return err
 	}
@@ -183,6 +185,20 @@ func login(conn net.Conn, br *bufio.Reader, protocol int32, ids IDs) error {
 		}
 		// anything else (plugin responses, cookies) is not expected; ignore it
 	}
+}
+
+// loginSessionID is the session id that login_finished carries since 26.2
+// (protocol 776): a random UUID the client keeps for the connection. Without
+// it the client fails with "Failed to decode packet login_finished".
+func loginSessionID(protocol int32) []byte {
+	if protocol < 776 {
+		return nil
+	}
+	id := make([]byte, 16)
+	_, _ = rand.Read(id)
+	id[6] = id[6]&0x0f | 0x40 // version 4
+	id[8] = id[8]&0x3f | 0x80 // variant
+	return id
 }
 
 func parseLoginStart(b []byte) (string, [16]byte, error) {
