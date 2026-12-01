@@ -126,10 +126,12 @@ export function keepLines(text: string, max = 2): string {
 
 // ---- width in the server list ----
 
-/** the server list wraps MOTD text at about this many GUI pixels and shows two lines */
-export const LIST_WIDTH = 270;
+/** the server list wraps MOTD text at this many GUI pixels and shows two lines:
+ * row 305 - padding 4 - icon 32 - 2 (ServerSelectionList, 26.3 client) */
+export const LIST_WIDTH = 267;
 
 // advance widths (glyph plus 1 px spacing) of the default font's ASCII glyphs
+// (checked against ascii.png of the 26.3 client)
 // that are not 6 px wide
 const narrow: Record<string, number> = {
   ' ': 4, '!': 2, '"': 4, "'": 2, '(': 4, ')': 4, '*': 4, ',': 2, '.': 2, ':': 2, ';': 2,

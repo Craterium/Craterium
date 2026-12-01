@@ -73,7 +73,7 @@ test('layout wraps at spaces and hides the third row', () => {
   // 50 a's = 300 px: wraps inside the word
   const long = layout(parse('a'.repeat(50) + '\nsecond'));
   assert.equal(long.rows.length, 3);
-  assert.equal(long.rows[0].length, 45);
+  assert.equal(long.rows[0].length, 44); // 44 × 6 px = 264 of 267
   assert.equal(long.widths[0], 300);
   assert.equal(long.hidden.size, 6); // "second" is pushed out
   // words wrap at the last space
