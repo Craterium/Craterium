@@ -104,6 +104,7 @@ Decided 2026-11-29 (built in `internal/backup`, `internal/schedule`, `pkg/backup
   - Node host stats.
   - Game metrics, via **Spark** for now (a Craterium companion plugin comes later).
 - Storage: the panel DB with rollups (10 s for 24 h, 1 min for 7 d, 1 h for 1 y), plus an optional `/metrics` endpoint.
+- **Per-server metrics (2026-12-01):** every 10 s the panel samples each running server: CPU in percent of one core (like `top`; 200% = two cores), memory used and its limit (Docker: the container limit, without page cache like `docker stats`; native: resident memory against the heap `-Xmx`, as native servers have no hard limit), and players as counted by the built-in proxy. CPU and memory are measured on the server's node by `serverrt.Manager.SampleUsage` (`/proc` for native servers, Linux only; one-shot Docker stats requests, four at a time); remote agents send the same samples with their `metrics` notification (`nodeapi.Metrics.Servers`, optional, so older agents chart players only). One transaction per round; 1 min and 1 h rollups (average plus peak) are recomputed every minute over the last minutes; stopped servers write nothing, so charts show gaps. API: `GET /servers/{id}/metrics?range=1h|24h|7d|30d|1y` (raw, raw, 1 min, 1 h, 1 h) and `range=now` for the live strip on the console.
 - **RAM slider** with recommendations per software and modpack, and an overview showing how RAM is distributed across servers per node. The same for storage.
 
 ## v1 features

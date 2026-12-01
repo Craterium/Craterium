@@ -121,7 +121,7 @@ Still open: the "points here" DNS result was only covered by unit tests (no name
 3. ~~Agent~~ started 2026-11-30, see item 7 above.
 4. ~~Backups and schedules~~ done 2026-11-29, remote nodes 2026-11-30.
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
-6. **Per-server metrics** (CPU, RAM, Spark for TPS and players) with rollups (10 s for 24 h, 1 min for 7 d, 1 h for 1 y), **per-server permissions** (presets plus individual rights), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
+6. ~~Per-server metrics~~ CPU, RAM and players with rollups **done 2026-12-01** (see docs/decisions.md, Stats; the agent must call `SampleUsage` to report usage of remote servers; open: TPS via Spark, disk and network per server, node metrics still have no rollups), **per-server permissions** (presets plus individual rights), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
 8. ~~Release work~~ **done 2026-11-29**: CI, GoReleaser, signed images, `THIRD_PARTY_NOTICES.txt` and the AGPL license check.
 
 ## Updates: what the user must do once

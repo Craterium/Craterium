@@ -21,11 +21,12 @@
   import Players from '#lib/components/Players.svelte';
   import BackupsTab from '#lib/components/BackupsTab.svelte';
   import SchedulesTab from '#lib/components/SchedulesTab.svelte';
+  import StatsTab from '#lib/components/StatsTab.svelte';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'settings';
+  type Tab = 'console' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'stats' | 'settings';
   let tab = $state<Tab>('console');
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
@@ -178,6 +179,9 @@
         <Icon name="calendar" /> Schedules
       </button>
     {/if}
+    <button role="tab" aria-selected={tab === 'stats'} class:on={tab === 'stats'} onclick={() => (tab = 'stats')}>
+      <Icon name="charts" /> Stats
+    </button>
     {#if session.isAdmin}
       <button role="tab" aria-selected={tab === 'settings'} class:on={tab === 'settings'} onclick={() => ((tab = 'settings'), resetForm())}>
         <Icon name="settings" /> Settings
@@ -217,6 +221,7 @@
             {/snippet}
           </InstallProgress>
         {/if}
+        {#if !installView}<StatsTab serverID={server.id} running={isUp(server.state)} compact />{/if}
         <div class="console-wrap" class:hidden={installView && !showLog} class:short={installView}>
           <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
         </div>
@@ -230,6 +235,8 @@
         <BackupsTab serverID={server.id} running={isUp(server.state)} nodeName={remote ? server.node_name : ''} />
       {:else if tab === 'schedules'}
         <SchedulesTab serverID={server.id} isProxy={server.kind === 'proxy'} />
+      {:else if tab === 'stats'}
+        <StatsTab serverID={server.id} running={isUp(server.state)} />
       {:else}
         <form class="card" onsubmit={save}>
           <label class="field"><span>Name</span><input bind:value={fName} maxlength="48" required /></label>

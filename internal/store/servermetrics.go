@@ -143,16 +143,13 @@ func (s *Store) ServerMetrics(ctx context.Context, serverID, res string, since t
 	for rows.Next() {
 		var m ServerMetric
 		var cpu, cpuMax, mem, players sql.NullFloat64
-		var memMax, memLimit, playersMax sql.NullInt64
+		// whole numbers scanned as floats too: SQLite keeps what it is given
+		var memMax, memLimit, playersMax sql.NullFloat64
 		if err := rows.Scan(&m.At, &cpu, &cpuMax, &mem, &memMax, &memLimit, &players, &playersMax); err != nil {
 			return nil, err
 		}
 		m.CPU, m.CPUMax, m.Players = nullFloat(cpu), nullFloat(cpuMax), nullFloat(players)
-		m.MemMax, m.MemLimit, m.PlayersMax = nullInt64(memMax), nullInt64(memLimit), nullInt64(playersMax)
-		if mem.Valid {
-			v := int64(mem.Float64)
-			m.MemUsed = &v
-		}
+		m.MemUsed, m.MemMax, m.MemLimit, m.PlayersMax = floatInt(mem), floatInt(memMax), floatInt(memLimit), floatInt(playersMax)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -169,9 +166,10 @@ func nullFloat(v sql.NullFloat64) *float64 {
 	return &v.Float64
 }
 
-func nullInt64(v sql.NullInt64) *int64 {
+func floatInt(v sql.NullFloat64) *int64 {
 	if !v.Valid {
 		return nil
 	}
-	return &v.Int64
+	n := int64(v.Float64)
+	return &n
 }

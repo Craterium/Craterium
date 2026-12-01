@@ -19,9 +19,17 @@
     series,
     height = 200,
     max,
-  }: { times: number[]; series: Series[]; height?: number; max?: number } = $props();
+    incrs,
+  }: { times: number[]; series: Series[]; height?: number; max?: number; incrs?: number[] } = $props();
 
-  const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+  const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+  const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+  const dayClock = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const month = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
+  // charts over days or months label the axis with dates instead of times
+  const span = $derived(times.length > 1 ? times[times.length - 1] - times[0] : 0);
+  const axisFmt = $derived(span > 120 * 86400 ? month : span > 36 * 3600 ? day : clock);
+  const hoverFmt = $derived(span > 36 * 3600 ? dayClock : clock);
   let hover = $state<number | null>(null);
   let el = $state<HTMLDivElement>();
   let plot: uPlot | undefined;
@@ -57,13 +65,17 @@
             font,
             grid: { stroke: grid, width: 2 },
             ticks: { show: false },
-            values: (_u, vals) => vals.map((v) => clock.format(new Date(v * 1000))),
+            // room for "12:45 PM" or "Dec 12" between labels
+            space: 90,
+            values: (_u, vals) => vals.map((v) => axisFmt.format(new Date(v * 1000))),
           },
           {
             stroke: axis,
             font,
             size: 72,
             grid: { stroke: grid, width: 2 },
+            // tick steps, e.g. whole numbers for counts or powers of two for bytes
+            ...(incrs ? { incrs } : {}),
             ticks: { show: false },
             values: (_u, vals) => vals.map((v) => fmt(v)),
           },
@@ -116,7 +128,7 @@
       <span class="key"><i style:background={s.color}></i>{s.label}</span>
       <span class="val">{v == null ? '–' : (s.format ?? String)(v)}</span>
     {/each}
-    {#if hover != null}<span class="at">{clock.format(new Date(times[hover] * 1000))}</span>{/if}
+    {#if hover != null}<span class="at">{hoverFmt.format(new Date(times[hover] * 1000))}</span>{/if}
   </div>
   <div bind:this={el}></div>
 </div>
@@ -128,6 +140,7 @@
   }
   .head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: var(--crt-space-2);
     margin-bottom: var(--crt-space-2);
