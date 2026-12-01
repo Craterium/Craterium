@@ -114,6 +114,16 @@ Decisions in docs/decisions.md ("Networking", player counts / network page / das
 
 Still open: the "points here" DNS result was only covered by unit tests (no name in the sandbox resolves to it); no SRV record check (`_minecraft._tcp`) for proxies on a port other than 25565; events have no paging or filter; the server page's Details card still shows only the online count.
 
+## Features of 2026-12-01 (six parallel agents, merged on main)
+
+- **Limbo fix:** since 26.2 (protocol 776) `login_finished` carries a session UUID; the limbo did not send it, so 26.2/26.3 clients were kicked ("Failed to decode packet login_finished"). Fixed and checked with the 26.3 jar's own codecs, together with every play packet the limbo writes; `tools/limbogen` now fails when the layout changes. Still no real-client run.
+- **Config tab:** two columns, filter, sticky save bar, sliders/segmented/duration/port/seed controls from schema hints (`pkg/configedit` Field: unit, slider_max, wide, widget; Section: preview; `checkSchema` panics on bad schemas), server-list preview with icon upload (64×64 PNG made in the browser), chunk and spawn sketches. **MOTD rich text editor** (`config/MotdEditor.svelte`, `lib/motd.ts`, tests via `npm test`): colors/formats, symbols, two-line limit, wraps at 267 px (ServerSelectionList row 305 − 4 − 32 − 2, checked in the 26.3 client) with ASCII widths checked against `ascii.png`. Remote nodes get the hints only with an agent built against this `pkg/configedit`.
+- **Players tab** (`internal/players`, migration 00010): online list from the proxy (Login Start, no IPs), `list` fallback, whitelist/ops/bans/IP bans/kick via console when running and JSON files when stopped, timed bans lifted by the panel, skin heads fetched by the panel (setting, on by default). Operators may edit these lists on native servers too (structured edits, not files). Not verified: kick of a real player, a remote node.
+- **Stats tab** (migration 00008, `internal/servermetrics`, `serverrt.SampleUsage`): CPU, RAM, players with 10 s/1 min/1 h rollups. The agent reports per-server usage since agent commit 6fc1ec8.
+- **Plugins/Mods tab** (migration 00009, `internal/addons`, `fileops` addons.*): Modrinth and Hangar search, install with hash checks on the server's node, installed list with updates, toggle, remove, dependencies; images through the panel's proxy. The agent supports it since agent commit 4e6085d. Not verified: real mod loaders, a remote node.
+- **Import** (`pkg/importer`, `/servers/import`): Crafty Controller 4 (DB read from a copy), a folder, or a zip; copy only, running servers refused; `install.sh --import-dir PATH` mounts the folder read-only. Crafty's schema comes from its source, not a real install. Remote nodes not supported.
+- Migrations 00008–00010 came from three branches: a dev database that got 00010 before 00008/00009 fails with goose's "missing (out-of-order) migrations"; real installs (at 00007) are fine.
+
 ## After that (priority order)
 
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
@@ -156,4 +166,4 @@ Run the first release as a pre-release (`v0.1.0-rc.1`) to check the workflow bef
 - **A force-killed panel leaves servers running on purpose** (they are reconnected next start). When testing, check `netstat -ano | grep :30000`.
 - **Dev mode** (`-dev`, `make dev`) seeds `dev` / `craterium-dev`, refuses non-localhost `public_url`, and exposes `/api/v1/dev/login`. Never expose it.
 - **Docker in this cloud sandbox:** start `dockerd` by hand; containers have no internet (the sandbox's HTTPS proxy is on the host loopback), so Paper's first start cannot download the Mojang jar. Copy `cache/`, `libraries/` and `versions/` from a native server of the same version. Other agents may run servers on host ports 30000+ at the same time. For image builds, see "Panel in Docker: status".
-- **Version-control rules:** commits use `git commit -s` and carry no `Co-Authored-By` trailer.
+- **Version-control rules:** commit messages end with the Co-Authored-By and Claude-Session trailers given by the session (the earlier no-trailer rule was dropped).
