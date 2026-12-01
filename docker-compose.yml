@@ -18,6 +18,9 @@ services:
       - ./data:/data
       # lets the built-in "local" node run servers in Docker on this host
       - /var/run/docker.sock:/var/run/docker.sock
+      # servers to import (Servers, Import), e.g. Crafty Controller: read-only,
+      # at the same path, and listed in CRATERIUM_IMPORT_DIRS below
+      # - /var/opt/minecraft/crafty:/var/opt/minecraft/crafty:ro
     # The panel runs as root by default and hands server folders to UID 10001.
     # To run it unprivileged instead, give it a user that owns ./data and the
     # group of the Docker socket (`stat -c %g /var/run/docker.sock`); servers
@@ -31,6 +34,8 @@ services:
       # its container's IP when it runs in Docker. Never a whole Docker range:
       # game containers live there too and could forge X-Forwarded-For.
       # CRATERIUM_SERVER_TRUSTED_PROXIES: "127.0.0.1/32"
+      # folders mounted for imports (colon separated); the import page looks there first
+      # CRATERIUM_IMPORT_DIRS: "/var/opt/minecraft/crafty"
     logging:
       driver: json-file
       options:

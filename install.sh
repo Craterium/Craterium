@@ -19,6 +19,11 @@
 #                   (a proxy on this machine; for Nginx Proxy Manager in Docker
 #                   use its container IP, never a whole Docker range)
 #   --version V     image tag, e.g. 0.1.1                  default latest
+#   --import-dir PATH  a folder with servers to import (Crafty Controller, e.g.
+#                   /var/opt/minecraft/crafty or /crafty), mounted read-only at
+#                   the same path so Servers, Import can see it; repeatable.
+#                   Re-running without it keeps the folders mounted before;
+#                   --import-dir none removes them.
 #   --uninstall     stop and remove the panel container (keeps the data folder)
 #
 # Game servers keep running when the panel restarts or updates. Updates are one
@@ -32,6 +37,8 @@ URL=
 TRUSTED=127.0.0.1/32,::1/128
 VERSION=latest
 UNINSTALL=
+IMPORT_DIRS=      # colon separated
+IMPORT_SET=
 ASK=
 [ $# -eq 0 ] && ASK=1
 IMAGE=ghcr.io/craterium/craterium
@@ -47,6 +54,10 @@ while [ $# -gt 0 ]; do
     --url) URL=${2:-}; shift 2 ;;
     --trusted-proxy) TRUSTED=${2:-}; shift 2 ;;
     --version) VERSION=${2:-}; shift 2 ;;
+    --import-dir)
+      IMPORT_SET=1
+      if [ "${2:-}" = none ]; then IMPORT_DIRS=; else IMPORT_DIRS="${IMPORT_DIRS:+$IMPORT_DIRS:}${2:-}"; fi
+      shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
     --interactive) ASK=1; shift ;;
     -h|--help) echo "see the top of https://github.com/Craterium/Craterium/blob/main/install.sh"; exit 0 ;;
@@ -71,6 +82,14 @@ if [ -n "$ASK" ] && [ -z "$UNINSTALL" ] && { : </dev/tty; } 2>/dev/null; then
     TRUSTED=$(ask "IP of the reverse proxy (a proxy on this machine: keep the default)" "$TRUSTED")
     case "$TRUSTED" in */*|*,*) ;; *:*) TRUSTED="$TRUSTED/128" ;; *) TRUSTED="$TRUSTED/32" ;; esac
   fi
+  q="Folder with servers to import (e.g. Crafty), empty for none"
+  for c in /var/opt/minecraft/crafty /crafty /opt/crafty; do [ -d "$c" ] && { q="Folder with servers to import (Crafty found at $c), empty for none"; break; }; done
+  while :; do
+    a=$(ask "$q" "")
+    [ -z "$a" ] && break
+    [ -d "$a" ] && { IMPORT_SET=1; IMPORT_DIRS="${IMPORT_DIRS:+$IMPORT_DIRS:}$a"; break; }
+    echo "  no such folder" >/dev/tty
+  done
 fi
 port_ok "$PORT" || die "--port must be a port number"
 port_ok "$GAME_PORT" || die "--game-port must be a port number"
@@ -78,6 +97,15 @@ port_ok "$GAME_PORT" || die "--game-port must be a port number"
 case "$DIR" in /*) ;; *) die "--dir must be an absolute path" ;; esac
 case "$VERSION" in latest|[0-9]*.[0-9]*.[0-9]*) ;; *) die "--version looks like 0.1.1 (or latest)" ;; esac
 case "$VERSION" in *[!0-9A-Za-z.+-]*) die "bad --version" ;; esac
+# import folders: absolute, existing, and safe to write into the compose file
+set -f; OLDIFS=$IFS; IFS=:
+for d in $IMPORT_DIRS; do
+  case "$d" in /*) ;; *) die "--import-dir must be an absolute path: $d" ;; esac
+  case "$d" in *[!A-Za-z0-9._/+@-]*) die "--import-dir may only contain letters, digits and . _ / + @ -: $d" ;; esac
+  [ "$d" != / ] || die "--import-dir / would mount the whole disk; name the server folder"
+  [ -d "$d" ] || die "--import-dir $d is not a folder on this machine"
+done
+IFS=$OLDIFS; set +f
 case "$TRUSTED" in *[!0-9A-Fa-f.:/,]*) die "--trusted-proxy is a comma separated list of IPs or CIDRs" ;; esac
 if [ -n "$URL" ]; then
   case "$URL" in http://*|https://*) ;; *) die "--url must start with https:// (or http://)" ;; esac
@@ -125,6 +153,31 @@ chmod 750 "$DIR"
 URL_LINE="      # CRATERIUM_SERVER_PUBLIC_URL: \"https://panel.example.com\"   # or set it in the browser during setup"
 [ -n "$URL" ] && URL_LINE="      CRATERIUM_SERVER_PUBLIC_URL: \"$URL\""
 
+if [ -n "$EXISTING" ] && [ -z "$IMPORT_SET" ]; then
+  # keep the import folders of the last run
+  IMPORT_DIRS=$(sed -n 's/^ *CRATERIUM_IMPORT_DIRS: "\([A-Za-z0-9._/+@:-]*\)".*/\1/p' "$DIR/docker-compose.yml" | head -1)
+fi
+IMPORT_VOLUMES=
+IMPORT_ENV=
+if [ -n "$IMPORT_DIRS" ]; then
+  KEPT=
+  set -f; OLDIFS=$IFS; IFS=:
+  for d in $IMPORT_DIRS; do
+    [ -d "$d" ] || { say "leaving out the import folder $d: it no longer exists"; continue; }
+    KEPT="${KEPT:+$KEPT:}$d"
+    IMPORT_VOLUMES="$IMPORT_VOLUMES
+      - $d:$d:ro"
+  done
+  IFS=$OLDIFS; set +f
+  IMPORT_DIRS=$KEPT
+fi
+if [ -n "$IMPORT_DIRS" ]; then
+  IMPORT_VOLUMES="
+      # servers to import (Servers, Import), read-only at the same path$IMPORT_VOLUMES"
+  IMPORT_ENV="
+      CRATERIUM_IMPORT_DIRS: \"$IMPORT_DIRS\""
+fi
+
 if [ -n "$EXISTING" ]; then
   cp "$DIR/docker-compose.yml" "$DIR/docker-compose.yml.bak"
   say "updating $DIR/docker-compose.yml (the old one is docker-compose.yml.bak)"
@@ -143,12 +196,12 @@ services:
     volumes:
       - ./data:/data
       # the panel runs game servers in Docker and updates itself through it
-      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/docker.sock:/var/run/docker.sock$IMPORT_VOLUMES
     environment:
       CRATERIUM_SERVER_ADDR: ":$PORT"
       CRATERIUM_PROXY_ADDR: ":$GAME_PORT"
       # the reverse proxy in front of the web port (its X-Forwarded-* headers count)
-      CRATERIUM_SERVER_TRUSTED_PROXIES: "$TRUSTED"
+      CRATERIUM_SERVER_TRUSTED_PROXIES: "$TRUSTED"$IMPORT_ENV
 $URL_LINE
     logging:
       driver: json-file
@@ -196,3 +249,6 @@ echo
 echo "    Open port $PORT/tcp (web) and $GAME_PORT/tcp (Minecraft) in your firewall."
 echo "    For https, put a reverse proxy (Caddy, Nginx, Nginx Proxy Manager) in front of port $PORT."
 echo "    Data and config: $DIR/data   Logs: cd $DIR && $COMPOSE logs -f"
+if [ -n "$IMPORT_DIRS" ]; then
+  echo "    Import from (read-only): $(echo "$IMPORT_DIRS" | sed 's/:/, /g')   in the panel: Servers, Import"
+fi

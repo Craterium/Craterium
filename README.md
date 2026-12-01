@@ -32,7 +32,15 @@ less install.sh
 sudo sh install.sh --port 8420 --game-port 25565
 ```
 
-The script writes `/opt/craterium/docker-compose.yml`, starts the panel and prints the web address and the one-time setup code. Options: `--port` (web interface), `--game-port` (Minecraft), `--url https://panel.example.com`, `--dir`, `--version`, `--uninstall`. Re-running it changes the ports and keeps your data. Players join on the game port: mark one server as **Default server** to let them connect by IP, or give servers hostnames.
+The script writes `/opt/craterium/docker-compose.yml`, starts the panel and prints the web address and the one-time setup code. Options: `--port` (web interface), `--game-port` (Minecraft), `--url https://panel.example.com`, `--dir`, `--version`, `--import-dir` (see below), `--uninstall`. Re-running it changes the ports and keeps your data. Players join on the game port: mark one server as **Default server** to let them connect by IP, or give servers hostnames.
+
+**Moving from Crafty Controller or another panel?** **Servers, Import** finds Crafty installs, lists their servers (software, version, size, port, memory) and copies one into Craterium; it also takes any server folder on the panel host or a zip upload. The original is only read. The panel in Docker sees only its own `./data`, so mount the folder with your servers read-only at the same path:
+
+```bash
+sudo sh install.sh --import-dir /var/opt/minecraft/crafty
+```
+
+`--import-dir` can be repeated (Crafty's Docker image uses `/crafty`, or wherever its compose folder is). Re-running the installer keeps the folders; `--import-dir none` removes them. By hand: add `- /var/opt/minecraft/crafty:/var/opt/minecraft/crafty:ro` under `volumes:` and set `CRATERIUM_IMPORT_DIRS: "/var/opt/minecraft/crafty"` so the panel looks there first. A zip upload needs no mount. Stop a server in Crafty before importing it: the panel refuses a server whose world is still locked.
 
 By hand instead: download `docker-compose.yml` into a folder, set `CRATERIUM_SERVER_PUBLIC_URL`, run `docker compose up -d`, and read the setup code with `docker compose logs craterium`.
 

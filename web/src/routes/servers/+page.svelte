@@ -39,7 +39,10 @@
     <p class="muted">Every Minecraft server on every node.</p>
   </div>
   {#if session.isAdmin}
-    <a class="btn btn--primary" href="/servers/new"><Icon name="plus" /> New server</a>
+    <div class="row">
+      <a class="btn btn--secondary" href="/servers/import"><Icon name="download" /> Import</a>
+      <a class="btn btn--primary" href="/servers/new"><Icon name="plus" /> New server</a>
+    </div>
   {/if}
 </div>
 
