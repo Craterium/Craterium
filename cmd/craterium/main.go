@@ -27,6 +27,7 @@ import (
 	"github.com/Craterium/Craterium/internal/localnode"
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/schedule"
+	"github.com/Craterium/Craterium/internal/servermetrics"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/internal/updater"
 	"github.com/Craterium/Craterium/pkg/dockerapi"
@@ -185,6 +186,10 @@ func run() error {
 			return err
 		}
 	}
+	// per-server CPU, memory and players, after the proxy that counts players
+	sm := servermetrics.New(st, reg, rt, hub.ServerUsage, srv.PlayerCount, log)
+	srv.SetServerMetrics(sm)
+	go sm.Run(ctx)
 	autostart()
 	code, err := srv.SetupCode(ctx)
 	if err != nil {

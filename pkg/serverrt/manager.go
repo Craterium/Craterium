@@ -86,6 +86,9 @@ type Manager struct {
 
 	docker     *dockerapi.Client // nil: no Docker runtime on this node
 	dockerHost DockerHost        // see DetectDockerHost
+
+	usageMu   sync.Mutex
+	usagePrev map[string]cpuMark // see SampleUsage
 }
 
 // SetDocker enables the Docker runtime. h says how the Docker host sees the
@@ -106,14 +109,16 @@ type instance struct {
 	subs      map[chan Event]struct{}
 	install   []InstallStep
 
-	stdin    io.WriteCloser // nil when commands cannot be sent
-	kill     func() error   // ends the server at once; nil when it is not running
-	pid      int            // native only
-	done     chan struct{}  // closed when the process exits
-	stopping bool
-	stopCmd  string // "stop" for game servers, "end" for proxies
-	adopted  bool   // started by an earlier panel process
-	held     string // why Start is refused for now (see Hold); "" = not held
+	stdin     io.WriteCloser // nil when commands cannot be sent
+	kill      func() error   // ends the server at once; nil when it is not running
+	pid       int            // native only
+	container string         // Docker only: the container's id while it runs
+	heapMB    int            // the -Xmx of the running process, for Usage
+	done      chan struct{}  // closed when the process exits
+	stopping  bool
+	stopCmd   string // "stop" for game servers, "end" for proxies
+	adopted   bool   // started by an earlier panel process
+	held      string // why Start is refused for now (see Hold); "" = not held
 
 	proxyProtocol bool   // expects a PROXY v2 header (see ProxyProtocol)
 	containerIP   string // Docker: the container's address on the panel's network (see BackendAddr)

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -63,6 +64,8 @@ type Server struct {
 	proxy   ProxyState // nil when the built-in proxy is off
 	players func(serverID string) int
 	netw    *networkState // player limits and the DNS check (network.go)
+
+	liveMetrics atomic.Pointer[LiveMetrics] // see SetServerMetrics
 
 	bk    *backup.Service     // nil without a local node
 	sched *schedule.Scheduler // nil without a local node
@@ -172,6 +175,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers", s.listServers)
 			r.Get("/servers/{id}", s.getServer)
 			r.Get("/servers/{id}/console", s.console)
+			r.Get("/servers/{id}/metrics", s.serverMetrics)
 			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Post("/servers/{id}/power", s.powerServer)
 
 			// files, config and Code of Conduct: everyone reads, admins and operators write

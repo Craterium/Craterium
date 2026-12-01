@@ -277,6 +277,8 @@ func (m *Manager) startDocker(s *Server, i *instance, args []string, proxyProtoc
 	i.stopCmd = stopCommand(s.Kind)
 	i.kill = func() error { return dc.Kill(context.Background(), id) }
 	i.pid = 0
+	i.container = id
+	i.heapMB = max(s.MemoryMB, 256)
 	i.done = make(chan struct{})
 	i.stopping = false
 	i.adopted = false
@@ -409,6 +411,8 @@ func (m *Manager) adoptDocker(s *Server, i *instance, pf pidfile) {
 	}
 	i.stopCmd = stopCommand(s.Kind)
 	i.kill = func() error { return dc.Kill(context.Background(), id) }
+	i.container = id
+	i.heapMB = max(s.MemoryMB, 256)
 	i.done = make(chan struct{})
 	i.adopted = true
 	i.startedAt = pf.StartedAt

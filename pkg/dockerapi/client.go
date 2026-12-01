@@ -465,3 +465,43 @@ func (c *Client) ImageInspectRaw(ctx context.Context, ref string) (json.RawMessa
 	err := c.do(ctx, http.MethodGet, "/images/"+url.PathEscape(ref)+"/json", nil, nil, &out)
 	return out, err
 }
+
+// ---- stats ----
+
+// Stats is one resource reading of a container (the parts the panel uses).
+type Stats struct {
+	Read     time.Time `json:"read"`
+	CPUStats struct {
+		CPUUsage struct {
+			TotalUsage uint64 `json:"total_usage"` // CPU time in nanoseconds, all cores
+		} `json:"cpu_usage"`
+	} `json:"cpu_stats"`
+	MemoryStats struct {
+		Usage uint64            `json:"usage"`
+		Limit uint64            `json:"limit"`
+		Stats map[string]uint64 `json:"stats"`
+	} `json:"memory_stats"`
+}
+
+// MemUsed is the memory the container uses without the page cache it could
+// drop: the number `docker stats` shows.
+func (s Stats) MemUsed() uint64 {
+	u := s.MemoryStats.Usage
+	cache, ok := s.MemoryStats.Stats["inactive_file"] // cgroup v2
+	if !ok {
+		cache = s.MemoryStats.Stats["total_inactive_file"] // cgroup v1
+	}
+	if cache < u {
+		return u - cache
+	}
+	return u
+}
+
+// Stats takes one reading of a running container without waiting for a
+// second one (one-shot), so it answers at once. CPU percentages need two
+// readings; the caller keeps the previous one.
+func (c *Client) Stats(ctx context.Context, id string) (Stats, error) {
+	var out Stats
+	err := c.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/stats", url.Values{"stream": {"false"}, "one-shot": {"true"}}, nil, &out)
+	return out, err
+}

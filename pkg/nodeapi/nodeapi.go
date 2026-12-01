@@ -30,7 +30,9 @@
 //
 //	event            Event               console line, state change, install progress
 //	install.result   InstallResult       written to the panel's database
-//	metrics          Metrics             node load every few seconds
+//	metrics          Metrics             node load every few seconds, with the
+//	                                     usage of its running servers (Servers,
+//	                                     from serverrt.Manager.SampleUsage)
 package nodeapi
 
 import (
@@ -148,6 +150,10 @@ type Metrics struct {
 	MemTotal  uint64  `json:"mem_total"`
 	DiskUsed  uint64  `json:"disk_used"`
 	DiskTotal uint64  `json:"disk_total"`
+	// Servers is the CPU and memory of the node's running servers, from
+	// serverrt.Manager.SampleUsage. Agents before this field send none; the
+	// panel then charts only their player counts.
+	Servers []serverrt.Usage `json:"servers,omitempty"`
 }
 
 // Streams carry bytes that do not belong on the JSON connection: game traffic

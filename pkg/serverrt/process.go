@@ -120,6 +120,7 @@ func (m *Manager) Start(s *Server) error {
 	proc := cmd.Process
 	i.kill = proc.Kill
 	i.pid = pid
+	i.heapMB = max(s.MemoryMB, 256)
 	i.done = make(chan struct{})
 	i.stopping = false
 	i.adopted = false
@@ -224,6 +225,7 @@ func (m *Manager) adopt(s *Server, i *instance) {
 	i.stopCmd = stopCommand(s.Kind)
 	i.kill = proc.Kill
 	i.pid = pf.PID
+	i.heapMB = max(s.MemoryMB, 256)
 	i.done = make(chan struct{})
 	i.adopted = true
 	i.startedAt = pf.StartedAt
@@ -261,6 +263,7 @@ func (m *Manager) exited(s *Server, i *instance, code int, err error, tailed cha
 	i.stdin = nil
 	i.kill = nil
 	i.pid = 0
+	i.container = ""
 	close(i.done)
 	i.mu.Unlock()
 	// let the tail goroutine print the last lines first

@@ -42,6 +42,8 @@ type Hub struct {
 
 	apiURL      func(context.Context) string
 	behindProxy bool
+
+	usage usageCache // see ServerUsage
 }
 
 type pendingStream struct {
@@ -267,6 +269,7 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request) {
 
 // storeMetrics keeps a load sample of a remote node.
 func (h *Hub) storeMetrics(nodeID string, m nodeapi.Metrics) {
+	h.usage.put(nodeID, m.Servers)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := h.store.AddNodeMetric(ctx, nodeID, store.NodeMetric{At: m.At, CPU: m.CPU, MemUsed: m.MemUsed, MemTotal: m.MemTotal, DiskUsed: m.DiskUsed, DiskTotal: m.DiskTotal}); err != nil {
