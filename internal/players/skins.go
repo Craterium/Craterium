@@ -195,12 +195,28 @@ func Face(skin []byte) ([]byte, error) {
 			face.Set(x, y, opaque(face.At(x, y)))
 		}
 	}
-	draw.Draw(face, face.Bounds(), src, b.Min.Add(image.Pt(40, 8)), draw.Over)
+	if hasTransparency(src, image.Rect(32, 0, 64, 32).Add(b.Min)) {
+		draw.Draw(face, face.Bounds(), src, b.Min.Add(image.Pt(40, 8)), draw.Over)
+	}
 	var out bytes.Buffer
 	if err := png.Encode(&out, face); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// hasTransparency is Minecraft's "Notch hack": old skins fill the unused hat
+// area with an opaque color, and the game ignores a hat layer without any
+// transparent pixel.
+func hasTransparency(img image.Image, r image.Rectangle) bool {
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if _, _, _, a := img.At(x, y).RGBA(); a < 0x8000 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func opaque(c color.Color) color.Color {

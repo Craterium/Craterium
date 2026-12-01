@@ -123,6 +123,9 @@ func TestParseList(t *testing.T) {
 		// chat is skipped by the caller before parsing; the parser itself may match
 		t.Log("chat line matched the parser (the caller drops chat lines)")
 	}
+	if got := CleanLine("[14:34:19] [Server thread/INFO]: System chat: Banned Grumm: Testing bans"); got != "Banned Grumm: Testing bans" {
+		t.Errorf("clean 26.x: %q", got)
+	}
 	if got := CleanLine("[12:34:56 INFO]: Added Steve to the whitelist"); got != "Added Steve to the whitelist" {
 		t.Errorf("clean: %q", got)
 	}
@@ -571,6 +574,25 @@ func TestFace(t *testing.T) {
 	}
 	if r, _, _, _ := img.At(1, 1).RGBA(); r>>8 != 200 {
 		t.Errorf("face %v", img.At(1, 1))
+	}
+	// a legacy skin whose hat area is all opaque (Notch's): the hat is ignored
+	legacy := image.NewNRGBA(image.Rect(0, 0, 64, 32))
+	for y := range 32 {
+		for x := range 64 {
+			legacy.Set(x, y, color.NRGBA{0, 0, 0, 255})
+		}
+	}
+	for y := 8; y < 16; y++ {
+		for x := 8; x < 16; x++ {
+			legacy.Set(x, y, color.NRGBA{200, 150, 100, 255})
+		}
+	}
+	buf.Reset()
+	png.Encode(&buf, legacy)
+	out, _ = Face(buf.Bytes())
+	img, _ = png.Decode(bytes.NewReader(out))
+	if r, _, _, _ := img.At(0, 0).RGBA(); r>>8 != 200 {
+		t.Errorf("opaque legacy hat drawn over the face: %v", img.At(0, 0))
 	}
 	if _, err := Face([]byte("not png")); err == nil {
 		t.Error("garbage accepted")

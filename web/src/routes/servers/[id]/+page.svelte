@@ -24,11 +24,12 @@
   import StatsTab from '#lib/components/StatsTab.svelte';
   import PluginsTab from '#lib/components/PluginsTab.svelte';
   import { addonLabel } from '#lib/plugins.ts';
+  import PlayersTab from '#lib/components/PlayersTab.svelte';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'settings';
+  type Tab = 'console' | 'players' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'settings';
   let tab = $state<Tab>('console');
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
@@ -36,7 +37,7 @@
   // a remote node keeps the backups of its servers on its own disk
   const remote = $derived(!!node && !node.local);
   const hasFiles = $derived(!!server && server.install_state === 'installed');
-  const wide = $derived(tab === 'files' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules' || tab === 'plugins');
+  const wide = $derived(tab === 'players' || tab === 'files' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules' || tab === 'plugins');
 
   // settings form
   let fName = $state('');
@@ -161,6 +162,9 @@
       <Icon name="console" /> Console
     </button>
     {#if hasFiles}
+      <button role="tab" aria-selected={tab === 'players'} class:on={tab === 'players'} onclick={() => (tab = 'players')}><Icon name="users" /> Players</button>
+    {/if}
+    {#if hasFiles}
       <button role="tab" aria-selected={tab === 'files'} class:on={tab === 'files'} onclick={() => (tab = 'files')}>
         <Icon name="folder" /> Files
       </button>
@@ -230,6 +234,8 @@
         <div class="console-wrap" class:hidden={installView && !showLog} class:short={installView}>
           <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
         </div>
+      {:else if tab === 'players'}
+        <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} />
       {:else if tab === 'files'}
         <FileManager serverID={server.id} running={isUp(server.state)} bind:openFile />
       {:else if tab === 'config'}

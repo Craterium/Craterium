@@ -95,7 +95,9 @@ var (
 func CleanLine(line string) string {
 	line = ansiRe.ReplaceAllString(line, "")
 	line = strings.TrimSpace(line)
-	return strings.TrimSpace(logPrefixRe.ReplaceAllString(line, ""))
+	line = strings.TrimSpace(logPrefixRe.ReplaceAllString(line, ""))
+	// 26.x logs command feedback as "System chat: Added Steve to the whitelist"
+	return strings.TrimPrefix(line, "System chat: ")
 }
 
 // ListResult is the answer to the "list" command.
