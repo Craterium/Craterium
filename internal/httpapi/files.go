@@ -53,6 +53,47 @@ func (s *Server) fileTarget(w http.ResponseWriter, r *http.Request, write bool) 
 // confined to its container.
 const nativeFilesAdminOnly = "This server runs natively, as the panel's or agent's own user: a plugin or jar placed here could take over the panel or the node. Only admins can change its files. Switch it to Docker (Settings, Runtime) to let operators manage files."
 
+// floodgateKeys are where the panel writes the shared Floodgate key. Whoever
+// holds it can claim to be any Bedrock player on servers that trust it, so
+// only admins may read it, or download a folder that contains it.
+var floodgateKeys = []string{"plugins/floodgate/key.pem", "config/floodgate/key.pem"}
+
+// secretsIn returns the Floodgate key paths a non-admin would read through
+// path p: p itself, or a folder that would be zipped with the key inside.
+func secretsIn(r *http.Request, p string) []string {
+	if u := userFrom(r); u != nil && u.Role == store.RoleAdmin {
+		return nil
+	}
+	c, err := files.Clean(p)
+	if err != nil {
+		return nil // the file op refuses it anyway
+	}
+	c = strings.ToLower(c)
+	var out []string
+	for _, k := range floodgateKeys {
+		if c == k || c == "." || strings.HasPrefix(k, c+"/") {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// hidesSecret reports whether a non-admin must not read path p because a
+// Floodgate key is (or, for a file, would be) part of it.
+func (s *Server) hidesSecret(r *http.Request, rt nodes.Runtime, v *store.Server, p string) bool {
+	for _, k := range secretsIn(r, p) {
+		if c, _ := files.Clean(p); strings.EqualFold(c, k) {
+			return true
+		}
+		// a folder: only when the key is really in it
+		var st fileops.StatResult
+		if rt.FileOp(r.Context(), v.ID, fileops.OpStat, fileops.StatParams{Paths: []string{k}}, &st) == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // canWriteFiles reports whether the user may change files of server v.
 func canWriteFiles(r *http.Request, v *store.Server) bool {
 	u := userFrom(r)
@@ -128,6 +169,10 @@ func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
 	if rt == nil {
 		return
 	}
+	if s.hidesSecret(r, rt, v, r.URL.Query().Get("path")) {
+		problem(w, http.StatusForbidden, "Only admins can read the Floodgate key.")
+		return
+	}
 	s.op(w, r, rt, v, fileops.OpRead, fileops.PathParams{Path: r.URL.Query().Get("path")}, map[string]any{"can_write": canWriteFiles(r, v)})
 }
 
@@ -180,6 +225,12 @@ func (s *Server) downloadFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	paths := r.URL.Query()["path"]
+	for _, p := range paths {
+		if s.hidesSecret(r, rt, v, p) {
+			problem(w, http.StatusForbidden, "This contains the Floodgate key, which only admins can download.")
+			return
+		}
+	}
 	var st fileops.StatResult
 	if err := rt.FileOp(r.Context(), v.ID, fileops.OpStat, fileops.StatParams{Paths: paths}, &st); err != nil {
 		s.fileError(w, r, err)
