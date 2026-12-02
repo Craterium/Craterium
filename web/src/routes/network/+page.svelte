@@ -7,6 +7,9 @@
   import Status from '#lib/components/Status.svelte';
   import CopyText from '#lib/components/CopyText.svelte';
   import Players from '#lib/components/Players.svelte';
+  import BedrockBadge from '#lib/components/BedrockBadge.svelte';
+  import NetworkBedrock from '#lib/components/NetworkBedrock.svelte';
+  import { acceptsBedrock } from '#lib/bedrock.ts';
 
   let net = $state<NetworkView | null>(null);
   let error = $state('');
@@ -117,6 +120,7 @@
                     <span class="muted">the panel's IP address</span>
                   {/if}
                   {#if r.default}<span class="tag"><Icon name="star" size={12} /> Default</span>{/if}
+                  {#if acceptsBedrock(r.server)}<BedrockBadge />{/if}
                 </div>
               </td>
               <td data-label="Server">
@@ -160,6 +164,8 @@
       </table>
     {/if}
   </section>
+
+  <NetworkBedrock routes={net.routes} />
 
   <div class="cols">
     <section class="card">

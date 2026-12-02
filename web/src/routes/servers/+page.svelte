@@ -8,6 +8,8 @@
   import Status from '#lib/components/Status.svelte';
   import PowerButtons from '#lib/components/PowerButtons.svelte';
   import Players from '#lib/components/Players.svelte';
+  import BedrockBadge from '#lib/components/BedrockBadge.svelte';
+  import { acceptsBedrock } from '#lib/bedrock.ts';
 
   let servers = $state<Server[]>([]);
   let error = $state('');
@@ -62,7 +64,7 @@
         <a class="main" href="/servers/{s.id}">
           <Icon name={s.kind === 'proxy' ? 'network' : 'server'} size={36} duotone />
           <div class="title">
-            <strong>{s.name}</strong>
+            <strong>{s.name} {#if acceptsBedrock(s)}<BedrockBadge short />{/if}</strong>
             <span class="small muted">{s.hostname || 'no hostname'} · {s.node_name}</span>
           </div>
         </a>

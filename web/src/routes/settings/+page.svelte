@@ -5,6 +5,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import UpdatesCard from '#lib/components/UpdatesCard.svelte';
+  import GeyserCard from '#lib/components/GeyserCard.svelte';
 
   interface Settings {
     instance_name: string;
@@ -163,6 +164,8 @@
         {#if saved === 'api'}<Status state="running" label="Saved" />{/if}
       </div>
     </form>
+
+    <GeyserCard />
 
     {#if b}
       <form class="card" onsubmit={saveBackups}>

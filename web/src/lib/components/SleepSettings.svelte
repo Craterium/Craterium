@@ -32,7 +32,7 @@
     {
       id: 'limbo',
       label: 'Limbo world',
-      text: 'Players wait in an empty world with the start-up progress on screen and move to the server once it is up. Needs Minecraft 1.20.5 or newer; older clients wait like Hold.',
+      text: 'Players wait in an empty world with the start-up progress on screen and move to the server once it is up. Needs Minecraft 1.20.5 or newer; older clients and Bedrock players wait like Hold.',
     },
     { id: 'hold', label: 'Hold', text: 'The client shows "Joining world…" until the server is up. Simple, but the client gives up after about 30 seconds.' },
     { id: 'kick', label: 'Kick', text: 'Players are disconnected with "starting, join again in a moment" and rejoin by hand.' },

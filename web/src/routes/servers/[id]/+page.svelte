@@ -16,6 +16,7 @@
   import ConfigTab from '#lib/components/ConfigTab.svelte';
   import CodeOfConduct from '#lib/components/CodeOfConduct.svelte';
   import SleepSettings from '#lib/components/SleepSettings.svelte';
+  import BedrockSettings from '#lib/components/BedrockSettings.svelte';
   import RuntimeSettings from '#lib/components/RuntimeSettings.svelte';
   import CopyText from '#lib/components/CopyText.svelte';
   import Players from '#lib/components/Players.svelte';
@@ -287,6 +288,7 @@
         {#if server.kind !== 'proxy'}
           <SleepSettings {server} onsaved={(s) => (server = s)} />
         {/if}
+        <BedrockSettings {server} />
 
         <section class="card danger">
           <h2>Danger zone</h2>
