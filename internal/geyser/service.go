@@ -1,6 +1,7 @@
 package geyser
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -510,7 +511,17 @@ func (s *Service) prepare(ctx context.Context, set Settings, spec *serverrt.Serv
 
 // writeFile replaces p atomically, refusing to follow a symlink there (the
 // Geyser container can write to its folder).
+//
+// An unchanged file is left alone: the panel prepares on every reconcile, and
+// a rewrite while Geyser starts would swap the file Geyser is about to read.
+// A new file gets the folder's owner, which is the user the Geyser container
+// runs as when the panel runs as root (it cannot read root's 0600 key).
 func writeFile(p string, b []byte, mode os.FileMode) error {
+	if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm() == mode {
+		if cur, err := os.ReadFile(p); err == nil && bytes.Equal(cur, b) {
+			return nil
+		}
+	}
 	tmp := p + ".craterium-tmp"
 	_ = os.Remove(tmp)
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
@@ -523,6 +534,9 @@ func writeFile(p string, b []byte, mode os.FileMode) error {
 	}
 	if err == nil {
 		err = os.Chmod(tmp, mode)
+	}
+	if err == nil {
+		err = matchOwner(tmp, filepath.Dir(p))
 	}
 	if err == nil {
 		err = os.Rename(tmp, p) // replaces a symlink itself, never its target

@@ -150,8 +150,9 @@ func (m *Manager) containerConfig(s *Server, image string, ownImg bool, user str
 	}
 	if !s.DockerRelaxed {
 		cfg.HostConfig.ReadonlyRootfs = true
-		// no noexec: Netty and SQLite extract native libraries to /tmp and load them
-		cfg.HostConfig.Tmpfs = map[string]string{"/tmp": "rw,nosuid,nodev,size=512m"}
+		// exec: Netty, SQLite and Geyser's NetherNet extract native libraries to
+		// /tmp and load them; Docker mounts a tmpfs noexec unless exec is named
+		cfg.HostConfig.Tmpfs = map[string]string{"/tmp": "rw,exec,nosuid,nodev,size=512m"}
 		cfg.HostConfig.CapDrop = []string{"ALL"}
 	}
 	_, h := m.dockerClient()

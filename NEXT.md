@@ -146,7 +146,9 @@ Design in docs/decisions.md ("Bedrock players"): one Geyser per panel host (`int
 
 Fixed after the merge: Geyser that gives up at startup ("Unable to set up encryption" when Microsoft's servers are unreachable) keeps its JVM running; the panel now ends such a run, shows Geyser's last error and restarts it with backoff; a start that never prints Done is ended after 3 minutes (also after the panel reattaches to a Geyser left starting). The Floodgate key (`plugins|config/floodgate/key.pem`) is admins-only in the file API, and folders containing it cannot be downloaded by others.
 
-Still open: no real Xbox-authenticated join; NetherNet untested; BedrockConnect only read in its source; Folia/Velocity/Fabric/NeoForge Floodgate paths untested with real servers.
+Fixed 2026-12-02 after the user's first real join failed ("Door", Transport NetherNet:2225): (1) Docker mounts a tmpfs **noexec** unless `exec` is named, so every container's /tmp was noexec; Geyser's NetherNet could not load its WebRTC library (and Netty/SQLite natives in servers fell back or failed); now `rw,exec,nosuid,nodev`. (2) A root panel rewrote Geyser's `key.pem`/`config.yml` on every reconcile as new root-owned 0600 files, which the Geyser container (UID 10001) could not read ("Error while reading Floodgate key file"); unchanged files are left alone and new ones get the folder's owner. Checked in Docker: NetherNet starts ("Built-in signaling started on http://0.0.0.0:<port>, with NetherNet on UDP port <port+1>"), STUN runs, the key is read. NetherNet needs TCP <bedrock port> (signaling) and UDP <bedrock port + 1> open/forwarded.
+
+Still open: no real Xbox-authenticated join; BedrockConnect only read in its source; Folia/Velocity/Fabric/NeoForge Floodgate paths untested with real servers.
 
 ## After that (priority order)
 
