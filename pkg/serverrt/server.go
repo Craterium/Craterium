@@ -21,7 +21,15 @@ type Server struct {
 	DockerImage   string  `json:"docker_image"`
 	DockerRelaxed bool    `json:"docker_relaxed"`
 	Autostart     bool    `json:"autostart"`
+	// DockerNetwork overrides the network of a Docker container ("host", or
+	// "container:<id>" to share another container's network namespace); no
+	// port is published then. Used by the panel's Geyser; "" for servers.
+	DockerNetwork string `json:"docker_network,omitempty"`
 }
+
+// KindGeyser is the panel's own Geyser standalone (Bedrock players): it runs
+// like a server, without server.properties or PROXY protocol settings.
+const KindGeyser = "geyser"
 
 // Install states (the same strings as in the panel's database).
 const (

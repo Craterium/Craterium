@@ -51,7 +51,9 @@ var AddonDirs = []string{"plugins", "mods"}
 
 // AddonHosts are the only hosts the node downloads plugins and mods from,
 // also after redirects. Tests may change it.
-var AddonHosts = []string{"cdn.modrinth.com", "cdn-raw.modrinth.com", "hangarcdn.papermc.io", "hangar.papermc.io"}
+var AddonHosts = []string{"cdn.modrinth.com", "cdn-raw.modrinth.com", "hangarcdn.papermc.io", "hangar.papermc.io",
+	// Floodgate for Bedrock players (GeyserMC's download API, with sha256)
+	"download.geysermc.org"}
 
 // AddonClient downloads plugins and mods. Tests may replace it; its
 // CheckRedirect is replaced by the host check.

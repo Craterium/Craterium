@@ -68,6 +68,9 @@ func readProperty(dir, key string) string {
 // prepareNetwork applies the managed network settings before a start and
 // reports whether the server will expect a PROXY v2 header.
 func (m *Manager) prepareNetwork(s *Server) (bool, error) {
+	if s.Kind == KindGeyser {
+		return false, nil // its config.yml is written by the panel
+	}
 	dir := m.Dir(s.ID)
 	behind := m.isBehindProxy()
 	if s.Kind != "proxy" {

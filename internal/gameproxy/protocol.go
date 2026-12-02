@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -181,10 +182,20 @@ type Handshake struct {
 
 // ReadHandshake reads the handshake. Legacy pings (0xFE) are reported as ErrLegacyPing.
 func ReadHandshake(r *bufio.Reader) (Handshake, error) {
+	return readHandshake(r, 255+64)
+}
+
+// maxGeyserHost bounds the hostname of a Geyser connection: the address the
+// Bedrock player typed plus Floodgate's encrypted player data (a few hundred
+// bytes).
+const maxGeyserHost = 4096
+
+// readHandshake reads a handshake whose hostname has at most maxHost characters.
+func readHandshake(r *bufio.Reader, maxHost int) (Handshake, error) {
 	if b, err := r.Peek(1); err == nil && b[0] == 0xFE {
 		return Handshake{}, ErrLegacyPing
 	}
-	p, err := ReadPacket(r, 1024)
+	p, err := ReadPacket(r, 64+maxHost*4)
 	if err != nil {
 		return Handshake{}, err
 	}
@@ -196,7 +207,7 @@ func ReadHandshake(r *bufio.Reader) (Handshake, error) {
 	if h.Protocol, err = ReadVarInt(s); err != nil {
 		return h, err
 	}
-	if h.Host, err = s.string(255 + 64); err != nil {
+	if h.Host, err = s.string(maxHost); err != nil {
 		return h, err
 	}
 	if h.Port, err = s.u16(); err != nil {
@@ -221,13 +232,40 @@ func (h Handshake) Encode() []byte {
 }
 
 // RouteHost is the hostname to route by: lower case, without the trailing dot,
-// port, or the markers Forge (\x00FML\x00) and others append after a NUL byte.
+// port, or the markers Forge (\x00FML\x00) and Floodgate append after a NUL
+// byte. Java clients send the bare name; Geyser (forward-hostname) sends the
+// host part of the Bedrock client's ServerAddress, which it already parsed
+// with Cloudburst's JoinAddress (port, scheme and brackets removed). A port
+// or IPv6 brackets are still stripped here in case another Geyser build or
+// extension passes the address on as the client sent it.
 func RouteHost(host string) string {
 	if i := strings.IndexByte(host, 0); i >= 0 {
 		host = host[:i]
 	}
-	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
-	return host
+	host = strings.ToLower(strings.TrimSpace(host))
+	if strings.HasPrefix(host, "[") {
+		// [2001:db8::1] or [2001:db8::1]:19132
+		if end := strings.IndexByte(host, ']'); end > 0 {
+			host = host[1:end]
+		}
+	} else if i := strings.LastIndexByte(host, ':'); i >= 0 && strings.Count(host, ":") == 1 {
+		// name:port (a bare IPv6 address has several colons and stays)
+		if _, err := strconv.ParseUint(host[i+1:], 10, 16); err == nil || i == len(host)-1 {
+			host = host[:i]
+		}
+	}
+	return strings.TrimSuffix(host, ".")
+}
+
+// floodgateMarker starts the encrypted player data Geyser appends to the
+// hostname (after a NUL byte) for Floodgate.
+const floodgateMarker = "^Floodgate^"
+
+// HasFloodgateData reports whether a handshake hostname carries Floodgate
+// player data.
+func HasFloodgateData(host string) bool {
+	_, extra, ok := strings.Cut(host, "\x00")
+	return ok && strings.Contains(extra, floodgateMarker)
 }
 
 // ---- text and status ----
@@ -266,6 +304,8 @@ const MaxLoginStart = 1 << 14
 type LoginStart struct {
 	Name string
 	UUID string // "" when the client did not send one
+	// Bedrock is set by the proxy, not parsed: the login came through Geyser.
+	Bedrock bool
 }
 
 // ParseLoginStart reads Login Start (packet 0x00 in the login state) as the

@@ -142,6 +142,7 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 		WakeMode:    v.WakeMode,
 		IdleMinutes: v.IdleMinutes,
 		OfflineMOTD: v.OfflineMOTD,
+		Bedrock:     v.Bedrock,
 	}
 	rt := s.nodes.For(v.NodeID)
 	if rt == nil {

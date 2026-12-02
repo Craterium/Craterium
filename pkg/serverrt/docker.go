@@ -156,6 +156,10 @@ func (m *Manager) containerConfig(s *Server, image string, ownImg bool, user str
 	}
 	_, h := m.dockerClient()
 	cfg.HostConfig.NetworkMode = h.Network // see dockerhost.go
+	if s.DockerNetwork != "" {
+		cfg.HostConfig.NetworkMode = s.DockerNetwork
+		return cfg
+	}
 	behind := m.isBehindProxy()
 	if publish && !(behind && h.Shared) {
 		// Without the proxy players connect to the host port. Behind it the port is
@@ -267,7 +271,10 @@ func (m *Manager) startDocker(s *Server, i *instance, args []string, proxyProtoc
 	}
 
 	startedAt := time.Now()
-	ip := m.containerIP(ctx, id)
+	ip := ""
+	if s.DockerNetwork == "" {
+		ip = m.containerIP(ctx, id)
+	}
 	pf, _ := json.Marshal(pidfile{Container: id, StartedAt: startedAt, Kind: s.Kind, ProxyProtocol: proxyProtocol})
 	_ = os.WriteFile(m.pidPath(s.ID), pf, 0o640)
 
@@ -417,7 +424,9 @@ func (m *Manager) adoptDocker(s *Server, i *instance, pf pidfile) {
 	i.adopted = true
 	i.startedAt = pf.StartedAt
 	i.proxyProtocol = pf.ProxyProtocol
-	i.containerIP = m.containerIP(ctx, id)
+	if s.DockerNetwork == "" {
+		i.containerIP = m.containerIP(ctx, id)
+	}
 	done := i.done
 	i.mu.Unlock()
 	if err != nil {

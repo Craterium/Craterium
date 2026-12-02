@@ -173,8 +173,11 @@ func javaArgs(s *Server, inContainer bool) ([]string, error) {
 }
 
 func stopCommand(kind string) string {
-	if kind == "proxy" {
+	switch kind {
+	case "proxy":
 		return "end"
+	case KindGeyser:
+		return "geyser stop"
 	}
 	return "stop"
 }

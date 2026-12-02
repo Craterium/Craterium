@@ -38,6 +38,9 @@ type Target struct {
 	WakeMode      string // limbo, hold, kick
 	IdleMinutes   int
 	OfflineMOTD   string
+	// Bedrock: the server has Floodgate and takes players that come through
+	// the panel's Geyser (see ServeGeyser).
+	Bedrock bool
 }
 
 // Directory resolves hostnames and controls servers. The panel implements it
@@ -81,6 +84,9 @@ type Proxy struct {
 	Limbo LimboFunc
 	// LimboSupports reports whether Limbo can serve a protocol version.
 	LimboSupports func(protocol int32) bool
+	// BedrockStatus answers Geyser's server list pings (its MOTD and player
+	// count passthrough). nil: a generic entry.
+	BedrockStatus func() (motd string, online, max int)
 
 	mu       sync.Mutex
 	perIP    map[netip.Addr]int // by limitKey
@@ -103,6 +109,8 @@ type OnlinePlayer struct {
 	UUID     string    `json:"uuid"`
 	Since    time.Time `json:"since"`
 	Protocol int32     `json:"protocol"`
+	// Bedrock: the player came through Geyser.
+	Bedrock bool `json:"bedrock,omitempty"`
 }
 
 func New(dir Directory, bans Bans, log *slog.Logger) *Proxy {
@@ -142,11 +150,26 @@ func (p *Proxy) Online(serverID string) []OnlinePlayer {
 
 // Serve accepts players until ctx ends.
 func (p *Proxy) Serve(ctx context.Context, ln net.Listener) error {
+	go p.idleLoop(ctx)
+	return acceptLoop(ctx, ln, func(c net.Conn) { p.handle(ctx, c) })
+}
+
+// ServeGeyser accepts the connections of the panel's own Geyser (Bedrock
+// players) until ctx ends. ln must listen on a loopback address: only Geyser,
+// running on this host or in the panel's network namespace, may reach it.
+// Every connection must start with a PROXY protocol header carrying the
+// Bedrock player's address; nothing else is accepted here. The public
+// listener (Serve) never reads such a header, so nobody can forge an address
+// or pass for a Bedrock player there.
+func (p *Proxy) ServeGeyser(ctx context.Context, ln net.Listener) error {
+	return acceptLoop(ctx, ln, func(c net.Conn) { p.handleGeyser(ctx, c) })
+}
+
+func acceptLoop(ctx context.Context, ln net.Listener, handle func(net.Conn)) error {
 	go func() {
 		<-ctx.Done()
 		ln.Close()
 	}()
-	go p.idleLoop(ctx)
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -160,7 +183,7 @@ func (p *Proxy) Serve(ctx context.Context, ln net.Listener) error {
 			}
 			return err
 		}
-		go p.handle(ctx, c)
+		go handle(c)
 	}
 }
 
@@ -193,7 +216,33 @@ func limitKey(a netip.Addr) netip.Addr {
 
 func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
-	client := addrOf(conn.RemoteAddr())
+	p.serveConn(ctx, conn, bufio.NewReaderSize(conn, 4096), addrOf(conn.RemoteAddr()), false)
+}
+
+// handleGeyser reads the PROXY header Geyser puts in front of each
+// connection and serves the Bedrock player behind it.
+func (p *Proxy) handleGeyser(ctx context.Context, conn net.Conn) {
+	defer conn.Close()
+	if !addrOf(conn.RemoteAddr()).Addr().Unmap().IsLoopback() {
+		return // only Geyser on this host; the listener is on loopback anyway
+	}
+	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
+	br := bufio.NewReaderSize(conn, 8192)
+	src, err := ReadProxyHeader(br)
+	if err != nil {
+		p.log.Debug("geyser connection without a valid PROXY header", "err", err)
+		return
+	}
+	if !src.IsValid() {
+		// LOCAL command (health checks): no player behind it
+		src = addrOf(conn.RemoteAddr())
+	}
+	p.serveConn(ctx, conn, br, src, true)
+}
+
+// serveConn routes one connection. client is the player's address; bedrock
+// marks connections that came through Geyser.
+func (p *Proxy) serveConn(ctx context.Context, conn net.Conn, br *bufio.Reader, client netip.AddrPort, bedrock bool) {
 	ip := limitKey(client.Addr())
 
 	p.mu.Lock()
@@ -214,13 +263,35 @@ func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 	}()
 
 	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
-	br := bufio.NewReaderSize(conn, 4096)
-	hs, err := ReadHandshake(br)
+	maxHost := 255 + 64
+	if bedrock {
+		// Floodgate appends its encrypted player data to the hostname
+		maxHost = maxGeyserHost
+	}
+	hs, err := readHandshake(br, maxHost)
 	if err != nil {
 		return // garbage, port scanners, legacy pings
 	}
-	host := RouteHost(hs.Host)
 	login := hs.Intent != IntentStatus
+	if bedrock && !login {
+		// Geyser's MOTD and player count passthrough: one answer for the
+		// whole network, without waking or even asking a server
+		motd, online, max := "Craterium", 0, 0
+		if p.BedrockStatus != nil {
+			motd, online, max = p.BedrockStatus()
+		}
+		p.answerStatus(conn, br, hs, motd, online, max)
+		return
+	}
+	if !bedrock && HasFloodgateData(hs.Host) {
+		// Floodgate trusts this data once it decrypts; it may only come from
+		// the panel's Geyser, never from a Java client on the public port
+		if login {
+			conn.Write(LoginDisconnect("Bedrock players connect through the Bedrock port."))
+		}
+		return
+	}
+	host := RouteHost(hs.Host)
 
 	if reason, banned := p.bans.Banned(ip, ""); banned {
 		if login {
@@ -233,7 +304,7 @@ func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 		if login {
 			conn.Write(LoginDisconnect("There is no server at " + host + "."))
 		} else {
-			p.answerStatus(conn, br, hs, "§cNo server at §f"+host)
+			p.answerStatus(conn, br, hs, "§cNo server at §f"+host, 0, 0)
 		}
 		return
 	}
@@ -243,19 +314,31 @@ func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 		}
 		return
 	}
+	if bedrock && !t.Bedrock {
+		// without Floodgate the server would ask Mojang to verify a Bedrock
+		// account and fail with a confusing error
+		conn.Write(LoginDisconnect(NoBedrockMessage(t.Name)))
+		return
+	}
 
 	switch {
 	case t.State == StateRunning:
-		p.forward(conn, br, hs, t, client)
+		p.forward(conn, br, hs, t, client, bedrock)
 	case !login:
-		p.answerStatus(conn, br, hs, statusMOTD(t))
+		p.answerStatus(conn, br, hs, statusMOTD(t), 0, 0)
 	case !t.Installed:
 		conn.Write(LoginDisconnect(t.Name + " is not installed yet."))
 	case !t.Sleep && t.State != StateStarting:
 		conn.Write(LoginDisconnect(t.Name + " is offline."))
 	default:
-		p.wake(ctx, conn, br, hs, t, client)
+		p.wake(ctx, conn, br, hs, t, client, bedrock)
 	}
+}
+
+// NoBedrockMessage is shown to a Bedrock player who joins a server without
+// Floodgate.
+func NoBedrockMessage(name string) string {
+	return name + " does not accept Bedrock players.\n\nJoin with Minecraft: Java Edition, or ask an admin to turn on Bedrock players for it."
 }
 
 func banMessage(where, reason string) string {
@@ -283,12 +366,12 @@ func statusMOTD(t Target) string {
 }
 
 // answerStatus replies to a server list ping for a server that is not running.
-func (p *Proxy) answerStatus(conn net.Conn, br *bufio.Reader, hs Handshake, motd string) {
+func (p *Proxy) answerStatus(conn net.Conn, br *bufio.Reader, hs Handshake, motd string, online, max int) {
 	req, err := ReadPacket(br, 64)
 	if err != nil || req.ID != 0x00 {
 		return
 	}
-	if _, err := conn.Write(StatusResponse(hs.Protocol, motd, 0, 0)); err != nil {
+	if _, err := conn.Write(StatusResponse(hs.Protocol, motd, online, max)); err != nil {
 		return
 	}
 	ping, err := ReadPacket(br, 64)
@@ -299,7 +382,7 @@ func (p *Proxy) answerStatus(conn net.Conn, br *bufio.Reader, hs Handshake, motd
 }
 
 // forward connects the player to the backend and copies bytes both ways.
-func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort) {
+func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool) {
 	// a login is followed by Login Start (name and UUID): read it for the
 	// online list, then pass it on unchanged
 	var loginStart []byte
@@ -353,6 +436,7 @@ func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target,
 	_ = conn.SetDeadline(time.Time{})
 
 	if hs.Intent == IntentLogin {
+		who.Bedrock = bedrock
 		id := p.playerJoined(t.ServerID, who, hs.Protocol)
 		defer p.playerLeft(t.ServerID, id)
 	}
@@ -387,7 +471,7 @@ func (p *Proxy) playerJoined(id string, who LoginStart, protocol int32) uint64 {
 		if p.online[id] == nil {
 			p.online[id] = map[uint64]OnlinePlayer{}
 		}
-		p.online[id][p.connID] = OnlinePlayer{Name: who.Name, UUID: who.UUID, Since: p.now().UTC(), Protocol: protocol}
+		p.online[id][p.connID] = OnlinePlayer{Name: who.Name, UUID: who.UUID, Since: p.now().UTC(), Protocol: protocol, Bedrock: who.Bedrock}
 	}
 	return p.connID
 }
@@ -455,9 +539,9 @@ func (p *Proxy) startServer(ctx context.Context, t Target) <-chan error {
 	return out
 }
 
-func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort) {
+func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool) {
 	ready := p.startServer(ctx, t)
-	mode := t.WakeMode
+	mode := WakeModeFor(t.WakeMode, bedrock)
 	if mode == "limbo" && (p.Limbo == nil || hs.Protocol < MinTransferProtocol || (p.LimboSupports != nil && !p.LimboSupports(hs.Protocol))) {
 		// no Transfer packet before 1.20.5; unknown packet ids for releases newer than the limbo's table
 		mode = "hold"
@@ -470,7 +554,7 @@ func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Ha
 				conn.Write(LoginDisconnect(t.Name + " could not start: " + err.Error()))
 				return
 			}
-			p.forwardFresh(conn, br, hs, t, client)
+			p.forwardFresh(conn, br, hs, t, client, bedrock)
 		default:
 			conn.Write(LoginDisconnect(t.Name + " is starting up.\nJoin again in about 30 seconds."))
 		}
@@ -485,7 +569,7 @@ func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Ha
 				conn.Write(LoginDisconnect(t.Name + " could not start: " + err.Error()))
 				return
 			}
-			p.forwardFresh(conn, br, hs, t, client)
+			p.forwardFresh(conn, br, hs, t, client, bedrock)
 		case <-time.After(holdTimeout):
 			conn.Write(LoginDisconnect(t.Name + " is still starting.\nJoin again in a few seconds."))
 		case <-ctx.Done():
@@ -495,11 +579,23 @@ func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Ha
 
 // forwardFresh re-reads the target (its address and PROXY setting may have
 // changed on start) and forwards.
-func (p *Proxy) forwardFresh(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort) {
+func (p *Proxy) forwardFresh(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool) {
 	if cur, ok := p.dir.Get(t.ServerID); ok {
 		t = cur
 	}
-	p.forward(conn, br, hs, t, client)
+	p.forward(conn, br, hs, t, client, bedrock)
+}
+
+// WakeModeFor is the wake mode used for a player. Bedrock players never go
+// to the limbo: Geyser does not follow a Transfer packet (it disconnects
+// with "disconnect.transfer" unless an extension picks a Bedrock address,
+// and the Java address would be the wrong one anyway), so they are held
+// instead. Kick stays kick.
+func WakeModeFor(mode string, bedrock bool) string {
+	if bedrock && mode == "limbo" {
+		return "hold"
+	}
+	return mode
 }
 
 // MinTransferProtocol is 1.20.5, the first version with the Transfer packet.
