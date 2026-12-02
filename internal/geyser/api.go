@@ -103,13 +103,6 @@ func (c *Client) URL(b Build, platform string) string {
 		c.Base, url.PathEscape(b.Project), url.PathEscape(b.Version), b.Build, url.PathEscape(platform))
 }
 
-// FileURL is like URL for the public host, for nodes that download
-// themselves (pkg/fileops only allows download.geysermc.org).
-func FileURL(b Build, platform string) string {
-	return fmt.Sprintf("https://%s/v2/projects/%s/versions/%s/builds/%d/downloads/%s",
-		DownloadHost, url.PathEscape(b.Project), url.PathEscape(b.Version), b.Build, url.PathEscape(platform))
-}
-
 // maxJar bounds a downloaded jar (Geyser standalone is about 60 MB).
 const maxJar = 256 << 20
 

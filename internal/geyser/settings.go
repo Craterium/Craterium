@@ -16,6 +16,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -153,4 +155,30 @@ func FloodgateKey(ctx context.Context, st *store.Store) ([]byte, error) {
 		return nil, err
 	}
 	return k, nil
+}
+
+// Listen opens the proxy's listener for Geyser on 127.0.0.1. The port is kept
+// in the settings, so a Geyser that outlived the panel finds it again; when
+// it is taken, another port is picked (Geyser is then restarted with it,
+// since its config changed).
+func Listen(ctx context.Context, st *store.Store) (net.Listener, error) {
+	kv, err := st.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p, err := strconv.Atoi(kv[settingListen]); err == nil && p > 0 && p < 65536 {
+		if ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p))); err == nil {
+			return ln, nil
+		}
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	if err := st.SetSettings(ctx, map[string]string{settingListen: strconv.Itoa(port)}); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
 }

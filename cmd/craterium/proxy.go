@@ -12,27 +12,30 @@ import (
 	"github.com/Craterium/Craterium/internal/gameproxy"
 	"github.com/Craterium/Craterium/internal/gameproxy/limbo"
 	"github.com/Craterium/Craterium/internal/gameproxy/panelsrc"
+	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/store"
 )
 
 const settingBanKey = "proxy_ban_key"
 
-// startProxy runs the built-in Minecraft proxy for the local node.
-func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *httpapi.Server, log *slog.Logger) error {
+// startProxy runs the built-in Minecraft proxy for the local node, and its
+// loopback listener for the panel's Geyser. It returns that listener's port.
+func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *httpapi.Server, log *slog.Logger) (int, error) {
 	key, err := banKey(ctx, st)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	src := panelsrc.New(st, srv.Nodes(), key, log)
 	p := gameproxy.New(src, src, log.With("component", "proxy"))
 	p.Limbo, p.LimboSupports = limbo.Run, limbo.Supports
+	p.BedrockStatus = srv.BedrockStatus
 	srv.SetProxy(src, p.Players)
 	srv.SetOnlinePlayers(p.Online)
 
 	ln, err := net.Listen("tcp", cfg.Proxy.Addr)
 	if err != nil {
-		return fmt.Errorf("proxy: %w (set proxy.addr, or proxy.enabled = false)", err)
+		return 0, fmt.Errorf("proxy: %w (set proxy.addr, or proxy.enabled = false)", err)
 	}
 	log.Info("minecraft proxy listening", "addr", ln.Addr().String())
 	go func() {
@@ -40,7 +43,18 @@ func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *ht
 			log.Error("minecraft proxy stopped", "err", err)
 		}
 	}()
-	return nil
+	// Bedrock players: only the panel's Geyser connects here (loopback, with
+	// a PROXY header for each player)
+	gl, err := geyser.Listen(ctx, st)
+	if err != nil {
+		return 0, fmt.Errorf("proxy: listener for Geyser: %w", err)
+	}
+	go func() {
+		if err := p.ServeGeyser(ctx, gl); err != nil {
+			log.Error("proxy listener for Geyser stopped", "err", err)
+		}
+	}()
+	return gl.Addr().(*net.TCPAddr).Port, nil
 }
 
 // banKey is the secret that keys IP hashes of "ban this player's IP" bans.

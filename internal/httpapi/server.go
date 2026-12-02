@@ -23,6 +23,7 @@ import (
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/players"
 	"github.com/Craterium/Craterium/internal/schedule"
@@ -78,6 +79,10 @@ type Server struct {
 
 	playerSvc *players.Service // the players tab (players.go)
 	heads     *players.Heads
+
+	geyser    *geyser.Service // nil without a local node (bedrock.go)
+	geyserAPI *geyser.Client  // GeyserMC downloads (Floodgate)
+	floodgate *floodgateCache // newest Floodgate build, under mu
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -251,6 +256,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/nodes/{id}", s.getNode)
 			r.Get("/nodes/{id}/metrics", s.nodeMetrics)
 			r.Get("/network", s.network)
+			r.Get("/bedrock", s.bedrockInfo)
+			r.Get("/servers/{id}/bedrock", s.getServerBedrock)
+			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Get("/bedrock/bedrockconnect.json", s.bedrockConnectList)
 			r.Get("/events", s.events)
 
 			r.Group(func(r chi.Router) {
@@ -266,6 +274,12 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/settings/backups", s.getBackupSettings)
 				r.Put("/settings/backups", s.putBackupSettings)
 				r.Post("/settings/backups/s3/test", s.testS3)
+				r.Get("/settings/geyser", s.geyserStatus)
+				r.Put("/settings/geyser", s.putGeyser)
+				r.Post("/settings/geyser/update", s.updateGeyser)
+				r.Post("/settings/geyser/restart", s.restartGeyser)
+				r.Get("/settings/geyser/log", s.geyserLog)
+				r.Put("/servers/{id}/bedrock", s.putServerBedrock)
 				r.Delete("/servers/{id}/backups/{backup}", s.deleteBackup)
 
 				r.Post("/servers", s.createServer)

@@ -235,8 +235,8 @@ func TestFetchChecksSHA256(t *testing.T) {
 	if _, err := os.Stat(dst2 + ".part"); err == nil {
 		t.Fatal(".part left behind")
 	}
-	if FileURL(b, "spigot") != "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1317/downloads/spigot" {
-		t.Fatal(FileURL(b, "spigot"))
+	if u := NewClient("x").URL(b, "spigot"); u != "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1317/downloads/spigot" {
+		t.Fatal(u)
 	}
 }
 

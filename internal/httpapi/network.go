@@ -388,6 +388,7 @@ type routeServer struct {
 	WakeMode   string         `json:"wake_mode"`
 	Players    int            `json:"players"`
 	MaxPlayers int            `json:"max_players"`
+	Bedrock    bool           `json:"bedrock"` // takes Bedrock players (Floodgate)
 }
 
 type networkRoute struct {
@@ -505,7 +506,7 @@ func (s *Server) network(w http.ResponseWriter, r *http.Request) {
 		rs := routeServer{
 			ID: v.ID, Name: v.Name, Kind: v.Kind, NodeID: v.NodeID, NodeName: names[v.NodeID],
 			State: serverrt.StateStopped, Installed: v.InstallState == store.InstallInstalled,
-			Sleep: v.Sleep, WakeMode: v.WakeMode, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID),
+			Sleep: v.Sleep, WakeMode: v.WakeMode, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID), Bedrock: v.Bedrock,
 		}
 		if rt := s.nodes.For(v.NodeID); rt != nil {
 			rs.State, _ = rt.Status(v.ID)

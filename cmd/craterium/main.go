@@ -23,6 +23,7 @@ import (
 	"github.com/Craterium/Craterium/internal/agentlink"
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/localnode"
 	"github.com/Craterium/Craterium/internal/nodes"
@@ -122,6 +123,8 @@ func run() error {
 	hub.SetAPIURL(srv.CrateriumAPIURL)
 	hub.SetBehindProxy(cfg.Proxy.Enabled)
 	var rt *serverrt.Manager
+	var gs *geyser.Service // the panel's Geyser (Bedrock players), with the local node
+	geyserAPI := geyser.NewClient("Craterium/" + version + " (+https://github.com/Craterium/Craterium)")
 	autostart := func() {}
 	if !cfg.LocalNode.Enabled {
 		srv.SetRuntime(nil, "") // remote nodes only
@@ -134,6 +137,12 @@ func run() error {
 		}
 		rt = serverrt.New(st, srv.API(), log, cfg.Data.Dir, hello.Java, srv.CrateriumAPIURL)
 		rt.SetBehindProxy(cfg.Proxy.Enabled)
+		gs = geyser.New(st, log, cfg.Data.Dir, hello.Java, geyserAPI, func(ctx context.Context) string {
+			if kv, err := st.Settings(ctx); err == nil && kv[store.SettingInstanceName] != "" {
+				return kv[store.SettingInstanceName]
+			}
+			return "Craterium"
+		})
 		if hello.Docker.Available {
 			dc := dockerapi.New(dockerapi.SocketPath(cfg.LocalNode.DockerSocket))
 			dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -146,6 +155,7 @@ func run() error {
 					log.Info("panel runs in a container", "container", dh.Container[:12], "host_data_dir", cmp.Or(dh.DataDir, cfg.Data.Dir), "server_network", dh.Network, "shared", dh.Shared)
 				}
 				rt.SetDocker(dc, dh)
+				gs.SetDocker(dc, dh)
 			}
 		}
 		// finish restores a crash interrupted before servers are reconnected
@@ -182,11 +192,16 @@ func run() error {
 	upd.SetAgents(hub)
 	srv.SetUpdater(upd)
 	go upd.Run(ctx)
+	srv.SetGeyser(gs, geyserAPI)
 	// the game proxy routes to servers on every node, local or remote
+	geyserPort := 0
 	if cfg.Proxy.Enabled {
-		if err := startProxy(ctx, cfg, st, srv, log); err != nil {
+		if geyserPort, err = startProxy(ctx, cfg, st, srv, log); err != nil {
 			return err
 		}
+	}
+	if gs != nil {
+		go gs.Run(ctx, geyserPort)
 	}
 	// per-server CPU, memory and players, after the proxy that counts players
 	sm := servermetrics.New(st, reg, rt, hub.ServerUsage, srv.PlayerCount, log)
@@ -247,6 +262,9 @@ func run() error {
 			log.Info("stopping servers")
 		}
 		rt.Shutdown(keepServers)
+	}
+	if gs != nil {
+		gs.Shutdown(keepServers)
 	}
 	if restartWith != "" {
 		st.Close()
