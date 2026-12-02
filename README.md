@@ -48,6 +48,18 @@ Open the panel and enter the setup code. The onboarding walks you through your a
 
 Put a reverse proxy (Nginx Proxy Manager, Caddy, Traefik) in front for TLS and add its address to `server.trusted_proxies`.
 
+## Bedrock players
+
+Bedrock players (phones, tablets, consoles, Windows) join the same servers through one [Geyser](https://geysermc.org) the panel runs: turn it on in **Settings, Bedrock (Geyser)**, then turn on **Bedrock players** in a server's settings (Paper and its forks, Spigot, Velocity, BungeeCord, Fabric, NeoForge; the panel installs Floodgate with a shared key). Players type the server's hostname, port 19132. Open `19132/tcp+udp` and `19133/udp` (NetherNet) in the firewall; with the shipped compose file Geyser runs in its own container on the host network, so nothing needs mapping.
+
+**Consoles** cannot add servers. Point the console's DNS at a [BedrockConnect](https://github.com/Pugmatt/BedrockConnect) instance, open a featured server, choose **Connect to a Server** and enter the hostname and port 19132. If you run BedrockConnect yourself, list your servers in it: download **BedrockConnect server list** (Network page or Settings, Bedrock; admins and operators) and start BedrockConnect with it:
+
+```bash
+java -jar BedrockConnect.jar custom_servers=craterium-bedrockconnect.json
+```
+
+The file lists every server with a hostname and Bedrock players on (name, hostname, Bedrock port, and the panel icon when the panel has a public https URL). Keep BedrockConnect's `fetch_ips` off (the default): it would transfer players to an IP, which lands on the Default server instead of the server they chose.
+
 ## Configuration
 
 On first start the panel writes a commented `config.toml` (see [internal/config/default.toml](internal/config/default.toml)). Every key can be set as an environment variable, `CRATERIUM_<SECTION>_<KEY>`, for example `CRATERIUM_SERVER_PUBLIC_URL`. Secrets can be read from files with the `_FILE` suffix. Most settings can also be changed in the panel; values from the config win.

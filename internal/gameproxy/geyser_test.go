@@ -287,6 +287,11 @@ func TestRouteHostBedrockForms(t *testing.T) {
 		"2001:db8::1":                              "2001:db8::1",
 		"[2001:db8::1]:19132":                      "2001:db8::1",
 		"[2001:db8::1]":                            "2001:db8::1",
+		// NetherNet clients (gophertunnel's serverAddress mirrors them)
+		"https://survival.example.com:19132:19132": "survival.example.com",
+		"https://Survival.Example.com:19132":       "survival.example.com",
+		"http://survival.example.com/":             "survival.example.com",
+		"https://[2001:db8::1]:19132:19132":        "2001:db8::1",
 	} {
 		if got := RouteHost(in); got != want {
 			t.Errorf("RouteHost(%q) = %q, want %q", in, got, want)

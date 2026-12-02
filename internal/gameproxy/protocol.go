@@ -243,6 +243,22 @@ func RouteHost(host string) string {
 		host = host[:i]
 	}
 	host = strings.ToLower(strings.TrimSpace(host))
+	// NetherNet clients report "https://<host>:<port>:<port>"
+	if _, rest, ok := strings.Cut(host, "://"); ok {
+		host = rest
+		if i := strings.IndexAny(host, "/?#"); i >= 0 {
+			host = host[:i]
+		}
+		if i := strings.LastIndexByte(host, '@'); i >= 0 {
+			host = host[i+1:]
+		}
+		if !strings.HasPrefix(host, "[") {
+			// name:port:port -> name (only names and IPv4 here: IPv6 comes in brackets)
+			if name, ports, ok := strings.Cut(host, ":"); ok && strings.Trim(ports, "0123456789:") == "" {
+				host = name
+			}
+		}
+	}
 	if strings.HasPrefix(host, "[") {
 		// [2001:db8::1] or [2001:db8::1]:19132
 		if end := strings.IndexByte(host, ']'); end > 0 {

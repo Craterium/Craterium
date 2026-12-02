@@ -26,6 +26,11 @@
 #                   --import-dir none removes them.
 #   --uninstall     stop and remove the panel container (keeps the data folder)
 #
+# Bedrock players: turn Geyser on in the panel (Settings, Bedrock). It runs in
+# its own container on the host network, so its ports (19132/tcp+udp and
+# 19133/udp by default) are set in the panel and need no option here; open
+# them in the firewall.
+#
 # Game servers keep running when the panel restarts or updates. Updates are one
 # click in Settings, Updates once installed.
 set -eu
@@ -247,6 +252,8 @@ elif [ -z "$EXISTING" ]; then
 fi
 echo
 echo "    Open port $PORT/tcp (web) and $GAME_PORT/tcp (Minecraft) in your firewall."
+echo "    Bedrock players (Settings, Bedrock): also open 19132/tcp+udp and 19133/udp (the defaults;"
+echo "    the ports are chosen in the panel, Geyser shares the host network, nothing to map here)."
 echo "    For https, put a reverse proxy (Caddy, Nginx, Nginx Proxy Manager) in front of port $PORT."
 echo "    Data and config: $DIR/data   Logs: cd $DIR && $COMPOSE logs -f"
 if [ -n "$IMPORT_DIRS" ]; then

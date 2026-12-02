@@ -11,6 +11,9 @@ services:
     # ports "8420:8420" and "25565:25565") it still works, but the panel then
     # shares a network with its servers, so they can reach it and each other.
     network_mode: host
+    # Bedrock players (Settings, Bedrock): Geyser runs in its own container on
+    # the host network too, on 19132/tcp+udp and 19133/udp by default. Without
+    # host networking it shares this container's network: add those ports here.
     volumes:
       # Server containers bind-mount their folders from here. The panel finds the
       # host path itself by inspecting its own container, so any bind mount or
