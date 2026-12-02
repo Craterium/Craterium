@@ -246,9 +246,18 @@ func TestFetchChecksSHA256(t *testing.T) {
 const fakeJava = `#!/bin/sh
 echo "args: $*"
 test -f config.yml && test -f key.pem || { echo "missing config or key"; exit 3; }
+if [ -f hang ]; then while read -r line; do :; done; exit 0; fi
+if [ -f giveup ]; then
+  # what real Geyser does when it cannot reach Microsoft at startup: it says
+  # it shuts down, but the JVM keeps running
+  printf '[12:00:00 \033[31mERROR\033[m] Unable to set up encryption!\n'
+  echo "[12:00:00 INFO] Shutting down Geyser."
+  while read -r line; do :; done
+  exit 0
+fi
 echo "[12:00:00 INFO] Done (1.234s)! Run /geyser help for help!"
 while read -r line; do
-  if [ "$line" = "geyser stop" ]; then echo "Geyser shutdown successfully."; exit 0; fi
+  if [ "$line" = "geyser stop" ]; then echo "[12:00:01 INFO] Shutting down Geyser."; echo "Geyser shutdown successfully."; exit 0; fi
 done
 `
 
@@ -284,6 +293,19 @@ func TestServiceRunsAndRestarts(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 		t.Fatalf("state %q (error %q), want %q; log:\n%s", s.State, s.Error, want, strings.Join(svc.Log(50), "\n"))
+		return s
+	}
+	waitError := func(part string) Status {
+		t.Helper()
+		var s Status
+		for range 100 {
+			s, _ = svc.Status(ctx)
+			if strings.Contains(s.Error, part) {
+				return s
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("error %q (state %q), want %q; log:\n%s", s.Error, s.State, part, strings.Join(svc.Log(50), "\n"))
 		return s
 	}
 	s := waitState("running")
@@ -333,10 +355,49 @@ func TestServiceRunsAndRestarts(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	waitState("running")
+	// the old run may still answer "running" right after the kick: wait for the new one
+	for range 100 {
+		if strings.Contains(strings.Join(svc.Log(200), "\n"), "Geyser shutdown successfully.") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	s = waitState("running")
 	if log := strings.Join(svc.Log(200), "\n"); !strings.Contains(log, "Geyser shutdown successfully.") {
 		t.Fatalf("not stopped with geyser stop:\n%s", log)
 	}
+
+	if s.Error != "" {
+		t.Fatalf("a stop the panel asked for left an error: %q (%+v)\nlog:\n%s", s.Error, s, strings.Join(svc.Log(80), "\n"))
+	}
+
+	// Geyser gives up but its JVM stays: the panel ends that run, shows the
+	// reason and restarts it later
+	os.WriteFile(filepath.Join(svc.Dir(), "giveup"), nil, 0o644)
+	svc.Restart(ctx)
+	s = waitError("shut itself down")
+	if s.State != "stopped" || !strings.Contains(s.Error, "Geyser shut itself down: Unable to set up encryption!") || s.NextRestart == nil {
+		t.Fatalf("after giving up: %+v", s)
+	}
+	os.Remove(filepath.Join(svc.Dir(), "giveup"))
+	svc.mu.Lock()
+	svc.nextStart = time.Time{}
+	svc.timer.Reset(0)
+	svc.mu.Unlock()
+	waitState("running")
+
+	// a start that never prints Done is ended after startTimeout
+	old := startTimeout
+	startTimeout = 300 * time.Millisecond
+	defer func() { startTimeout = old }()
+	os.WriteFile(filepath.Join(svc.Dir(), "hang"), nil, 0o644)
+	svc.Restart(ctx)
+	s = waitError("did not finish starting")
+	if s.State != "stopped" {
+		t.Fatalf("after a hanging start: %+v", s)
+	}
+	os.Remove(filepath.Join(svc.Dir(), "hang"))
+	startTimeout = old
 
 	// disabled: stopped, and stays so
 	set.Enabled = false

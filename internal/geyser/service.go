@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -124,6 +125,13 @@ type Service struct {
 	lastErr    string
 	busy       string // "downloading"
 	timer      *time.Timer
+	// Geyser can give up while its JVM keeps running (e.g. it cannot reach
+	// Microsoft's servers at startup): selfStop marks a run the panel ended
+	// for that reason, logErr is the last ERROR line, startTimer catches a
+	// start that never finishes.
+	selfStop   string
+	logErr     string
+	startTimer *time.Timer
 
 	opMu sync.Mutex // one reconcile or update at a time
 	kick chan struct{}
@@ -172,6 +180,13 @@ func (s *Service) Run(ctx context.Context, proxyPort int) {
 	if spec, err := s.spec(ctx); err == nil {
 		s.rt.Restore([]*serverrt.Server{spec})
 	}
+	// a Geyser found still starting (it may have given up before the panel
+	// restarted) gets the same deadline as a fresh start
+	if st, _ := s.rt.Status(ID); st == serverrt.StateStarting {
+		s.mu.Lock()
+		s.armStartTimer()
+		s.mu.Unlock()
+	}
 	s.Kick()
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
@@ -212,18 +227,34 @@ func (s *Service) Shutdown(keepRunning bool) {
 // onEvent sees every state change. It runs with the runtime's lock held, so
 // it only records and schedules.
 func (s *Service) onEvent(_ string, ev serverrt.Event) {
+	if ev.Type == "line" {
+		s.onLine(ev.Line)
+		return
+	}
 	if ev.Type != "state" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch ev.State {
+	case serverrt.StateStarting:
+		s.selfStop, s.logErr = "", ""
+		s.armStartTimer()
 	case serverrt.StateRunning:
+		if s.startTimer != nil {
+			s.startTimer.Stop()
+		}
 		if s.startedAt.IsZero() {
 			s.startedAt = time.Now()
 		}
 		s.lastErr = ""
 	case serverrt.StateStopped, serverrt.StateCrashed:
+		if s.startTimer != nil {
+			s.startTimer.Stop()
+		}
+		if s.selfStop != "" && s.want && !s.stopping {
+			defer func() { s.lastErr = s.selfStop; s.selfStop = "" }()
+		}
 		ran := time.Since(s.startedAt)
 		s.startedAt = time.Time{}
 		if !s.want || s.stopping {
@@ -246,6 +277,60 @@ func (s *Service) onEvent(_ string, ev serverrt.Event) {
 		}
 		s.timer = time.AfterFunc(d, s.Kick)
 	}
+}
+
+// startTimeout: a Geyser that has not printed "Done" by then is stopped and
+// started again later (Geyser downloads mappings on its first start).
+var startTimeout = 3 * time.Minute
+
+// onLine watches Geyser's console: it remembers the last error and notices
+// when Geyser shuts itself down without the panel asking, which leaves the
+// JVM running but nobody listening.
+func (s *Service) onLine(line string) {
+	l := strings.TrimSpace(ansiRe.ReplaceAllString(line, ""))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := strings.Index(l, "ERROR] "); i >= 0 {
+		s.logErr = strings.TrimSpace(l[i+len("ERROR] "):])
+	}
+	if strings.Contains(l, "Shutting down Geyser") && s.want && !s.stopping && s.selfStop == "" {
+		why := "Geyser shut itself down"
+		if s.logErr != "" {
+			why += ": " + s.logErr
+		}
+		s.giveUpLocked(why)
+	}
+}
+
+// armStartTimer gives the current start startTimeout to print "Done".
+// Called with s.mu held.
+func (s *Service) armStartTimer() {
+	if s.startTimer != nil {
+		s.startTimer.Stop()
+	}
+	limit := startTimeout
+	s.startTimer = time.AfterFunc(limit, func() {
+		if st, _ := s.rt.Status(ID); st == serverrt.StateStarting {
+			s.giveUp(fmt.Sprintf("Geyser did not finish starting within %s", limit))
+		}
+	})
+}
+
+// giveUp ends a Geyser run that cannot work; the stop event schedules the
+// restart with backoff and shows why.
+func (s *Service) giveUp(why string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.want || s.stopping || s.selfStop != "" {
+		return
+	}
+	s.giveUpLocked(why)
+}
+
+func (s *Service) giveUpLocked(why string) {
+	s.selfStop = why
+	s.log.Warn("stopping Geyser", "reason", why)
+	go func() { _ = s.rt.Kill(ID) }() // not under the runtime's lock
 }
 
 // Backoff is the wait before the n-th restart in a row (n >= 1).

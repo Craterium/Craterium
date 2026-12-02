@@ -140,6 +140,14 @@ Still open: the "points here" DNS result was only covered by unit tests (no name
 - **Import** (`pkg/importer`, `/servers/import`): Crafty Controller 4 (DB read from a copy), a folder, or a zip; copy only, running servers refused; `install.sh --import-dir PATH` mounts the folder read-only. Crafty's schema comes from its source, not a real install. Remote nodes not supported.
 - Migrations 00008–00010 came from three branches: a dev database that got 00010 before 00008/00009 fails with goose's "missing (out-of-order) migrations"; real installs (at 00007) are fine.
 
+## Bedrock players: done 2026-12-02
+
+Design in docs/decisions.md ("Bedrock players"): one Geyser per panel host (`internal/geyser`, run through `pkg/serverrt`), a loopback-only PROXY listener in the proxy for it, Floodgate per server (migration 00011), BedrockConnect list export. Checked: unit tests; a native Geyser with a RakNet ping and a gophertunnel join (with Xbox validation off) routed by hostname; **Docker mode** with the panel in a container (host network, like install.sh): Geyser container on the host network answers the ping with the panel's MOTD.
+
+Fixed after the merge: Geyser that gives up at startup ("Unable to set up encryption" when Microsoft's servers are unreachable) keeps its JVM running; the panel now ends such a run, shows Geyser's last error and restarts it with backoff; a start that never prints Done is ended after 3 minutes (also after the panel reattaches to a Geyser left starting). The Floodgate key (`plugins|config/floodgate/key.pem`) is admins-only in the file API, and folders containing it cannot be downloaded by others.
+
+Still open: no real Xbox-authenticated join; NetherNet untested; BedrockConnect only read in its source; Folia/Velocity/Fabric/NeoForge Floodgate paths untested with real servers.
+
 ## After that (priority order)
 
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
