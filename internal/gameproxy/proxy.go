@@ -300,6 +300,10 @@ func (p *Proxy) serveConn(ctx context.Context, conn net.Conn, br *bufio.Reader, 
 		return
 	}
 	t, ok := p.dir.Lookup(host)
+	if login {
+		// no addresses in the log (privacy): the name, the route and the edition
+		p.log.Debug("login", "host", host, "server", t.ServerID, "bedrock", bedrock, "protocol", hs.Protocol)
+	}
 	if !ok {
 		if login {
 			conn.Write(LoginDisconnect("There is no server at " + host + "."))
@@ -317,6 +321,7 @@ func (p *Proxy) serveConn(ctx context.Context, conn net.Conn, br *bufio.Reader, 
 	if bedrock && !t.Bedrock {
 		// without Floodgate the server would ask Mojang to verify a Bedrock
 		// account and fail with a confusing error
+		p.log.Debug("bedrock player refused: the server has no Floodgate", "server", t.ServerID)
 		conn.Write(LoginDisconnect(NoBedrockMessage(t.Name)))
 		return
 	}

@@ -25,7 +25,7 @@
 </script>
 
 {#if info && info.available}
-  <section class="card">
+  <section class="card be">
     <div class="head">
       <h2><Icon name="phone" /> Bedrock</h2>
       {#if info.enabled}
@@ -68,6 +68,9 @@
 {/if}
 
 <style>
+  .be {
+    margin-bottom: var(--crt-space-5);
+  }
   .head {
     display: flex;
     align-items: center;

@@ -171,12 +171,12 @@
       </div>
       <div class="field">
         <span>Connections</span>
-        <div class="seg" role="radiogroup" aria-label="Connections">
+        <div class="seg narrow" role="radiogroup" aria-label="Connections">
           <button type="button" role="radio" aria-checked={transport === 'both'} class:on={transport === 'both'} onclick={() => (transport = 'both')}>NetherNet + RakNet</button>
           <button type="button" role="radio" aria-checked={transport === 'nethernet'} class:on={transport === 'nethernet'} onclick={() => (transport = 'nethernet')}>NetherNet only</button>
         </div>
         <span class="hint">
-          NetherNet is how current Bedrock clients connect; RakNet keeps older clients and tools (and BedrockConnect transfers on older versions) working.
+          NetherNet is how current Bedrock clients connect; RakNet keeps older clients and tools working. Both use the Bedrock port; NetherNet also needs its own UDP port.
         </span>
       </div>
       <label class="field">
@@ -248,6 +248,9 @@
   .num {
     max-width: 120px;
   }
+  .narrow {
+    justify-self: start;
+  }
   fieldset {
     display: grid;
     gap: var(--crt-space-4);
@@ -278,7 +281,7 @@
     font-family: var(--crt-font-mono);
     font-size: var(--crt-type-code-size);
     white-space: pre-wrap;
-    word-break: break-all;
+    overflow-wrap: anywhere;
     background: var(--crt-surface-2);
     border: 2px solid var(--crt-border);
     border-radius: var(--crt-radius-md);

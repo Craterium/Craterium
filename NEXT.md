@@ -108,6 +108,22 @@ Still open:
 - HSTS only behind a trusted proxy; Host header is not validated against `public_url` outside dev mode (cookies are host-bound, so rebinding gets no session; setup still needs the setup code).
 - govulncheck runs in CI (not run in the sandbox: running a downloaded tool was not permitted here). Not assessed: Windows/macOS behavior, load tests of the proxy, the agent (not written).
 
+## Bedrock players (Geyser + Floodgate): done 2026-12-02
+
+Decisions in docs/decisions.md ("Bedrock players"). Code: `internal/geyser` (settings, config.yml, key, GeyserMC download client, runner with backoff), `internal/gameproxy` (Geyser listener with PROXY v1/v2, Floodgate-data refusal on the public port, "does not accept Bedrock players", hold instead of limbo, Geyser status answers), `internal/httpapi/bedrock.go`, `pkg/serverrt` (Kind `geyser`, `DockerNetwork`), migration **00011**, UI `GeyserCard`, `BedrockSettings`, `NetworkBedrock`, `BedrockBadge`, `web/src/lib/bedrock.ts`.
+
+Checked end to end in the dev panel (panel 8611, proxy 25611, Bedrock 19611/19612) with Geyser 2.12.1-b1317, Floodgate 2.2.5-b141 and Paper 26.3: Geyser downloaded (sha256), started natively on Java 21, RakNet unconnected ping answers with the panel's MOTD and counts (`MCPE;§aCraterium E2E;2225;26.66;0;20;…;§7Bedrock;…`), Floodgate installed on the server with the same key, Geyser reconnected after a panel restart (same pid, no restart), restarted 5 s after `kill -9`. A gophertunnel v1.63.0 client (protocol 2225) joined over RakNet: the panel's Geyser refuses its self-signed login ("Please log into Xbox"), as it must; a second Geyser with the same generated config and key but `validate-bedrock-login: false` routed `survival.craterium.test` to Paper (proxy log `host=survival.craterium.test bedrock=true`, Paper saw the client's address through both PROXY hops), Floodgate decrypted the data with the shared key and then failed on the empty XUID (validation off drops it; a real client has one); `vanilla.craterium.test` got "Vanilla does not accept Bedrock players"; a sleeping server with wake mode limbo was woken and the Bedrock player held and forwarded (10.7 s).
+
+Still open:
+- **A real Bedrock client join** (Xbox account) was not possible here: nothing verifies a full spawn with Floodgate, skins, or the NetherNet path. NetherNet signaling answered gophertunnel with 401 (it needs an Xbox token); only RakNet was exercised. Check with a phone: `<hostname>` port 19132, and a console through BedrockConnect.
+- **BedrockConnect** was read from source (transfer carries the typed hostname unless `fetch_ips`; `custom_servers` JSON format), not run.
+- **Docker Geyser** (panel in a container: host network or `container:<panel>`) is covered by unit tests only; the sandbox had no Docker daemon in this run. In the bridge fallback the panel container must publish the Bedrock ports itself, and a recreated panel container changes the namespace (the fingerprint restarts Geyser on the next panel start).
+- **Remote nodes:** Floodgate installs need an agent built against this `pkg/fileops` (the allowed hosts list now has `download.geysermc.org`); older agents refuse the download.
+- Floodgate on **Folia**, **Velocity** behind-proxy setups, **Fabric/NeoForge** (Modrinth path) are untested with real servers; the Fabric API auto-install is untested end to end.
+- Floodgate's own config (username prefix `.`, linking) is left at its defaults; no UI for it. The key in the server folder is readable by viewers through the file API (see "Viewers can read every file"); the proxy refuses Floodgate data on the public port so it cannot be used through the proxy.
+- Geyser's STUN discovery for NetherNet asks public STUN servers (Geyser default); an "advertise address" setting may be needed behind NAT.
+- Restarting Geyser drops every Bedrock player (all servers share it); updates restart it at once, no countdown.
+
 ## Dashboard, Network page, player counts: done 2026-12-01
 
 Decisions in docs/decisions.md ("Networking", player counts / network page / dashboard events). Code: `internal/httpapi/network.go` (+ tests), `internal/store/audit.go`, `web/src/lib/network.ts`, `Players.svelte`, `routes/network`, `routes/+page.svelte`. Checked in the dev panel with a real Paper 1.21.11 and three offline-mode bots through the proxy (3/40), an offline remote node, and real DNS (a name pointing elsewhere, a missing record).
