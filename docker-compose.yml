@@ -39,6 +39,8 @@ services:
       # CRATERIUM_SERVER_TRUSTED_PROXIES: "127.0.0.1/32"
       # folders mounted for imports (colon separated); the import page looks there first
       # CRATERIUM_IMPORT_DIRS: "/var/opt/minecraft/crafty"
+      # SFTP (opt-in per server) listens on 2022/tcp; another port:
+      # CRATERIUM_SFTP_ADDR: ":2022"
     logging:
       driver: json-file
       options:

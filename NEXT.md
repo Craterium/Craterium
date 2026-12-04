@@ -30,6 +30,18 @@ Backend (`pkg/files`, `pkg/configedit`, `internal/httpapi/files.go`) and UI (`Fi
 - **Viewers can read every file**, including secrets (Velocity forwarding secret, DB passwords in plugin configs). That follows the "viewers read" decision. Per-server permissions (2026-12-04) kept the roles unchanged, so this still holds; a "files.read off for viewers" option would need a grant that removes, which the user ruled out for now.
 - A symlink inside a server folder that points at `.craterium` would expose it to the file API. Only the server process can create one today (native runtime = same user anyway); the Docker runtime should close this.
 
+## SFTP: done 2026-12-04
+
+Decisions are in docs/decisions.md ("Files and databases"). Code: `pkg/sftpd` (jailed SFTP subsystem), `internal/sftpserver` (SSH, logins, limits, sessions), `internal/httpapi/sftp.go`, store migration **00014**, `nodes/sftp.go` and `agentlink/sftp.go` (remote: `stream.open` kind `sftp`), `SftpCard` in the Files tab. Tested: Go tests with a real `x/crypto/ssh` + `pkg/sftp` client (password, key, wrong password, rate limit, jail escapes, `.craterium`, Floodgate key, disabled, new password, roles, session cap, idle timeout, held folder, remote session through a fake agent), and by hand with OpenSSH `sftp` against the built binary (put/get/ls/rm/mkdir/rmdir, jail tries, exec refused, key login, off).
+
+**Still open here:**
+
+- **The agent** must serve stream kind `sftp` and announce `Features: ["sftp"]` in its hello (see `nodeapi.StreamSFTP`); until then remote servers show "update the agent". Not tested against a real agent.
+- No FileZilla/WinSCP check by hand (OpenSSH `sftp` and the Go client only).
+- The host shown is the public URL's host; a panel behind a reverse proxy on another machine needs SFTP's port forwarded there (or a config key for the SFTP host, not built).
+- A restore closes open SFTP sessions within 30 s (writes fail at once).
+- Changes are not quota-checked (no free-space check), like uploads in the file manager.
+
 ## Backups and schedules: done
 
 Decisions are in docs/decisions.md ("Backups and schedules"). Code: `internal/backup` (archive, extractor, service, restore), `internal/schedule` (cron parser, scheduler), `pkg/s3` (SigV4 client), `internal/httpapi/backups.go`, store migration 00007, `serverrt/hold.go` (Hold, Note, WaitStopped). UI: `BackupsTab`, `SchedulesTab`, the Backups section in Settings.

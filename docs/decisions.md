@@ -81,7 +81,12 @@ One central **Geyser standalone** run by the panel; no Bedrock Dedicated Server,
 
 ## Files and databases
 
-- **SFTP is built into the panel**: one port, log in as `user.server` with a password or SSH key, panel permissions apply, files are streamed from the node. No plain FTP.
+- **SFTP is built into the panel** (decided 2026-12-04, replacing "log in as `user.server` with the panel password"): SFTP only, no plain FTP or FTPS. One port (`[sftp] addr`, default `:2022`), ed25519 host key in the data dir, fingerprint shown in the UI.
+  - **Opt-in per server, with separate credentials:** turning on "SFTP access" (Files tab) creates a username `<name-slug>.<id prefix>` and a generated password (shown once, argon2id hash stored, "New password" replaces it); SSH public keys can be added. Off ends open sessions at once.
+  - **Who:** admins for every server, operators for Docker servers only (on a native server a file is code execution as the panel's user, as with the file manager). A login also stops working when the user who turned it on loses that right, or the server is deleted.
+  - **Jail:** `pkg/sftpd` serves only the sftp subsystem through `os.Root` with the file manager's rules (`.craterium` hidden, the folder itself untouchable); no links, no chown, permission bits only; the Floodgate key cannot be read (also through links). No shell, exec or forwarding.
+  - **Limits:** login throttling per address and username (`auth.Limiter`), 8 sessions per server, 15 minutes idle, 16 GB per file, 64 open files per session; logins and failures go to the audit log (no passwords).
+  - **Remote nodes:** the panel keeps SSH and the login and passes each session to the agent as a stream (`nodeapi.StreamSFTP`), which serves it with `pkg/sftpd`. Nodes still need no open port. Agents announce it with `AgentHello.Features` (`"sftp"`); the UI says when an agent is too old.
 - **MariaDB:** one container per node, with a database and user per server on demand.
   - Remote access is toggled per database (port pool and IP allowlist).
   - There is no DB web UI; the panel shows credentials, reset-password and download-dump.

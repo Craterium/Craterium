@@ -48,6 +48,12 @@ Open the panel and enter the setup code. The onboarding walks you through your a
 
 Put a reverse proxy (Nginx Proxy Manager, Caddy, Traefik) in front for TLS and add its address to `server.trusted_proxies`.
 
+## SFTP
+
+The panel has an SFTP server built in (no plain FTP), on port **2022/tcp** (`[sftp] addr` in the config, `CRATERIUM_SFTP_ADDR` in Docker). Nothing can log in until SFTP is turned on for a server: open the server's **Files** tab, turn on **Allow SFTP for this server**, and copy the generated password (it is shown once; **New password** makes another). Each server has its own login, such as `survival.k3j9ab`, which only reaches that server's folder; SSH public keys can be added too. Connect with FileZilla or WinSCP (protocol SFTP, the panel's host, port 2022) or `sftp -P 2022 survival.k3j9ab@panel.example.com`, and compare the host key fingerprint with the one the panel shows. Open `2022/tcp` in the firewall if you use it.
+
+Admins can turn SFTP on for every server, operators for servers in Docker (a file uploaded to a native server runs as the panel's own user). Servers on remote nodes need an agent with SFTP support.
+
 ## Bedrock players
 
 Bedrock players (phones, tablets, consoles, Windows) join the same servers through one [Geyser](https://geysermc.org) the panel runs: turn it on in **Settings, Bedrock (Geyser)**, then turn on **Bedrock players** in a server's settings (Paper and its forks, Spigot, Velocity, BungeeCord, Fabric, NeoForge; the panel installs Floodgate with a shared key). Players type the server's hostname, port 19132. Open `19132/tcp+udp` and `19133/udp` (NetherNet) in the firewall; with the shipped compose file Geyser runs in its own container on the host network, so nothing needs mapping.

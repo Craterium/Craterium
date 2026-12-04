@@ -13,6 +13,7 @@
   import Modal from '#lib/components/Modal.svelte';
   import InstallProgress, { type InstallStep } from '#lib/components/InstallProgress.svelte';
   import FileManager from '#lib/components/FileManager.svelte';
+  import SftpCard from '#lib/components/SftpCard.svelte';
   import ConfigTab from '#lib/components/ConfigTab.svelte';
   import CodeOfConduct from '#lib/components/CodeOfConduct.svelte';
   import SleepSettings from '#lib/components/SleepSettings.svelte';
@@ -243,6 +244,7 @@
         <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} rights={server.rights} />
       {:else if tab === 'files'}
         <FileManager serverID={server.id} running={isUp(server.state)} bind:openFile />
+        {#if session.canOperate}<SftpCard serverID={server.id} />{/if}
       {:else if tab === 'config'}
         <ConfigTab serverID={server.id} running={isUp(server.state)} onraw={(p) => ((openFile = p), (tab = 'files'))} />
       {:else if tab === 'coc'}
@@ -480,6 +482,9 @@
   /* the file editor fills the viewport; the file list grows with its content */
   .main.fill:has(:global(.editor)) {
     height: calc(100vh - 300px);
+  }
+  .main.fill:has(:global(.editor)) > :global(.sftp) {
+    display: none;
   }
   .console-wrap {
     height: 100%;
