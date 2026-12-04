@@ -64,7 +64,7 @@ func TestInstallRefusesUnverifiedDownload(t *testing.T) {
 	s := &Server{ID: "p1", Name: "Proxy", Runtime: "native", Software: "velocity", Kind: "proxy", MCVersion: "3.4.0", Build: "latest", Port: 30100}
 
 	m.Install(s, false)
-	if state, msg := st.wait(t); state != InstallFailed || !strings.Contains(msg, "no sha256") {
+	if state, msg := st.wait(t); state != InstallFailed || !strings.Contains(msg, "no checksum") {
 		t.Fatalf("unconfirmed: %s %q", state, msg)
 	}
 	if _, err := os.Stat(filepath.Join(m.Dir(s.ID), "velocity.jar")); err == nil {

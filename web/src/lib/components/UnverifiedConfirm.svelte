@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Shown when the Craterium API publishes no sha256 for a server jar (the
+  // Shown when the Craterium API publishes no checksum for a server jar (the
   // API answered 409 with code "unverified_download"): the admin may confirm
   // this one install anyway. Security review L8.
   import Icon from './Icon.svelte';
@@ -10,7 +10,7 @@
 <div class="unverified" role="alert">
   <p class="head"><Icon name="shield" size={24} /> <strong>No checksum for this download</strong></p>
   <p class="small">
-    The Craterium API publishes no sha256 for this server jar, so Craterium cannot check that the file it downloads is the one the API meant. The jar runs with the
+    The Craterium API publishes no checksum for this server jar, so Craterium cannot check that the file it downloads is the one the API meant. The jar runs with the
     server's rights. Install it only if you trust the download source.
   </p>
   <label class="confirm">

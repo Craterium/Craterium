@@ -24,21 +24,21 @@ func problemCode(w http.ResponseWriter, status int, code, detail string) {
 	})
 }
 
-// checkVerified refuses an artifact without a sha256 unless the admin
+// checkVerified refuses an artifact without a checksum unless the admin
 // confirmed it for this install. It reports whether the request may go on.
 func checkVerified(w http.ResponseWriter, a *craterapi.Artifact, allow bool) bool {
-	if a.SHA256() != "" || allow {
+	if a.Verified() || allow {
 		return true
 	}
 	problemCode(w, http.StatusConflict, codeUnverified,
-		"The Craterium API publishes no sha256 checksum for "+a.FileName+", so the download cannot be verified. Confirm to install it anyway.")
+		"The Craterium API publishes no checksum for "+a.FileName+", so the download cannot be verified. Confirm to install it anyway.")
 	return false
 }
 
 // unverifiedNote is added to the audit detail of an install an admin
 // confirmed without a checksum.
 func unverifiedNote(a *craterapi.Artifact, allow bool) string {
-	if a != nil && a.SHA256() == "" && allow {
+	if a != nil && !a.Verified() && allow {
 		return ", unverified download confirmed"
 	}
 	return ""

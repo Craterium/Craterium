@@ -3,10 +3,13 @@ package craterapi
 import (
 	"cmp"
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net"
 	"net/http"
@@ -44,16 +47,41 @@ type Artifact struct {
 	DownloadURL string            `json:"download_url"`
 
 	// AllowUnverified is set by the caller, never by the API: an admin
-	// confirmed downloading this artifact although it has no sha256.
+	// confirmed downloading this artifact although it has no checksum.
 	AllowUnverified bool `json:"-"`
 }
 
-// ErrUnverified: the API publishes no sha256 for the file, so the download
+// ErrUnverified: the API publishes no checksum for the file, so the download
 // cannot be checked, and nobody confirmed downloading it anyway.
-var ErrUnverified = errors.New("the Craterium API publishes no sha256 for this file, so the download cannot be verified; an admin must confirm installing it unverified")
+var ErrUnverified = errors.New("the Craterium API publishes no checksum for this file, so the download cannot be verified; an admin must confirm installing it unverified")
 
-// SHA256 returns the checksum the API publishes for the artifact, or "".
+// SHA256 returns the sha256 the API publishes for the artifact, or "".
 func (a *Artifact) SHA256() string { return strings.TrimSpace(a.Checksums["sha256"]) }
+
+// Checksum is the strongest checksum the API publishes for the artifact:
+// sha512, sha256, or sha1 (what Mojang publishes for vanilla jars; fetched
+// over https, a second preimage is still out of reach). "" when there is none.
+func (a *Artifact) Checksum() (algo, sum string) {
+	for _, k := range []string{"sha512", "sha256", "sha1"} {
+		if v := strings.TrimSpace(a.Checksums[k]); v != "" {
+			return k, v
+		}
+	}
+	return "", ""
+}
+
+// Verified reports whether the download can be checked against a checksum.
+func (a *Artifact) Verified() bool { algo, _ := a.Checksum(); return algo != "" }
+
+func newHash(algo string) hash.Hash {
+	switch algo {
+	case "sha512":
+		return sha512.New()
+	case "sha1":
+		return sha1.New()
+	}
+	return sha256.New()
+}
 
 // Artifact returns the default artifact, or the first one.
 func (b *Build) Artifact() (*Artifact, error) {
@@ -92,12 +120,13 @@ func (c *Client) JavaFor(ctx context.Context, baseURL, mcVersion string) (int, e
 type Progress func(done, total int64)
 
 // Download fetches an artifact into the file name inside dir, following the proxy
-// redirect, and verifies its sha256. Without a sha256 from the API it refuses
+// redirect, and verifies its checksum (Checksum). Without one from the API it refuses
 // (ErrUnverified) unless a.AllowUnverified is set. acceptEULA is
 // passed on behalf of the user. dir is opened as an os.Root: it is a server
 // folder, and a symlink a server left there must not redirect the download.
 func (c *Client) Download(ctx context.Context, baseURL string, a *Artifact, acceptEULA bool, dir, name string, progress Progress) error {
-	if a.SHA256() == "" && !a.AllowUnverified {
+	algo, want := a.Checksum()
+	if algo == "" && !a.AllowUnverified {
 		return ErrUnverified
 	}
 	u := a.DownloadURL
@@ -144,7 +173,7 @@ func (c *Client) Download(ctx context.Context, baseURL string, a *Artifact, acce
 	if err != nil {
 		return err
 	}
-	h := sha256.New()
+	h := newHash(algo)
 	total := res.ContentLength
 	if total <= 0 {
 		total = a.Size
@@ -158,10 +187,10 @@ func (c *Client) Download(ctx context.Context, baseURL string, a *Artifact, acce
 		root.Remove(tmp)
 		return err
 	}
-	if want := a.SHA256(); want != "" {
+	if algo != "" {
 		if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, want) {
 			root.Remove(tmp)
-			return fmt.Errorf("checksum mismatch for %s: got sha256 %s, want %s", a.FileName, got, want)
+			return fmt.Errorf("checksum mismatch for %s: got %s %s, want %s", a.FileName, algo, got, want)
 		}
 	}
 	return root.Rename(tmp, name)

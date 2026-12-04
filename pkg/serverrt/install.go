@@ -99,13 +99,13 @@ func (m *Manager) install(ctx context.Context, i *instance, s *Server, acceptEUL
 	if !b.Install.Required {
 		i.step("installer", "skipped", "Not needed for "+s.Software, -1)
 	}
-	if art.SHA256() == "" {
+	if !art.Verified() {
 		if !s.AllowUnverified {
-			i.step("verify", "active", "No sha256 published for this file", -1)
+			i.step("verify", "active", "No checksum published for this file", -1)
 			return nil, craterapi.ErrUnverified
 		}
 		art.AllowUnverified = true
-		i.note("\x1b[33mThe Craterium API publishes no sha256 for %s; downloading it unverified, as an admin confirmed.\x1b[0m", art.FileName)
+		i.note("\x1b[33mThe Craterium API publishes no checksum for %s; downloading it unverified, as an admin confirmed.\x1b[0m", art.FileName)
 		i.step("verify", "skipped", "No sha256 published; installed unverified (confirmed by an admin)", -1)
 	}
 	if s.Kind == "proxy" {
@@ -162,9 +162,9 @@ func (m *Manager) install(ctx context.Context, i *instance, s *Server, acceptEUL
 		return nil, err
 	}
 	i.step("download", "done", art.FileName+sizeHint(art.Size), 1)
-	if sum := art.SHA256(); sum != "" {
-		i.note("Checksum verified (sha256)")
-		i.step("verify", "done", "sha256 "+sum[:min(16, len(sum))]+"…", -1)
+	if algo, sum := art.Checksum(); sum != "" {
+		i.note("Checksum verified (%s)", algo)
+		i.step("verify", "done", algo+" "+sum[:min(16, len(sum))]+"…", -1)
 	}
 
 	res := &installResult{version: b.Version, build: b.ID, java: java, launch: Launch{Jar: filepath.Base(file)}}
