@@ -162,6 +162,19 @@ Fixed 2026-12-02 after the user's first real join failed ("Door", Transport Neth
 
 Still open: no real Xbox-authenticated join; BedrockConnect only read in its source; Folia/Velocity/Fabric/NeoForge Floodgate paths untested with real servers.
 
+## Databases (MariaDB per server, phpMyAdmin): done 2026-12-04
+
+Design in docs/decisions.md ("Files and databases"). Code: `pkg/serverdb`, `pkg/dockerapi/exec.go`, `pkg/serverrt/database.go`, `pkg/backupfs` (dump entry), `pkg/nodeapi/database.go`, `internal/agentlink/databases.go`, `internal/nodes/databases.go`, `internal/phpmyadmin`, `internal/httpapi/database.go`, migration **00015**, UI `DatabaseTab`, `PhpMyAdminCard`, `web/src/lib/database.ts`.
+
+Checked end to end (panel 8661, proxy 25661, phpMyAdmin 8662, real Docker): database on for a native Paper 26.3 server (12 s, healthy), `mysql` from the host to 127.0.0.1 with the app user, root over TCP refused, a backup with the dump inside, a restore that brought the rows back and dropped a table made later, the database started by the server's Start after `docker stop`, phpMyAdmin opened from the Database tab showing only that database, a reused token refused (403), the gate refusing requests without a session and the signon script (404, also directly on the container without the secret).
+
+Still open:
+- **The agent** needs: `db := serverdb.New(dataDir, rt.Docker, log)`, `rt.SetBeforeStart(db.BeforeStart)`, `backupfs.Disk{..., DB: db}`, `nodeapi.HandleDatabases(peer, db, l.known)`; then rebuild against this module. Not tested on a remote node.
+- phpMyAdmin reaches databases on the panel's own node only.
+- No password reset, no image update button (the tag is re-pulled only when missing), no download of a dump outside backups.
+- Docker servers checked by unit tests and the network design only (no Docker game server was started against its database here); the bridge-fallback panel container path is untested.
+- Credentials are stored in plain text like the other panel secrets.
+
 ## After that (priority order)
 
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
@@ -169,7 +182,7 @@ Still open: no real Xbox-authenticated join; BedrockConnect only read in its sou
 3. ~~Agent~~ started 2026-11-30, see item 7 above.
 4. ~~Backups and schedules~~ done 2026-11-29, remote nodes 2026-11-30.
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
-6. ~~Per-server metrics~~ CPU, RAM and players with rollups **done 2026-12-01** (see docs/decisions.md, Stats; the agent must call `SampleUsage` to report usage of remote servers; open: TPS via Spark, disk and network per server, node metrics still have no rollups), ~~per-server permissions~~ **done 2026-12-04** (docs/decisions.md, "Per-server permissions"), ~~notifications~~ **done 2026-12-04** (see "Notifications" in docs/decisions.md and below), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
+6. ~~Per-server metrics~~ CPU, RAM and players with rollups **done 2026-12-01** (see docs/decisions.md, Stats; the agent must call `SampleUsage` to report usage of remote servers; open: TPS via Spark, disk and network per server, node metrics still have no rollups), ~~per-server permissions~~ **done 2026-12-04** (docs/decisions.md, "Per-server permissions"), ~~notifications~~ **done 2026-12-04** (see "Notifications" in docs/decisions.md and below), ~~SFTP~~ **done 2026-12-04**, ~~MariaDB~~ **database per server and phpMyAdmin done 2026-12-04** (see "Databases" below), **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
 8. ~~Release work~~ **done 2026-11-29**: CI, GoReleaser, signed images, `THIRD_PARTY_NOTICES.txt` and the AGPL license check.
 
 ## Updates: what the user must do once

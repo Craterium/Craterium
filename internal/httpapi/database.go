@@ -532,7 +532,7 @@ func (s *Server) PhpMyAdminLogin(ctx context.Context, userID, serverID string) (
 	}
 	back := ""
 	if e, err := s.settings(ctx); err == nil && e.PublicURL != "" {
-		back = e.PublicURL + "/servers/" + v.ID + "?tab=database"
+		back = e.PublicURL + "/servers/" + v.ID
 	}
 	return phpmyadmin.Login{Host: serverdb.ContainerName(v.ID), Port: serverdb.Port, User: d.User, Password: d.Password, Database: d.Name, Back: back}, nil
 }

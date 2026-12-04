@@ -126,7 +126,7 @@ func TestGateSignon(t *testing.T) {
 		}
 	}
 	tok, _ := f.s.Token("u1", "abc")
-	if res := f.do("GET", "/craterium/signon?token="+tok, nil); res.StatusCode != http.StatusMethodNotAllowed {
+	if res := f.do("GET", "/craterium/signon?token="+tok, nil); res.StatusCode != http.StatusOK || cookie(res, gateCookie) != nil {
 		t.Fatalf("GET signon: %d", res.StatusCode)
 	}
 	// a token of a user without the right

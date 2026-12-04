@@ -7,6 +7,7 @@
   import UpdatesCard from '#lib/components/UpdatesCard.svelte';
   import GeyserCard from '#lib/components/GeyserCard.svelte';
   import NotificationsCard from '#lib/components/NotificationsCard.svelte';
+  import PhpMyAdminCard from '#lib/components/PhpMyAdminCard.svelte';
 
   interface Settings {
     instance_name: string;
@@ -169,6 +170,8 @@
     <NotificationsCard />
 
     <GeyserCard />
+
+    <PhpMyAdminCard />
 
     {#if b}
       <form class="card" onsubmit={saveBackups}>

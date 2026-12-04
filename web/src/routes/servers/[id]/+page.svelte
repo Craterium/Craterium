@@ -27,13 +27,14 @@
   import PluginsTab from '#lib/components/PluginsTab.svelte';
   import { addonLabel } from '#lib/plugins.ts';
   import PlayersTab from '#lib/components/PlayersTab.svelte';
+  import DatabaseTab from '#lib/components/DatabaseTab.svelte';
   import AccessSettings from '#lib/components/AccessSettings.svelte';
   import { has } from '#lib/access.ts';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'players' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'settings';
+  type Tab = 'console' | 'players' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
   let tab = $state<Tab>('console');
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
@@ -197,6 +198,7 @@
     <button role="tab" aria-selected={tab === 'stats'} class:on={tab === 'stats'} onclick={() => (tab = 'stats')}>
       <Icon name="charts" /> Stats
     </button>
+    <button role="tab" aria-selected={tab === 'database'} class:on={tab === 'database'} onclick={() => (tab = 'database')}><Icon name="database" /> Database</button>
     {#if has(server, 'settings')}
       <button role="tab" aria-selected={tab === 'settings'} class:on={tab === 'settings'} onclick={() => ((tab = 'settings'), resetForm())}>
         <Icon name="settings" /> Settings
@@ -257,6 +259,8 @@
         <PluginsTab serverID={server.id} running={isUp(server.state)} rights={server.rights} />
       {:else if tab === 'stats'}
         <StatsTab serverID={server.id} running={isUp(server.state)} />
+      {:else if tab === 'database'}
+        <DatabaseTab serverID={server.id} serverName={server.name} />
       {:else}
         <form class="card" onsubmit={save}>
           <label class="field"><span>Name</span><input bind:value={fName} maxlength="48" required /></label>
@@ -387,7 +391,7 @@
   </Modal>
 
   <Modal bind:open={deleteOpen} title="Delete {server.name}?" icon="trash">
-    <p>This stops the server and deletes all of its files, including every world and every backup. There is no undo.</p>
+    <p>This stops the server and deletes all of its files, including every world, every backup and its database, if it has one. There is no undo.</p>
     {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
     {#snippet actions()}
       <button class="btn btn--ghost" onclick={() => (deleteOpen = false)}>Cancel</button>

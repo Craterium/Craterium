@@ -3,6 +3,7 @@ package phpmyadmin
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"html"
@@ -120,8 +121,14 @@ func (s *Service) validSession(r *http.Request) bool {
 
 // signonHandler redeems a token and signs the browser in to phpMyAdmin.
 func (s *Service) signonHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		// the panel opens /craterium/signon#<token>: the fragment never reaches
+		// a server or a log; this page posts it here
+		s.relayPage(w)
+		return
+	}
 	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
+		w.Header().Set("Allow", "GET, POST")
 		s.page(w, http.StatusMethodNotAllowed, "Open phpMyAdmin from the panel", "This link only works from the server's Database card in the panel.")
 		return
 	}
@@ -267,6 +274,22 @@ func (s *Service) page(w http.ResponseWriter, status int, title, text string) {
 main{max-width:30rem;margin:16px;padding:24px;background:#26262c;border:2px solid #000;box-shadow:6px 6px 0 #000}
 h1{margin:0 0 8px;font-size:20px}a{display:inline-block;margin-top:16px;padding:8px 14px;background:#e0a526;color:#000;border:2px solid #000;box-shadow:3px 3px 0 #000;text-decoration:none;font-weight:600}</style></head>
 <body><main><h1>%s</h1><p>%s</p>%s</main></body></html>`, html.EscapeString(title), html.EscapeString(title), html.EscapeString(text), backLink(back))
+}
+
+// relayScript posts the token from the URL fragment to /craterium/signon and
+// takes the fragment out of the address bar and history.
+const relayScript = `(function(){var t=decodeURIComponent(location.hash.slice(1));history.replaceState(null,'',location.pathname);` +
+	`if(!t){document.getElementById('m').textContent='Open phpMyAdmin from the server’s Database card in the panel.';return;}` +
+	`var f=document.createElement('form');f.method='POST';f.action='/craterium/signon';var i=document.createElement('input');` +
+	`i.type='hidden';i.name='token';i.value=t;f.appendChild(i);document.body.appendChild(f);f.submit();})();`
+
+func (s *Service) relayPage(w http.ResponseWriter) {
+	sum := sha256.Sum256([]byte(relayScript))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>phpMyAdmin</title></head>`+
+		`<body style="background:#1b1b1f;color:#eee;font:16px system-ui,sans-serif"><p id="m">Signing in to phpMyAdmin…</p><script>%s</script></body></html>`, relayScript)
 }
 
 func backLink(u string) string {
