@@ -99,7 +99,7 @@ func (s *Service) restore(ctx context.Context, n Node, srv *store.Server, b *sto
 	}
 
 	s.SetStep(id, "restoring")
-	src := backupfs.Source{File: b.File, SHA256: b.SHA256}
+	src := backupfs.Source{File: b.File, SHA256: b.SHA256, Database: s.withDatabase(ctx, id, false)}
 	if b.RemoteKey != "" {
 		src.S3 = s.s3Target(ctx, b.RemoteKey)
 	}

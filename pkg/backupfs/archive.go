@@ -25,6 +25,13 @@ import (
 // It is never archived and never restored.
 const MetaDir = ".craterium"
 
+// DatabaseEntry is where an archive keeps the logical dump of the server's
+// database (pkg/serverdb), if it has one. It sits below MetaDir so no server
+// file can be confused with it: Write never archives MetaDir, and Extract
+// hands this one entry to its caller instead of writing it into the folder.
+// Extractors from before databases refuse it (as they refuse all of MetaDir).
+const DatabaseEntry = MetaDir + "/database.sql"
+
 // maxWindow bounds the decoder's memory for an archive that claims a huge window.
 const maxWindow = 128 << 20
 
@@ -58,6 +65,13 @@ func encoderConcurrency() int { return max(1, min(4, runtime.NumCPU()/2)) }
 // Files are opened through os.Root, so a symlink swapped in while the archive is
 // written cannot make it read anything outside the folder either.
 func Write(dir string, ig *Ignore, out io.Writer) (Stats, error) {
+	return WriteWithDatabase(dir, ig, out, "")
+}
+
+// WriteWithDatabase is Write that also stores the file dump (a database dump,
+// read from the node's disk, never from the server folder) as DatabaseEntry.
+// dump "" adds nothing.
+func WriteWithDatabase(dir string, ig *Ignore, out io.Writer, dump string) (Stats, error) {
 	var st Stats
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -92,6 +106,12 @@ func Write(dir string, ig *Ignore, out io.Writer) (Stats, error) {
 	if walkErr != nil {
 		zw.Close()
 		return st, walkErr
+	}
+	if dump != "" {
+		if err := addDump(tw, dump); err != nil {
+			zw.Close()
+			return st, fmt.Errorf("adding the database dump: %w", err)
+		}
 	}
 	if err := tw.Close(); err != nil {
 		zw.Close()
@@ -176,6 +196,24 @@ func addFile(root *os.Root, tw *tar.Writer, rel string, hdr *tar.Header, st *Sta
 	return nil
 }
 
+func addDump(tw *tar.Writer, p string) error {
+	f, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	hdr := &tar.Header{Name: DatabaseEntry, Typeflag: tar.TypeReg, Mode: 0o600, Size: fi.Size(), ModTime: fi.ModTime(), Format: tar.FormatPAX}
+	if err := tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+	_, err = io.CopyN(tw, f, fi.Size())
+	return err
+}
+
 type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) {
@@ -243,6 +281,12 @@ type pendingDir struct {
 // inside dest and are created last, and no entry may lie below a symlink, so a
 // link cannot redirect a later entry. Hard links and devices are skipped.
 func Extract(r io.Reader, dest string) (Stats, error) {
+	return ExtractWithDatabase(r, dest, nil)
+}
+
+// ExtractWithDatabase is Extract that passes the DatabaseEntry, if the archive
+// has one, to dump instead of refusing it. A nil dump refuses it like Extract.
+func ExtractWithDatabase(r io.Reader, dest string, dump func(io.Reader) error) (Stats, error) {
 	var st Stats
 	root, err := os.OpenRoot(dest)
 	if err != nil {
@@ -267,6 +311,13 @@ func Extract(r io.Reader, dest string) (Stats, error) {
 		}
 		if err != nil {
 			return st, fmt.Errorf("read the backup: %w", err)
+		}
+		if dump != nil && hdr.Name == DatabaseEntry && hdr.Typeflag == tar.TypeReg {
+			if err := dump(io.LimitReader(tr, hdr.Size)); err != nil {
+				return st, err
+			}
+			dump = nil // only one
+			continue
 		}
 		name, err := cleanName(hdr.Name)
 		if err != nil {

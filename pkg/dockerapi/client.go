@@ -181,8 +181,12 @@ type ContainerConfig struct {
 	AttachStdout bool
 	AttachStderr bool
 	Tty          bool
-	StopSignal   string `json:",omitempty"`
+	StopSignal   string       `json:",omitempty"`
+	Healthcheck  *Healthcheck `json:",omitempty"`
 	HostConfig   HostConfig
+	// NetworkingConfig attaches the container to its first network with
+	// aliases (see EndpointSettings); more networks are joined after create.
+	NetworkingConfig *NetworkingConfig `json:",omitempty"`
 }
 
 type HostConfig struct {
@@ -195,6 +199,7 @@ type HostConfig struct {
 	ReadonlyRootfs bool                     `json:",omitempty"`
 	Tmpfs          map[string]string        `json:",omitempty"`
 	CapDrop        []string                 `json:",omitempty"`
+	CapAdd         []string                 `json:",omitempty"`
 	SecurityOpt    []string                 `json:",omitempty"`
 	Init           *bool                    `json:",omitempty"`
 	LogConfig      *LogConfig               `json:",omitempty"`
@@ -278,6 +283,7 @@ type Container struct {
 		StartedAt  time.Time
 		FinishedAt time.Time
 		OOMKilled  bool
+		Health     *struct{ Status string } `json:",omitempty"` // starting, healthy, unhealthy
 	}
 	Config struct {
 		Image  string
@@ -289,6 +295,7 @@ type Container struct {
 	Mounts          []Mount
 	NetworkSettings struct {
 		Networks map[string]Endpoint
+		Ports    map[string][]PortBinding // published ports, "3306/tcp" → host bindings
 	}
 }
 
@@ -306,6 +313,7 @@ type Mount struct {
 type Endpoint struct {
 	NetworkID string
 	IPAddress string
+	Aliases   []string
 }
 
 func (c *Client) Inspect(ctx context.Context, id string) (Container, error) {

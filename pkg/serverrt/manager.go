@@ -89,6 +89,9 @@ type Manager struct {
 
 	usageMu   sync.Mutex
 	usagePrev map[string]cpuMark // see SampleUsage
+
+	// beforeStart runs before every start (SetBeforeStart), under mu
+	beforeStart func(ctx context.Context, s *Server) error
 }
 
 // SetDocker enables the Docker runtime. h says how the Docker host sees the

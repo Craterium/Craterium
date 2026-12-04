@@ -253,6 +253,12 @@ func (m *Manager) startDocker(s *Server, i *instance, args []string, proxyProtoc
 	if err != nil {
 		return fail(err)
 	}
+	if s.DockerNetwork == "" {
+		if err := joinDatabaseNetwork(ctx, dc, s.ID, id); err != nil {
+			_ = dc.Remove(ctx, id, true)
+			return fail(err)
+		}
+	}
 	att, err := dc.Attach(ctx, id)
 	if err != nil {
 		_ = dc.Remove(ctx, id, true)

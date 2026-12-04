@@ -438,7 +438,7 @@ func (s *Service) archive(ctx context.Context, n Node, srv *store.Server, b *sto
 
 	s.SetStep(srv.ID, "archiving")
 	file := b.CreatedAt.Format("20060102-150405") + "-" + b.ID + ".tar.zst"
-	res, err := n.BackupArchive(ctx, srv.ID, backupfs.ArchiveRequest{File: file, Ignore: ignore})
+	res, err := n.BackupArchive(ctx, srv.ID, backupfs.ArchiveRequest{File: file, Ignore: ignore, Database: s.withDatabase(ctx, srv.ID, true)})
 	if err != nil {
 		return err
 	}

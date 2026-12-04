@@ -547,6 +547,7 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// best effort: the records go with the server either way
+		s.removeServerDatabase(r.Context(), v)
 		if s.bk != nil {
 			if err := s.bk.DeleteServer(r.Context(), v); err != nil {
 				s.log.Warn("delete backups of deleted server", "server", v.ID, "err", err)

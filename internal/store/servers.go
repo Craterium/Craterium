@@ -173,7 +173,9 @@ func (s *Store) DeleteServer(ctx context.Context, id string) error {
 
 // UsedPorts returns the internal ports taken on a node.
 func (s *Store) UsedPorts(ctx context.Context, nodeID string) (map[int]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT port FROM servers WHERE node_id = ?`, nodeID)
+	// a server's database takes a port of the same range (on 127.0.0.1)
+	rows, err := s.db.QueryContext(ctx, `SELECT port FROM servers WHERE node_id = ?
+		UNION SELECT d.host_port FROM server_databases d JOIN servers v ON v.id = d.server_id WHERE v.node_id = ?`, nodeID, nodeID)
 	if err != nil {
 		return nil, err
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/notifier"
 	"github.com/Craterium/Craterium/internal/notify"
+	"github.com/Craterium/Craterium/internal/phpmyadmin"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/servermetrics"
 	"github.com/Craterium/Craterium/internal/store"
@@ -214,6 +215,12 @@ func run() error {
 	srv.SetUpdater(upd)
 	go upd.Run(ctx)
 	srv.SetGeyser(gs, geyserAPI)
+	if rt != nil {
+		// phpMyAdmin (Settings, Database) on its own port, for local databases
+		pma := phpmyadmin.New(st, log, cfg.Data.Dir, cfg.Server.Addr, srv.PanelURL, rt.Docker, srv.PhpMyAdminLogin)
+		srv.SetPhpMyAdmin(pma)
+		go pma.Run(ctx)
+	}
 	// the game proxy routes to servers on every node, local or remote
 	geyserPort := 0
 	if cfg.Proxy.Enabled {

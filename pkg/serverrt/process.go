@@ -67,6 +67,11 @@ func (m *Manager) Start(s *Server) error {
 		}
 	}
 
+	// the server's database (pkg/serverdb) runs before the server does
+	if err := m.runBeforeStart(s); err != nil {
+		return err
+	}
+
 	// port, bind address and PROXY protocol are managed: the file editor or an
 	// upload may have changed them
 	proxyProtocol, err := m.prepareNetwork(s)

@@ -28,6 +28,9 @@ type ArchiveRequest struct {
 	// Ignore is the server's ignore list as text (see ParseIgnore). An invalid
 	// list is not used and becomes a warning.
 	Ignore string `json:"ignore,omitempty"`
+	// Database adds a dump of the server's database (Disk.DB) as
+	// DatabaseEntry. Agents from before databases ignore it.
+	Database bool `json:"database,omitempty"`
 }
 
 // ArchiveResult describes a finished archive.
@@ -51,6 +54,16 @@ type Source struct {
 	File   string    `json:"file,omitempty"`
 	S3     *S3Target `json:"s3,omitempty"`
 	SHA256 string    `json:"sha256,omitempty"`
+	// Database restores the archive's database dump, if it has one, into the
+	// server's database after the files are in place. Without it a dump in the
+	// archive is left out with a warning.
+	Database bool `json:"database,omitempty"`
+}
+
+// Databases dumps and restores servers' databases (pkg/serverdb.Manager).
+type Databases interface {
+	DumpDatabase(ctx context.Context, serverID string, w io.Writer) error
+	RestoreDatabase(ctx context.Context, serverID string, r io.Reader) error
 }
 
 // Temporary folders next to the server folders (same file system, so the swap
@@ -66,6 +79,7 @@ const (
 type Disk struct {
 	Root      string                 // <data>/backups
 	ServerDir func(id string) string // a server's folder (serverrt.Manager.Dir)
+	DB        Databases              // nil: this node has no databases
 }
 
 // names are server ids and archive file names; anything else could walk out of
@@ -118,8 +132,19 @@ func (d Disk) BackupArchive(ctx context.Context, serverID string, req ArchiveReq
 	}()
 	h := sha256.New()
 	cw := &countWriter{}
+	dump := ""
+	if req.Database {
+		var warn string
+		dump, warn = d.dumpDatabase(ctx, serverID, final+".sql.partial")
+		if dump != "" {
+			defer os.Remove(dump)
+		}
+		if warn != "" {
+			res.Warnings = append(res.Warnings, warn)
+		}
+	}
 	bw := bufio.NewWriterSize(io.MultiWriter(f, h, cw), 1<<20)
-	st, err := Write(d.ServerDir(serverID), ig, &ctxWriter{ctx: ctx, w: bw})
+	st, err := WriteWithDatabase(d.ServerDir(serverID), ig, &ctxWriter{ctx: ctx, w: bw}, dump)
 	if err != nil {
 		return res, err
 	}
@@ -139,6 +164,31 @@ func (d Disk) BackupArchive(ctx context.Context, serverID string, req ArchiveReq
 	res.Size, res.SHA256 = cw.n, hex.EncodeToString(h.Sum(nil))
 	res.Warnings = append(res.Warnings, st.Warnings...)
 	return res, nil
+}
+
+// dumpDatabase writes the server's database dump to p (0600, in the backups
+// folder). A failed dump is a warning: the files are still worth a backup.
+func (d Disk) dumpDatabase(ctx context.Context, serverID, p string) (string, string) {
+	if d.DB == nil {
+		return "", "The database was not backed up: this node cannot dump databases."
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return "", "The database was not backed up: " + err.Error()
+	}
+	bw := bufio.NewWriterSize(f, 1<<20)
+	err = d.DB.DumpDatabase(ctx, serverID, bw)
+	if err == nil {
+		err = bw.Flush()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(p)
+		return "", "The database was not backed up: " + err.Error()
+	}
+	return p, ""
 }
 
 // BackupUpload copies an archive to S3.
@@ -259,7 +309,29 @@ func (d Disk) BackupReplace(ctx context.Context, serverID string, src Source) ([
 		return nil, err
 	}
 	hr := &hashReader{r: r, h: sha256.New()}
-	st, err := Extract(hr, tmp)
+	// a database dump goes next to the archives, never into the server folder
+	dumpPath := ""
+	saveDump := func(dr io.Reader) error {
+		if err := os.MkdirAll(filepath.Join(d.Root, serverID), 0o700); err != nil {
+			return err
+		}
+		dumpPath = filepath.Join(d.Root, serverID, restorePrefix+"database.sql.partial")
+		f, err := os.OpenFile(dumpPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(f, dr)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	}
+	defer func() {
+		if dumpPath != "" {
+			os.Remove(dumpPath)
+		}
+	}()
+	st, err := ExtractWithDatabase(hr, tmp, saveDump)
 	if err == nil {
 		_, err = io.Copy(io.Discard, hr) // the checksum covers the whole file
 	}
@@ -299,7 +371,34 @@ func (d Disk) BackupReplace(ctx context.Context, serverID string, src Source) ([
 		// the restore succeeded; a leftover is removed by the next Recover
 		_ = os.RemoveAll(old)
 	}
+	if w := d.restoreDatabase(ctx, serverID, src.Database, dumpPath); w != "" {
+		st.Warnings = append(st.Warnings, w)
+	}
 	return st.Warnings, nil
+}
+
+// restoreDatabase loads the archive's dump into the server's database. The
+// files are already restored, so problems become a warning.
+func (d Disk) restoreDatabase(ctx context.Context, serverID string, want bool, dump string) string {
+	switch {
+	case dump == "" && want:
+		return "The backup has no database dump; the database was left as it is."
+	case dump == "":
+		return ""
+	case !want:
+		return "The backup holds a database dump, but the server's database is off; it was not restored."
+	case d.DB == nil:
+		return "The backup holds a database dump, but this node cannot restore databases."
+	}
+	f, err := os.Open(dump)
+	if err != nil {
+		return "The database was not restored: " + err.Error()
+	}
+	defer f.Close()
+	if err := d.DB.RestoreDatabase(ctx, serverID, bufio.NewReaderSize(f, 1<<20)); err != nil {
+		return "The database was not restored: " + err.Error()
+	}
+	return ""
 }
 
 // Recover cleans up after a crash, before servers are started again: partial

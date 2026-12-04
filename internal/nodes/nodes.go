@@ -16,6 +16,7 @@ import (
 
 	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/fileops"
+	"github.com/Craterium/Craterium/pkg/serverdb"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -71,17 +72,22 @@ var ErrNoRuntime = errors.New("this node has no runtime")
 // ErrOffline: the node's agent is not connected.
 var ErrOffline = errors.New("the node is offline: its agent is not connected")
 
-// Local adapts the in-process manager. Its backups are in <data>/backups.
+// Local adapts the in-process manager. Its backups are in <data>/backups,
+// its servers' databases in <data>/databases (see databases.go).
 type Local struct {
 	*serverrt.Manager
 	backupfs.Disk
+	DB *serverdb.Manager
 }
 
-// NewLocal wraps the panel's own manager.
+// NewLocal wraps the panel's own manager. It also makes the manager start a
+// server's database before the server.
 func NewLocal(m *serverrt.Manager) Local {
 	// the manager keeps servers in <data>/servers
 	data := filepath.Dir(m.Dir(""))
-	return Local{Manager: m, Disk: backupfs.Disk{Root: filepath.Join(data, "backups"), ServerDir: m.Dir}}
+	db := serverdb.New(data, m.Docker, m.Logger())
+	m.SetBeforeStart(db.BeforeStart)
+	return Local{Manager: m, Disk: backupfs.Disk{Root: filepath.Join(data, "backups"), ServerDir: m.Dir, DB: db}, DB: db}
 }
 
 // BackupReplace refuses to touch the folder of a server that is not stopped.
