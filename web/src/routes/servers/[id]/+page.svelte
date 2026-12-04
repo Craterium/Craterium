@@ -26,6 +26,8 @@
   import PluginsTab from '#lib/components/PluginsTab.svelte';
   import { addonLabel } from '#lib/plugins.ts';
   import PlayersTab from '#lib/components/PlayersTab.svelte';
+  import AccessSettings from '#lib/components/AccessSettings.svelte';
+  import { has } from '#lib/access.ts';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
@@ -125,7 +127,9 @@
     busy = true;
     error = '';
     try {
-      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, memory_mb: fMem, autostart: fAuto, default_server: fDefault });
+      // memory and the default server are admin-only (the settings right covers the rest)
+      const admin = session.isAdmin ? { memory_mb: fMem, default_server: fDefault } : {};
+      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, autostart: fAuto, ...admin });
       saved = true;
       setTimeout(() => (saved = false), 2000);
     } catch (e) {
@@ -192,7 +196,7 @@
     <button role="tab" aria-selected={tab === 'stats'} class:on={tab === 'stats'} onclick={() => (tab = 'stats')}>
       <Icon name="charts" /> Stats
     </button>
-    {#if session.isAdmin}
+    {#if has(server, 'settings')}
       <button role="tab" aria-selected={tab === 'settings'} class:on={tab === 'settings'} onclick={() => ((tab = 'settings'), resetForm())}>
         <Icon name="settings" /> Settings
       </button>
@@ -220,7 +224,7 @@
           >
             {#snippet actions()}
               {#if server!.state === 'stopped'}
-                <button class="btn btn--primary" onclick={startNow} disabled={starting}><Icon name="play" /> Start server</button>
+                {#if has(server, 'power')}<button class="btn btn--primary" onclick={startNow} disabled={starting}><Icon name="play" /> Start server</button>{/if}
                 <button class="btn btn--ghost" onclick={() => (dismissed = true)}>Open the console</button>
               {:else if server!.state === 'install_failed' && session.isAdmin}
                 <button class="btn btn--primary" onclick={() => ((eula = false), (reinstallOpen = true))}><Icon name="refresh" /> Try again</button>
@@ -236,7 +240,7 @@
           <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
         </div>
       {:else if tab === 'players'}
-        <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} />
+        <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} rights={server.rights} />
       {:else if tab === 'files'}
         <FileManager serverID={server.id} running={isUp(server.state)} bind:openFile />
       {:else if tab === 'config'}
@@ -244,11 +248,11 @@
       {:else if tab === 'coc'}
         <CodeOfConduct serverID={server.id} />
       {:else if tab === 'backups'}
-        <BackupsTab serverID={server.id} running={isUp(server.state)} nodeName={remote ? server.node_name : ''} />
+        <BackupsTab serverID={server.id} running={isUp(server.state)} nodeName={remote ? server.node_name : ''} rights={server.rights} />
       {:else if tab === 'schedules'}
-        <SchedulesTab serverID={server.id} isProxy={server.kind === 'proxy'} />
+        <SchedulesTab serverID={server.id} isProxy={server.kind === 'proxy'} rights={server.rights} />
       {:else if tab === 'plugins'}
-        <PluginsTab serverID={server.id} running={isUp(server.state)} />
+        <PluginsTab serverID={server.id} running={isUp(server.state)} rights={server.rights} />
       {:else if tab === 'stats'}
         <StatsTab serverID={server.id} running={isUp(server.state)} />
       {:else}
@@ -258,11 +262,13 @@
             <span>Hostname</span>
             <input bind:value={fHost} placeholder="survival.example.com" spellcheck="false" />
           </label>
+          {#if session.isAdmin}
           <label class="field">
             <span>Memory (MB)</span>
             <input type="number" bind:value={fMem} min="256" step="256" />
             <span class="hint">Takes effect on the next start.</span>
           </label>
+          {/if}
           <label class="toggle">
             <input type="checkbox" role="switch" bind:checked={fAuto} />
             <span>
@@ -270,6 +276,7 @@
               <span class="hint block">When the panel starts (for example after a reboot), it starts this server unless it is already running. Servers start one after another.</span>
             </span>
           </label>
+          {#if session.isAdmin}
           <label class="toggle">
             <input type="checkbox" role="switch" bind:checked={fDefault} />
             <span>
@@ -277,18 +284,22 @@
               <span class="hint block">Players who connect by the panel's IP address (or a name no server uses) join this server. Only one server can be the default; others need a hostname.</span>
             </span>
           </label>
+          {/if}
           <div class="row">
             <button class="btn btn--primary" disabled={busy}>Save</button>
             {#if saved}<Status state="running" label="Saved" />{/if}
           </div>
         </form>
 
-        <RuntimeSettings {server} hasDocker={!!node?.info.docker?.available} cpus={node?.info.cpus} onsaved={(s) => (server = s)} />
+        {#if session.isAdmin}<RuntimeSettings {server} hasDocker={!!node?.info.docker?.available} cpus={node?.info.cpus} onsaved={(s) => (server = s)} />{/if}
 
         {#if server.kind !== 'proxy'}
           <SleepSettings {server} onsaved={(s) => (server = s)} />
         {/if}
+        {#if session.isAdmin}
         <BedrockSettings {server} />
+
+        <AccessSettings {server} />
 
         <section class="card danger">
           <h2>Danger zone</h2>
@@ -309,6 +320,7 @@
             <button class="btn btn--danger" onclick={() => (deleteOpen = true)}><Icon name="trash" /> Delete</button>
           </div>
         </section>
+        {/if}
       {/if}
     </div>
 

@@ -3,6 +3,7 @@
   import { get, post, patch, del, message, type User, type Role } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
   import { ago } from '#lib/format.ts';
+  import { rightLabel } from '#lib/access.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import PasswordMeter from '#lib/components/PasswordMeter.svelte';
@@ -59,7 +60,7 @@
 <div class="page-head">
   <div>
     <h1>Users</h1>
-    <p class="muted">People who can sign in to this panel.</p>
+    <p class="muted">People who can sign in to this panel. A role applies to every server; extra rights on one server are given in that server's Settings tab, under Access.</p>
   </div>
   <button class="btn btn--primary" onclick={() => ((form = { username: '', display_name: '', role: 'operator', password: '' }), (createOpen = true))}>
     <Icon name="plus" /> Add user
@@ -68,9 +69,9 @@
 
 {#if error}<p class="error"><Icon name="alert" size={24} /> {error}</p>{/if}
 
-<div class="card">
+<div class="card wrap">
   <table class="table">
-    <thead><tr><th>User</th><th>Role</th><th>2FA</th><th>Added</th><th></th></tr></thead>
+    <thead><tr><th>User</th><th>Role</th><th>Extra rights</th><th class="opt">2FA</th><th class="opt">Added</th><th></th></tr></thead>
     <tbody>
       {#each users as u (u.id)}
         <tr>
@@ -83,8 +84,19 @@
               {#each roles as r (r.id)}<option value={r.id}>{r.label}</option>{/each}
             </select>
           </td>
-          <td>{u.totp ? 'App' : '–'}</td>
-          <td class="muted">{ago(u.created_at)}</td>
+          <td class="grants">
+            {#if u.role === 'admin'}
+              <span class="muted small">all servers</span>
+            {:else if u.grants?.length}
+              {#each u.grants as g (g.server_id)}
+                <a class="grant small" href="/servers/{g.server_id}"><strong>{g.server_name}</strong> {g.rights.map(rightLabel).join(', ')}</a>
+              {/each}
+            {:else}
+              <span class="muted">–</span>
+            {/if}
+          </td>
+          <td class="opt">{u.totp ? 'App' : '–'}</td>
+          <td class="muted opt">{ago(u.created_at)}</td>
           <td class="end">
             {#if u.id !== session.me?.user.id}
               <button class="btn btn--ghost btn--sm" onclick={() => ((deleting = u), (deleteOpen = true))} aria-label="Delete {u.username}">
@@ -169,6 +181,28 @@
   }
   .end {
     text-align: right;
+  }
+  .grants {
+    max-width: 360px;
+  }
+  /* phones: the table scrolls inside its card; 2FA and age give way */
+  .wrap {
+    overflow-x: auto;
+  }
+  @media (max-width: 700px) {
+    .opt {
+      display: none;
+    }
+  }
+  .grant {
+    display: block;
+    color: var(--crt-text-2);
+  }
+  .grant + .grant {
+    margin-top: 2px;
+  }
+  .grant strong {
+    color: var(--crt-text);
   }
   .grid2 {
     display: grid;

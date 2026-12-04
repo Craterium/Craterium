@@ -2,13 +2,15 @@
   import { onMount } from 'svelte';
   import { get, post, put, del, message, type Backup, type BackupList, type BackupOperation } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
+  import { has, type Right } from '#lib/access.ts';
   import { ago, bytes } from '#lib/format.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import Modal from '#lib/components/Modal.svelte';
 
   // nodeName is set for servers on a remote node: their backups are stored on that node
-  let { serverID, running, nodeName = '' }: { serverID: string; running: boolean; nodeName?: string } = $props();
+  let { serverID, running, nodeName = '', rights = [] }: { serverID: string; running: boolean; nodeName?: string; rights?: readonly Right[] } = $props();
+  const canBackup = $derived(has(rights, 'backups'));
   const diskLabel = $derived(nodeName ? 'Node' : 'Disk');
   const diskText = $derived(nodeName ? `the disk of the node ${nodeName}` : 'the node disk');
 
@@ -111,7 +113,7 @@
 <section class="card">
   <header class="row head">
     <h2><Icon name="backup" /> Backups</h2>
-    {#if session.canOperate}
+    {#if canBackup}
       <button class="btn btn--primary" disabled={active} onclick={() => ((note = ''), (dialogError = ''), (createOpen = true))}>
         <Icon name="plus" /> Back up now
       </button>
@@ -166,7 +168,7 @@
                 {/if}
               </td>
               <td class="end">
-                {#if b.status === 'done' && session.canOperate}
+                {#if b.status === 'done' && canBackup}
                   <a class="btn btn--ghost btn--sm" href="/api/v1{base}/{b.id}/download" download aria-label="Download">
                     <Icon name="download" />
                   </a>
@@ -197,14 +199,14 @@
   <h2><Icon name="filter" /> Leave out of backups</h2>
   <label class="field">
     <span>Paths, one per line</span>
-    <textarea rows="4" spellcheck="false" bind:value={ignore} disabled={!session.canOperate} placeholder={'logs/\nplugins/dynmap/web/tiles/\n*.tmp'}></textarea>
+    <textarea rows="4" spellcheck="false" bind:value={ignore} disabled={!canBackup} placeholder={'logs/\nplugins/dynmap/web/tiles/\n*.tmp'}></textarea>
     <span class="hint">
       A name without a slash matches anywhere (<code>*.log</code>), a trailing slash matches folders only, a leading slash or a slash inside anchors at the server folder.
       Craterium's own files are never backed up.
     </span>
   </label>
   {#if ignoreError}<p class="error" role="alert"><Icon name="alert" size={24} /> {ignoreError}</p>{/if}
-  {#if session.canOperate}
+  {#if canBackup}
     <div class="row">
       <button class="btn btn--secondary">Save</button>
       {#if ignoreSaved}<Status state="running" label="Saved" />{/if}

@@ -52,6 +52,8 @@ export function message(e: unknown): string {
 
 // ---- types ----
 
+import type { Right, UserGrant } from './access.ts';
+
 export interface Instance {
   name: string;
   version: string;
@@ -71,6 +73,8 @@ export interface User {
   role: Role;
   created_at: string;
   totp?: boolean;
+  /** extra rights on single servers (GET /users only) */
+  grants?: UserGrant[];
 }
 
 export interface Me {
@@ -180,6 +184,8 @@ export interface Server {
   docker_image: string;
   /** writable root filesystem and default capabilities */
   docker_relaxed: boolean;
+  /** the signed-in user's rights on this server: role plus grants (access.ts) */
+  rights: Right[];
 }
 
 export type WakeMode = 'limbo' | 'hold' | 'kick';

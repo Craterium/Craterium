@@ -134,7 +134,7 @@
       placeholder={!connected
         ? 'Connecting…'
         : !canWrite
-          ? 'Read-only: your role cannot send commands'
+          ? 'Read-only: you cannot send commands on this server'
           : !canCommand
             ? 'Reconnected after a panel restart: restart the server to send commands'
             : 'Type a command, e.g. say hello'}

@@ -134,10 +134,23 @@ Decided 2026-11-29 (built in `internal/backup`, `internal/schedule`, `pkg/backup
 - Players: whitelist, ops, bans, online list.
 - Plugin and mod installer: Modrinth and Hangar.
 - Modpacks: Modrinth `.mrpack` and CurseForge server zips (uploaded).
-- Permissions: per-server permission sets, with presets and individual rights.
+- Permissions: per-server permission sets, with presets and individual rights (done 2026-12-04, see "Per-server permissions").
 - Notifications: in-panel, Discord webhook, generic webhook / ntfy.
 
 After v1: MCP server, companion plugin/mod, CurseForge API.
+
+## Per-server permissions (2026-12-04)
+
+Decided with the user: the global roles stay exactly as they were; an admin can **add** rights for one user on one server. Grants never remove anything. Code: `internal/httpapi/access.go` (`roleHas`, `s.can`, `s.need`), `internal/store/access.go`, migration **00012**, UI `AccessSettings.svelte`, `web/src/lib/access.ts`.
+
+- **Rights** (stable ids): `view`, `console`, `power`, `files.read`, `files.write`, `config` (config editor and Code of Conduct), `players`, `plugins`, `backups` (take, download, restore, ignore list), `schedules`, `settings` (name, hostname, autostart, sleep), `sftp`, `database`.
+- **Roles:** admin = every right. Operator = everything except `settings`; `files.write`, `plugins` and `sftp` only on Docker servers. Viewer = `view`, `files.read`.
+- **Always admin-only** (no right covers them): create, delete, reinstall and import servers, memory, runtime and Docker limits, the default server, Bedrock per server, deleting backups, reading the Floodgate key, the Access list itself.
+- **Native servers:** `files.write`, `plugins` and `sftp` cannot be granted there (422 with the reason; see "Security model"). A grant made while the server ran in Docker stays stored but does not count while it runs natively.
+- **One check:** every per-server route uses `s.need(right)` or `s.can(r, server, right)`; the console socket re-checks with `s.userCan` before commands and every 30 s, so a changed grant closes it and the client reconnects with the new rights.
+- **Storage:** the `server_members` table from 00001 (never written before) holds the grants, `permissions` = comma-separated right ids; rows cascade with their server and user.
+- **API:** `GET /servers/{id}/access`, `PUT|DELETE /servers/{id}/access/{user}` (admins, audited `server.access`); `rights` in every server JSON (the UI hides actions with it); `grants` per user in `GET /users`.
+- **UI presets:** Moderator (view, console, players), Operator (+ power, config, backups, schedules, files.read), Manager (+ files.write, plugins, settings, sftp, database). Rights the user's role already gives are not stored.
 
 ## Privacy (GDPR)
 

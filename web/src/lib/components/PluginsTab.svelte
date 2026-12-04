@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { get, post, message } from '#lib/api.ts';
-  import { session } from '#lib/session.svelte.ts';
+  import { has, type Right } from '#lib/access.ts';
   import { ago, bytes } from '#lib/format.ts';
   import {
     compact,
@@ -30,7 +30,7 @@
   // and Hangar. The panel looks everything up; the server's node downloads and
   // checks the files. Nothing here loads from a third-party origin: icons and
   // images come through the panel's image proxy.
-  let { serverID, running }: { serverID: string; running: boolean } = $props();
+  let { serverID, running, rights = [] }: { serverID: string; running: boolean; rights?: readonly Right[] } = $props();
 
   const base = $derived(`/servers/${serverID}/addons`);
 
@@ -391,13 +391,13 @@
   </div>
 
   {#if info.native_locked}
-    <p class="note small"><Icon name="lock" size={24} /> This server runs natively, so only admins can install, update or remove {noun}s: a jar runs as the panel's own user. Switch it to Docker (Settings, Runtime) to let operators manage them.</p>
+    <p class="note small"><Icon name="lock" size={24} /> This server runs natively, so only admins can install, update or remove {noun}s: a jar runs as the panel's own user. Switch it to Docker (Settings, Runtime) to let operators and users with the Plugins right manage them.</p>
   {/if}
   {#if restartNeeded && running}
     <p class="restart small" role="status">
       <Icon name="restart" size={24} />
       <span class="grow">Restart the server to apply the changes. {label} load on start.</span>
-      {#if session.canOperate}
+      {#if has(rights, 'power')}
         <button class="btn btn--secondary btn--sm" onclick={restart} disabled={restarting}><Icon name="restart" /> Restart now</button>
       {/if}
     </p>
@@ -546,7 +546,7 @@
               {/each}
             </ul>
           {/if}
-          {#if !canWrite && !info.native_locked}<p class="small muted">Viewers can browse; admins and operators install.</p>{/if}
+          {#if !canWrite && !info.native_locked}<p class="small muted">You can browse; installing needs the Plugins right on this server.</p>{/if}
         </section>
 
         <section class="card md">

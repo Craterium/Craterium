@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { get, post, patch, del, message, type Schedule, type ScheduleKind, type CronPreview } from '#lib/api.ts';
-  import { session } from '#lib/session.svelte.ts';
+  import { has, type Right } from '#lib/access.ts';
   import { ago } from '#lib/format.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import Modal from '#lib/components/Modal.svelte';
 
-  let { serverID, isProxy = false }: { serverID: string; isProxy?: boolean } = $props();
+  let { serverID, isProxy = false, rights = [] }: { serverID: string; isProxy?: boolean; rights?: readonly Right[] } = $props();
+  const canEdit = $derived(has(rights, 'schedules'));
 
   let schedules = $state<Schedule[] | null>(null);
   let timezone = $state('');
@@ -179,7 +180,7 @@
 <section class="card">
   <header class="row head">
     <h2><Icon name="calendar" /> Schedules</h2>
-    {#if session.canOperate}
+    {#if canEdit}
       <button class="btn btn--secondary" onclick={openNew}><Icon name="plus" /> Add schedule</button>
     {/if}
   </header>
@@ -222,12 +223,12 @@
               </td>
               <td data-label="On">
                 <label class="toggle" title={s.enabled ? 'Enabled' : 'Disabled'}>
-                  <input type="checkbox" role="switch" checked={s.enabled} disabled={!session.canOperate} onchange={() => toggle(s)} />
+                  <input type="checkbox" role="switch" checked={s.enabled} disabled={!canEdit} onchange={() => toggle(s)} />
                   <span class="visually-hidden">Enabled</span>
                 </label>
               </td>
               <td class="end">
-                {#if session.canOperate}
+                {#if canEdit}
                   <button class="btn btn--ghost btn--sm" onclick={() => runNow(s)} aria-label="Run now" title="Run now"><Icon name="play" /></button>
                   <button class="btn btn--ghost btn--sm" onclick={() => openEdit(s)} aria-label="Edit"><Icon name="edit" /></button>
                   <button class="btn btn--ghost btn--sm" onclick={() => ((deleting = s), (dialogError = ''), (deleteOpen = true))} aria-label="Delete">

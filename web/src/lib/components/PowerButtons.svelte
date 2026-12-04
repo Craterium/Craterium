@@ -1,6 +1,6 @@
 <script lang="ts">
   import { post, message, type Server } from '#lib/api.ts';
-  import { session } from '#lib/session.svelte.ts';
+  import { has } from '#lib/access.ts';
   import { isUp } from '#lib/servers.ts';
   import Icon from './Icon.svelte';
 
@@ -12,7 +12,7 @@
   }: { server: Server; compact?: boolean; onchange?: (s: Server) => void; onerror?: (msg: string) => void } = $props();
 
   let busy = $state(false);
-  const canPower = $derived(session.me?.user.role === 'admin' || session.me?.user.role === 'operator');
+  const canPower = $derived(has(server, 'power'));
   const up = $derived(isUp(server.state));
   const ready = $derived(server.install_state === 'installed');
 

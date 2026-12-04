@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { get, message, type ServerState } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
+  import { has, type Right } from '#lib/access.ts';
   import { ago } from '#lib/format.ts';
   import {
     changePlayers,
@@ -20,7 +21,7 @@
   import Modal from '#lib/components/Modal.svelte';
   import PlayerHead from '#lib/components/PlayerHead.svelte';
 
-  let { serverID, serverState, kind }: { serverID: string; serverState: ServerState; kind: string } = $props();
+  let { serverID, serverState, kind, rights = [] }: { serverID: string; serverState: ServerState; kind: string; rights?: readonly Right[] } = $props();
 
   let ov = $state<PlayersOverview | null>(null);
   let online = $state<OnlineList | null>(null);
@@ -30,7 +31,7 @@
   type Section = 'whitelist' | 'ops' | 'bans' | 'ips';
   let section = $state<Section>('whitelist');
 
-  const canChange = $derived(session.canOperate && !!ov?.supported && ov.apply !== '');
+  const canChange = $derived(has(rights, 'players') && !!ov?.supported && ov.apply !== '');
   const running = $derived(ov?.apply === 'console');
   const files = $derived(ov?.apply === 'file');
 
@@ -203,7 +204,7 @@
             <strong class="mono name">{p.name}{#if isOp(p.name)}<span class="crown" title="Operator"><Icon name="crown" size={12} label="Operator" /></span>{/if}</strong>
             <span class="muted small" title={p.since ? new Date(p.since).toLocaleString() : ''}>{p.since ? ago(p.since) : 'online'}</span>
           </div>
-          {#if session.canOperate && kind !== 'proxy' && running}
+          {#if has(rights, 'players') && kind !== 'proxy' && running}
             <div class="acts">
               <button class="btn btn--ghost btn--sm" title="Kick" aria-label="Kick {p.name}" onclick={() => ((kickName = p.name), (kickReason = ''), (kickOpen = true))}>
                 <Icon name="logout" />

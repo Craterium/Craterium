@@ -27,7 +27,7 @@ Backend (`pkg/files`, `pkg/configedit`, `internal/httpapi/files.go`) and UI (`Fi
 
 - **Remote nodes build the config form on the agent** (`fileops.OpConfigDoc`), so the new hints, previews and ranges only show there once the agent is rebuilt against this `pkg/configedit`. An older agent sends plain fields; the UI falls back to plain controls.
 - **Code of Conduct format is unverified** against a real 1.21.9+ server (no Paper download in the environment it was built in). Check `codeofconduct/<lang>.txt`, the fallback order and whether § codes render, then drop "Approximate" from the preview caption if it matches.
-- **Viewers can read every file**, including secrets (Velocity forwarding secret, DB passwords in plugin configs). That follows the "viewers read" decision; revisit with per-server permissions.
+- **Viewers can read every file**, including secrets (Velocity forwarding secret, DB passwords in plugin configs). That follows the "viewers read" decision. Per-server permissions (2026-12-04) kept the roles unchanged, so this still holds; a "files.read off for viewers" option would need a grant that removes, which the user ruled out for now.
 - A symlink inside a server folder that points at `.craterium` would expose it to the file API. Only the server process can create one today (native runtime = same user anyway); the Docker runtime should close this.
 
 ## Backups and schedules: done
@@ -157,7 +157,7 @@ Still open: no real Xbox-authenticated join; BedrockConnect only read in its sou
 3. ~~Agent~~ started 2026-11-30, see item 7 above.
 4. ~~Backups and schedules~~ done 2026-11-29, remote nodes 2026-11-30.
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
-6. ~~Per-server metrics~~ CPU, RAM and players with rollups **done 2026-12-01** (see docs/decisions.md, Stats; the agent must call `SampleUsage` to report usage of remote servers; open: TPS via Spark, disk and network per server, node metrics still have no rollups), **per-server permissions** (presets plus individual rights), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
+6. ~~Per-server metrics~~ CPU, RAM and players with rollups **done 2026-12-01** (see docs/decisions.md, Stats; the agent must call `SampleUsage` to report usage of remote servers; open: TPS via Spark, disk and network per server, node metrics still have no rollups), ~~per-server permissions~~ **done 2026-12-04** (docs/decisions.md, "Per-server permissions"), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
 8. ~~Release work~~ **done 2026-11-29**: CI, GoReleaser, signed images, `THIRD_PARTY_NOTICES.txt` and the AGPL license check.
 
 ## Updates: what the user must do once
