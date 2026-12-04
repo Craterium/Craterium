@@ -52,12 +52,12 @@ Tested: Go tests (archive round trip, traversal and symlink rejection, retention
 
 - **S3 against a real server** (MinIO, Garage, AWS, R2) is untested: only the AWS SigV4 test vector and a fake server. Run "Test connection" in Settings and one backup/restore against Garage or MinIO.
 - **Remote nodes: done 2026-11-30.** Archives stay on the node (`pkg/backupfs`, run by the agent), S3 uploads and S3-only restores run on the node, schedules run for every node. Checked end to end with a real Paper 26.3 on a second node (agent on the same host): live backup with save-off/flush/save-on, download (sha256 matches), restore while running (safety backup, swap, restart), S3 upload from the node with keep-local off and a restore from that S3-only backup (against a small in-memory S3 stand-in, not a real S3), delete on node and in S3, a cron command and a cron restart with countdown, and the offline answers (409, schedule "node offline"). Still open there:
-  - **Orphaned archives:** if the panel dies after the agent wrote an archive but before the record is stored, the record is marked failed and the file stays on the node (the agent only removes `.partial` files). A cleanup that compares the node's folder with the records is not built.
+  - ~~**Orphaned archives**~~ **done 2026-12-04:** Settings, Backups lists archives no record names (per node, older than an hour) and deletes them; optional grace period for automatic deletion. Remote nodes need an agent with a `backup.list` handler (see docs/decisions.md); older agents show as "too old".
   - **Deleting a remote server** removes its backups folder through `backup.remove` (tested with a fake agent, not end to end).
   - The node must reach S3 itself; "Test connection" runs from the panel only. A per-node S3 test would need a call.
   - An agent older than these calls answers them with an unknown-call error; the panel does not check the agent version first.
 - No **upload/import** of a backup archive and no **per-file restore** (browse an archive); no **progress percentage** (only the step).
-- No **free-space check** before a backup or restore: a full disk fails the task (the server's files stay intact).
+- ~~**Free-space check**~~ **done 2026-12-04** before backups, restores, imports and zip uploads (estimates in docs/decisions.md). Remote folder sizes need an agent built against this `pkg/fileops` (`disk.usage`); older agents are estimated from the newest backup.
 - **Backups dir is fixed** to `<data>/backups` (panel and agent); a config key for another disk would be easy (the restore temp folder must stay next to the server folders).
 - A **download of an S3-only backup** is streamed through the panel (no presigned URL). Restores of S3-only backups download it on the server's node (the panel host for local servers).
 - The S3 secret is stored in plain text in the database, like TOTP secrets.
@@ -102,7 +102,7 @@ Still open:
 - Not verified here: a real player login through the proxy (no client), Docker Desktop (macOS/Windows), rootless Docker and Podman (the self-detection skips daemons that do not know the container), SELinux hosts (bind mounts may need `:z`).
 - When Docker is turned off because the data dir is on no mount, the API still says "Docker is not available on this node. Install Docker …": surface the real reason (the log has it).
 - The bridge fallback cannot see host ports, so with the proxy **off** a port clash only shows on start.
-- Every start of a server without a custom image tries to pull `ghcr.io/craterium/java` first and falls back: one registry round trip per start until the images are published.
+- Every start of a server without a custom image tries to pull `ghcr.io/craterium/java` first and falls back; since 2026-12-04 a failed pull is not repeated for 6 hours, so it costs one registry round trip per 6 hours until the images are published.
 - A server container can still reach the panel's own ports on the host (as with a native panel); bind the panel to 127.0.0.1 behind a reverse proxy if that matters.
 
 ### Security review: status (2026-11-29)
@@ -115,8 +115,8 @@ The report (`/home/user/craterium-security-review.md`, outside the repo) found 1
 - **L1** login limits per account+address plus a large per-account budget, 4 concurrent argon2 checks, failed TOTP audited. **L2** passkey store capped and rate-limited. **L3/L4** done by the panel-in-Docker work (host networking, ICC off on the server network, no broad trusted_proxies). **L5** catalog escapes refused. **L6** `.craterium` case-insensitive. **L7** DB 0600, minimal JVM env, login-plugin commands redacted in the audit log. **L8** https-only downloads (loopback http allowed). **L9** image ref path-escaped.
 
 Still open:
-- **L8 rest:** downloads without a sha256 from the API are accepted; refuse them unless an admin confirms.
-- **L10:** turning TOTP off needs only the password. Requiring a code needs an admin "reset authenticator" for lost phones first (does not exist yet).
+- ~~**L8 rest**~~ **done 2026-12-04:** a jar without a sha256 needs an admin's confirmation per install (create, reinstall, fresh-jar import). Agents enforce it once built against this `pkg/serverrt`; the panel checks first either way.
+- ~~**L10**~~ **done 2026-12-04:** turning TOTP off needs a current code; admins reset lost phones in Users (audited, the user is told after the next sign-in); `craterium -reset-totp <user>` for the last admin.
 - HSTS only behind a trusted proxy; Host header is not validated against `public_url` outside dev mode (cookies are host-bound, so rebinding gets no session; setup still needs the setup code).
 - govulncheck runs in CI (not run in the sandbox: running a downloaded tool was not permitted here). Not assessed: Windows/macOS behavior, load tests of the proxy, the agent (not written).
 
@@ -140,7 +140,7 @@ Still open:
 
 Decisions in docs/decisions.md ("Networking", player counts / network page / dashboard events). Code: `internal/httpapi/network.go` (+ tests), `internal/store/audit.go`, `web/src/lib/network.ts`, `Players.svelte`, `routes/network`, `routes/+page.svelte`. Checked in the dev panel with a real Paper 1.21.11 and three offline-mode bots through the proxy (3/40), an offline remote node, and real DNS (a name pointing elsewhere, a missing record).
 
-Still open: the "points here" DNS result was only covered by unit tests (no name in the sandbox resolves to it); no SRV record check (`_minecraft._tcp`) for proxies on a port other than 25565; events have no paging or filter; the server page's Details card still shows only the online count.
+Still open: the "points here" DNS result was only covered by unit tests (no name in the sandbox resolves to it); no SRV record check (`_minecraft._tcp`) for proxies on a port other than 25565; events paging and filters (server, type) and max players in the Details card: done 2026-12-04.
 
 ## Features of 2026-12-01 (six parallel agents, merged on main)
 
@@ -149,7 +149,7 @@ Still open: the "points here" DNS result was only covered by unit tests (no name
 - **Players tab** (`internal/players`, migration 00010): online list from the proxy (Login Start, no IPs), `list` fallback, whitelist/ops/bans/IP bans/kick via console when running and JSON files when stopped, timed bans lifted by the panel, skin heads fetched by the panel (setting, on by default). Operators may edit these lists on native servers too (structured edits, not files). Not verified: kick of a real player, a remote node.
 - **Stats tab** (migration 00008, `internal/servermetrics`, `serverrt.SampleUsage`): CPU, RAM, players with 10 s/1 min/1 h rollups. The agent reports per-server usage since agent commit 6fc1ec8.
 - **Plugins/Mods tab** (migration 00009, `internal/addons`, `fileops` addons.*): Modrinth and Hangar search, install with hash checks on the server's node, installed list with updates, toggle, remove, dependencies; images through the panel's proxy. The agent supports it since agent commit 4e6085d. Not verified: real mod loaders, a remote node.
-- **Import** (`pkg/importer`, `/servers/import`): Crafty Controller 4 (DB read from a copy), a folder, or a zip; copy only, running servers refused; `install.sh --import-dir PATH` mounts the folder read-only. Crafty's schema comes from its source, not a real install. Remote nodes not supported.
+- **Import** (`pkg/importer`, `/servers/import`): Crafty Controller 4 (DB read from a copy), a folder, or a zip; copy only, running servers refused; `install.sh --import-dir PATH` mounts the folder read-only. Crafty's schema comes from its source, not a real install. Remote nodes (2026-12-04): fresh jar only, files streamed through the agent's upload path; tested with a fake runtime, not against a real agent.
 - Migrations 00008–00010 came from three branches: a dev database that got 00010 before 00008/00009 fails with goose's "missing (out-of-order) migrations"; real installs (at 00007) are fine.
 
 ## Bedrock players: done 2026-12-02
@@ -178,7 +178,7 @@ Still open:
 ## After that (priority order)
 
 1. **Proxy for remote nodes**: per node, game traffic goes direct or through an agent tunnel (needs the agent).
-2. ~~Docker runtime~~ **done 2026-11-29** (`pkg/dockerapi`, `serverrt/docker.go`; images in the separate repo Craterium/images, built weekly by CI). Open: publish the images once (run the workflow, make the `java` package public); re-pull images that are older than N days on start (today: only on install); Bedrock/UDP ports; Docker on remote nodes comes with the agent.
+2. ~~Docker runtime~~ **done 2026-11-29** (`pkg/dockerapi`, `serverrt/docker.go`; images in the separate repo Craterium/images, built weekly by CI). Open: publish the images once (run the workflow, make the `java` package public); ~~re-pull images that are older than N days on start~~ (done 2026-12-04, in the background, `local_node.image_refresh_days`); Bedrock/UDP ports; Docker on remote nodes comes with the agent.
 3. ~~Agent~~ started 2026-11-30, see item 7 above.
 4. ~~Backups and schedules~~ done 2026-11-29, remote nodes 2026-11-30.
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
