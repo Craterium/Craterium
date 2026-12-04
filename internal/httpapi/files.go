@@ -94,20 +94,13 @@ func (s *Server) hidesSecret(r *http.Request, rt nodes.Runtime, v *store.Server,
 	return false
 }
 
-// canWriteFiles reports whether the user may change files of server v.
-func canWriteFiles(r *http.Request, v *store.Server) bool {
-	u := userFrom(r)
-	if u == nil {
-		return false
-	}
-	return u.Role == store.RoleAdmin || (u.Role == store.RoleOperator && v.Runtime == "docker")
-}
-
-// fileWriteTarget is fileTarget for the file manager's write actions.
-func (s *Server) fileWriteTarget(w http.ResponseWriter, r *http.Request) (*store.Server, nodes.Runtime) {
+// fileWriteTarget is fileTarget for write actions that need right
+// (files.write for the file manager, plugins for the addon installer). On
+// native servers both are admin-only (access.go, codeRights).
+func (s *Server) fileWriteTarget(w http.ResponseWriter, r *http.Request, right string) (*store.Server, nodes.Runtime) {
 	v, rt := s.fileTarget(w, r, true)
-	if rt != nil && !canWriteFiles(r, v) {
-		problem(w, http.StatusForbidden, nativeFilesAdminOnly)
+	if rt != nil && !s.can(r, v, right) {
+		s.deny(w, r, v, right)
 		return nil, nil
 	}
 	return v, rt
@@ -129,11 +122,6 @@ func (s *Server) fileError(w http.ResponseWriter, r *http.Request, err error) {
 		s.log.Warn("file operation failed", "path", r.URL.Path, "err", err)
 	}
 	problem(w, status, fe.Message)
-}
-
-func canWrite(r *http.Request) bool {
-	u := userFrom(r)
-	return u != nil && (u.Role == store.RoleAdmin || u.Role == store.RoleOperator)
 }
 
 // op runs a file operation and writes the result, adding extra fields.
@@ -161,7 +149,7 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.op(w, r, rt, v, fileops.OpList, fileops.PathParams{Path: r.URL.Query().Get("path")},
-		map[string]any{"can_write": canWriteFiles(r, v), "native_locked": canWrite(r) && !canWriteFiles(r, v)})
+		map[string]any{"can_write": s.can(r, v, store.RightFilesWrite), "native_locked": s.nativeLocked(r, v, store.RightFilesWrite)})
 }
 
 func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
@@ -173,13 +161,13 @@ func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusForbidden, "Only admins can read the Floodgate key.")
 		return
 	}
-	s.op(w, r, rt, v, fileops.OpRead, fileops.PathParams{Path: r.URL.Query().Get("path")}, map[string]any{"can_write": canWriteFiles(r, v)})
+	s.op(w, r, rt, v, fileops.OpRead, fileops.PathParams{Path: r.URL.Query().Get("path")}, map[string]any{"can_write": s.can(r, v, store.RightFilesWrite)})
 }
 
 // writeFile saves editor content. With base_sha256 set, it refuses if the file
 // changed since it was opened (servers rewrite their configs on start and stop).
 func (s *Server) writeFile(w http.ResponseWriter, r *http.Request) {
-	v, rt := s.fileWriteTarget(w, r)
+	v, rt := s.fileWriteTarget(w, r, store.RightFilesWrite)
 	if rt == nil {
 		return
 	}
@@ -196,7 +184,7 @@ func (s *Server) writeFile(w http.ResponseWriter, r *http.Request) {
 // uploadFile streams a raw request body (application/octet-stream) to ?path=.
 // The browser sends one request per file, which gives per-file progress.
 func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
-	v, rt := s.fileWriteTarget(w, r)
+	v, rt := s.fileWriteTarget(w, r, store.RightFilesWrite)
 	if rt == nil {
 		return
 	}
@@ -285,7 +273,7 @@ func (s *Server) searchFiles(w http.ResponseWriter, r *http.Request) {
 
 // fileAction runs mkdir, create, rename, delete, extract and compress.
 func (s *Server) fileAction(w http.ResponseWriter, r *http.Request) {
-	v, rt := s.fileWriteTarget(w, r)
+	v, rt := s.fileWriteTarget(w, r, store.RightFilesWrite)
 	if rt == nil {
 		return
 	}
@@ -335,7 +323,7 @@ func (s *Server) listConfig(w http.ResponseWriter, r *http.Request) {
 	if rt == nil {
 		return
 	}
-	s.op(w, r, rt, v, fileops.OpConfigList, nil, map[string]any{"can_write": canWrite(r)})
+	s.op(w, r, rt, v, fileops.OpConfigList, nil, map[string]any{"can_write": s.can(r, v, store.RightConfig)})
 }
 
 func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
@@ -343,7 +331,7 @@ func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 	if rt == nil {
 		return
 	}
-	s.op(w, r, rt, v, fileops.OpConfigDoc, fileops.PathParams{Path: r.URL.Query().Get("path")}, map[string]any{"can_write": canWrite(r)})
+	s.op(w, r, rt, v, fileops.OpConfigDoc, fileops.PathParams{Path: r.URL.Query().Get("path")}, map[string]any{"can_write": s.can(r, v, store.RightConfig)})
 }
 
 func (s *Server) putConfigDoc(w http.ResponseWriter, r *http.Request) {
@@ -377,7 +365,7 @@ func (s *Server) getCoC(w http.ResponseWriter, r *http.Request) {
 	if rt == nil {
 		return
 	}
-	s.op(w, r, rt, v, fileops.OpCoCGet, nil, map[string]any{"can_write": canWrite(r)})
+	s.op(w, r, rt, v, fileops.OpCoCGet, nil, map[string]any{"can_write": s.can(r, v, store.RightConfig)})
 }
 
 // putCoC replaces the set of languages: listed ones are written, missing ones deleted.

@@ -66,6 +66,15 @@ type serverView struct {
 	MaxPlayers int `json:"max_players"`
 	// DefaultServer: players who connect by IP or an unknown name join it.
 	DefaultServer bool `json:"default_server"`
+	// Rights of the signed-in user on this server (role plus grants, access.go)
+	Rights []string `json:"rights"`
+}
+
+// viewServerFor is viewServer with the signed-in user's rights.
+func (s *Server) viewServerFor(r *http.Request, v *store.Server, nodes map[string]string) serverView {
+	sv := s.viewServer(v, nodes)
+	sv.Rights = s.rightsOn(r, v)
+	return sv
 }
 
 // defaultServer is the id of the proxy's default server ("" = none).
@@ -120,7 +129,7 @@ func (s *Server) listServers(w http.ResponseWriter, r *http.Request) {
 	s.loadPlayerLimits(r.Context(), list)
 	out := make([]serverView, 0, len(list))
 	for _, v := range list {
-		out = append(out, s.viewServer(v, names))
+		out = append(out, s.viewServerFor(r, v, names))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -151,7 +160,7 @@ func (s *Server) runtimeFor(w http.ResponseWriter, v *store.Server) nodes.Runtim
 func (s *Server) getServer(w http.ResponseWriter, r *http.Request) {
 	if v := s.loadServer(w, r); v != nil {
 		s.loadPlayerLimits(r.Context(), []*store.Server{v})
-		writeJSON(w, http.StatusOK, s.viewServer(v, s.nodeNames(r.Context())))
+		writeJSON(w, http.StatusOK, s.viewServerFor(r, v, s.nodeNames(r.Context())))
 	}
 }
 
@@ -308,7 +317,7 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.created", v.ID, fmt.Sprintf("%s %s %s eula=%t", v.Name, v.Software, v.MCVersion, in.AcceptEULA))
 	nrt.Install(v.Spec(), in.AcceptEULA)
 	v.InstallState = store.InstallInstalling
-	writeJSON(w, http.StatusCreated, s.viewServer(v, map[string]string{node.ID: node.Name}))
+	writeJSON(w, http.StatusCreated, s.viewServerFor(r, v, map[string]string{node.ID: node.Name}))
 }
 
 // freePort picks the lowest port in the node range that no server uses and,
@@ -390,6 +399,18 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		relaxed = *in.DockerRelaxed
 	}
 	runtimeChanged := rtName != v.Runtime || cpu != v.CPULimit || image != v.DockerImage || relaxed != v.DockerRelaxed
+	// the settings right covers name, hostname, autostart and sleep. Memory, the
+	// runtime and its limits (switching to native would turn a files.write
+	// grant into code execution as the panel user) and the panel-wide default
+	// server stay with admins.
+	if userFrom(r).Role != store.RoleAdmin {
+		memChanged := in.MemoryMB != nil && *in.MemoryMB != v.MemoryMB
+		defChanged := in.DefaultServer != nil && *in.DefaultServer != (s.defaultServer() == v.ID)
+		if runtimeChanged || memChanged || defChanged {
+			problem(w, http.StatusForbidden, "Only admins change memory, the runtime and the default server.")
+			return
+		}
+	}
 	if runtimeChanged {
 		if rtName != "native" && rtName != "docker" {
 			problem(w, http.StatusUnprocessableEntity, "Runtime must be docker or native.")
@@ -578,7 +599,7 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.Audit(r.Context(), userFrom(r).ID, "server."+in.Action, v.ID, "")
-	writeJSON(w, http.StatusOK, s.viewServer(v, s.nodeNames(r.Context())))
+	writeJSON(w, http.StatusOK, s.viewServerFor(r, v, s.nodeNames(r.Context())))
 }
 
 func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
@@ -624,7 +645,7 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userFrom(r)
-	canWrite := u.Role == store.RoleAdmin || u.Role == store.RoleOperator
+	canWrite := s.can(r, v, store.RightConsole)
 	ss, _ := r.Context().Value(ctxSession).(*store.Session)
 	if ss == nil {
 		problem(w, http.StatusUnauthorized, "Sign in first.")
@@ -633,7 +654,8 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 	// a socket stays open for hours: logout, a password change, a demotion or a
 	// deleted user must end it (security review M2). Checked before every
 	// command and on every ping.
-	// a changed role closes the socket; the console reconnects with the new rights
+	// a changed role or grant closes the socket; the console reconnects with
+	// the new rights
 	allowed := func() bool {
 		cur, err := s.store.SessionByHash(context.WithoutCancel(r.Context()), ss.TokenHash)
 		if err != nil || cur.MFAPending || cur.UserID != u.ID {
@@ -643,7 +665,7 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return false
 		}
-		return (now.Role == store.RoleAdmin || now.Role == store.RoleOperator) == canWrite
+		return s.userCan(context.WithoutCancel(r.Context()), now, v, store.RightConsole) == canWrite
 	}
 
 	var patterns []string

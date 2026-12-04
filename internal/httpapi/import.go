@@ -530,5 +530,5 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.imported", v.ID,
 		fmt.Sprintf("%s %s %s from %s, %s, eula=%t", v.Name, v.Software, v.MCVersion, source, mode, in.AcceptEULA))
-	writeJSON(w, http.StatusCreated, s.viewServer(v, s.nodeNames(r.Context())))
+	writeJSON(w, http.StatusCreated, s.viewServerFor(r, v, s.nodeNames(r.Context())))
 }

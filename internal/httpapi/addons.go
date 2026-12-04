@@ -20,8 +20,8 @@ import (
 // install; the server's node downloads the jar and checks its hash
 // (fileops.OpAddonFetch). The browser only names a project and a version, so
 // it cannot make a node download anything else. Installing a jar is running
-// code on the node, so the file-write rule applies: admins, and operators on
-// Docker servers (canWriteFiles).
+// code on the node: the plugins right, which like files.write is admin-only
+// on native servers (access.go, codeRights).
 
 // addonTarget loads the server, its runtime and platform. write: the user
 // must be allowed to change the server's files and the folder must be free.
@@ -30,7 +30,7 @@ func (s *Server) addonTarget(w http.ResponseWriter, r *http.Request, write, info
 	var v *store.Server
 	var rt nodes.Runtime
 	if write {
-		v, rt = s.fileWriteTarget(w, r)
+		v, rt = s.fileWriteTarget(w, r, store.RightPlugins)
 	} else {
 		v, rt = s.fileTarget(w, r, false)
 	}
@@ -73,8 +73,8 @@ func (s *Server) addonInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"platform":      p,
 		"categories":    cats,
-		"can_write":     canWriteFiles(r, v),
-		"native_locked": canWrite(r) && !canWriteFiles(r, v),
+		"can_write":     s.can(r, v, store.RightPlugins),
+		"native_locked": s.nativeLocked(r, v, store.RightPlugins),
 		"running":       restartNeeded(rt, v.ID),
 	})
 }

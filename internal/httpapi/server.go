@@ -198,9 +198,11 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}", s.getServer)
 			r.Get("/servers/{id}/console", s.console)
 			r.Get("/servers/{id}/metrics", s.serverMetrics)
-			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Post("/servers/{id}/power", s.powerServer)
+			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
 
-			// files, config and Code of Conduct: everyone reads, admins and operators write
+			// per-server routes check rights with s.need / s.can (access.go): the
+			// global role plus the server's grants
+			// files, config and Code of Conduct: everyone reads (view, files.read)
 			r.Get("/servers/{id}/files", s.listFiles)
 			r.Get("/servers/{id}/files/content", s.readFile)
 			r.Get("/servers/{id}/files/download", s.downloadFiles)
@@ -209,7 +211,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/config/doc", s.configDoc)
 			r.Get("/servers/{id}/coc", s.getCoC)
 			// plugins and mods: everyone browses; installing, updating, toggling and
-			// removing follow the file-write rule (canWriteFiles)
+			// removing need plugins (Docker only for non-admins, like files.write)
 			r.Get("/servers/{id}/addons", s.addonInfo)
 			r.Get("/servers/{id}/addons/search", s.addonSearch)
 			r.Get("/servers/{id}/addons/project", s.addonProject)
@@ -217,40 +219,46 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/addons/installed", s.addonInstalled)
 			r.Get("/addons/image", s.images.ServeHTTP)
 			r.Group(func(r chi.Router) {
-				r.Use(requireRole(store.RoleAdmin, store.RoleOperator))
+				r.Use(s.need(store.RightPlugins))
 				r.Post("/servers/{id}/addons/install", s.addonInstall)
 				r.Post("/servers/{id}/addons/toggle", s.addonToggle)
 				r.Post("/servers/{id}/addons/remove", s.addonRemove)
+			})
+			r.Group(func(r chi.Router) {
+				r.Use(s.need(store.RightFilesWrite))
 				r.Put("/servers/{id}/files/content", s.writeFile)
 				r.Post("/servers/{id}/files/upload", s.uploadFile)
 				for _, a := range []string{"mkdir", "create", "rename", "delete", "extract", "compress"} {
 					r.Post("/servers/{id}/files/"+a, s.fileAction)
 				}
-				r.Put("/servers/{id}/config/doc", s.putConfigDoc)
-				r.Put("/servers/{id}/coc", s.putCoC)
 			})
-			// backups and schedules: everyone sees them; admins and operators take,
-			// download and restore backups and manage schedules; only admins delete
-			// backups (see docs/decisions.md)
+			r.With(s.need(store.RightConfig)).Put("/servers/{id}/config/doc", s.putConfigDoc)
+			r.With(s.need(store.RightConfig)).Put("/servers/{id}/coc", s.putCoC)
+			// backups and schedules: everyone sees them; the backups right takes,
+			// downloads and restores backups, schedules manages schedules; only admins
+			// delete backups (see docs/decisions.md)
 			r.Get("/servers/{id}/backups", s.listBackups)
 			r.Get("/servers/{id}/schedules", s.listSchedules)
 			r.Get("/schedules/preview", s.previewCron)
 			r.Group(func(r chi.Router) {
-				r.Use(requireRole(store.RoleAdmin, store.RoleOperator))
+				r.Use(s.need(store.RightBackups))
 				r.Post("/servers/{id}/backups", s.createBackup)
 				r.Put("/servers/{id}/backups/options", s.putBackupOptions)
 				r.Get("/servers/{id}/backups/{backup}/download", s.downloadBackup)
 				r.Post("/servers/{id}/backups/{backup}/restore", s.restoreBackup)
+			})
+			r.Group(func(r chi.Router) {
+				r.Use(s.need(store.RightSchedules))
 				r.Post("/servers/{id}/schedules", s.createSchedule)
 				r.Patch("/servers/{id}/schedules/{schedule}", s.updateSchedule)
 				r.Delete("/servers/{id}/schedules/{schedule}", s.deleteSchedule)
 				r.Post("/servers/{id}/schedules/{schedule}/run", s.runSchedule)
 			})
-			// players: everyone reads, admins and operators change (players.go)
+			// players: everyone reads, the players right changes (players.go)
 			r.Get("/servers/{id}/players", s.getPlayers)
 			r.Get("/servers/{id}/players/online", s.onlinePlayers)
 			r.Get("/players/{uuid}/head", s.playerHead)
-			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Post("/servers/{id}/players", s.changePlayers)
+			r.With(s.need(store.RightPlayers)).Post("/servers/{id}/players", s.changePlayers)
 			r.With(requireRole(store.RoleAdmin)).Put("/settings/player-skins", s.putPlayerSkins)
 			r.Get("/nodes", s.listNodes)
 			r.Get("/nodes/{id}", s.getNode)
@@ -260,6 +268,8 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/bedrock", s.getServerBedrock)
 			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Get("/bedrock/bedrockconnect.json", s.bedrockConnectList)
 			r.Get("/events", s.events)
+			// settings: some fields stay admin-only (updateServer)
+			r.With(s.need(store.RightSettings)).Patch("/servers/{id}", s.updateServer)
 
 			r.Group(func(r chi.Router) {
 				r.Use(requireRole(store.RoleAdmin))
@@ -284,7 +294,9 @@ func (s *Server) Handler() http.Handler {
 
 				r.Post("/servers", s.createServer)
 				s.importRoutes(r)
-				r.Patch("/servers/{id}", s.updateServer)
+				r.Get("/servers/{id}/access", s.listAccess)
+				r.Put("/servers/{id}/access/{user}", s.putAccess)
+				r.Delete("/servers/{id}/access/{user}", s.deleteAccess)
 				r.Delete("/servers/{id}", s.deleteServer)
 				r.Post("/servers/{id}/reinstall", s.reinstallServer)
 

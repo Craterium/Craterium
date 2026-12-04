@@ -15,6 +15,14 @@ import (
 type userView struct {
 	*store.User
 	TOTP bool `json:"totp"`
+	// Grants: extra rights on single servers (access.go); only in the list
+	Grants []userGrant `json:"grants,omitempty"`
+}
+
+type userGrant struct {
+	ServerID   string   `json:"server_id"`
+	ServerName string   `json:"server_name"`
+	Rights     []string `json:"rights"`
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -23,9 +31,31 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	grants, err := s.store.Grants(r.Context(), "", "")
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	servers, err := s.store.Servers(r.Context())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	names := map[string]string{}
+	for _, v := range servers {
+		names[v.ID] = v.Name
+	}
+	byUser := map[string][]userGrant{}
+	for _, g := range grants {
+		byUser[g.UserID] = append(byUser[g.UserID], userGrant{ServerID: g.ServerID, ServerName: names[g.ServerID], Rights: g.Rights})
+	}
 	out := make([]userView, 0, len(users))
 	for _, u := range users {
-		out = append(out, userView{User: u, TOTP: u.TOTPEnabled()})
+		gs := byUser[u.ID]
+		if gs == nil {
+			gs = []userGrant{}
+		}
+		out = append(out, userView{User: u, TOTP: u.TOTPEnabled(), Grants: gs})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -63,7 +63,7 @@ func (s *Server) getPlayers(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	o, err := s.playerSvc.Overview(r.Context(), v, canWrite(r))
+	o, err := s.playerSvc.Overview(r.Context(), v, s.can(r, v, store.RightPlayers))
 	if err != nil {
 		s.playersError(w, r, err)
 		return

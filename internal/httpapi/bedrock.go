@@ -255,7 +255,7 @@ func (s *Server) putServerBedrock(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Enabled bool `json:"enabled"`
 	}
-	v, rt := s.fileWriteTarget(w, r)
+	v, rt := s.fileWriteTarget(w, r, store.RightPlugins) // admin-only route
 	if rt == nil {
 		return
 	}
