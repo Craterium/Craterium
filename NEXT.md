@@ -32,7 +32,7 @@ Backend (`pkg/files`, `pkg/configedit`, `internal/httpapi/files.go`) and UI (`Fi
 
 ## SFTP: done 2026-12-04
 
-Decisions are in docs/decisions.md ("Files and databases"). Code: `pkg/sftpd` (jailed SFTP subsystem), `internal/sftpserver` (SSH, logins, limits, sessions), `internal/httpapi/sftp.go`, store migration **00014**, `nodes/sftp.go` and `agentlink/sftp.go` (remote: `stream.open` kind `sftp`), `SftpCard` in the Files tab. Tested: Go tests with a real `x/crypto/ssh` + `pkg/sftp` client (password, key, wrong password, rate limit, jail escapes, `.craterium`, Floodgate key, disabled, new password, roles, session cap, idle timeout, held folder, remote session through a fake agent), and by hand with OpenSSH `sftp` against the built binary (put/get/ls/rm/mkdir/rmdir, jail tries, exec refused, key login, off).
+Decisions are in docs/decisions.md ("Files and databases"). Code: `pkg/sftpd` (jailed SFTP subsystem), `internal/sftpserver` (SSH, logins, limits, sessions), `internal/httpapi/sftp.go`, store migration **00013**, `nodes/sftp.go` and `agentlink/sftp.go` (remote: `stream.open` kind `sftp`), `SftpCard` in the Files tab. Tested: Go tests with a real `x/crypto/ssh` + `pkg/sftp` client (password, key, wrong password, rate limit, jail escapes, `.craterium`, Floodgate key, disabled, new password, roles, session cap, idle timeout, held folder, remote session through a fake agent), and by hand with OpenSSH `sftp` against the built binary (put/get/ls/rm/mkdir/rmdir, jail tries, exec refused, key login, off).
 
 **Still open here:**
 

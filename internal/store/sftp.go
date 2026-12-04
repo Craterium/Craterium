@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// SFTPAccount is the SFTP login of one server (migration 00014).
+// SFTPAccount is the SFTP login of one server (migration 00013).
 type SFTPAccount struct {
 	ServerID     string
 	Username     string
