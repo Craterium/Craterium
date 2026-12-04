@@ -37,6 +37,9 @@ type Remote struct {
 	docker bool
 	insts  map[string]*mirror
 	held   map[string]string // see Hold
+
+	free   int64     // free disk space from the last metrics sample (space.go)
+	freeAt time.Time // when it was sampled
 }
 
 type mirror struct {

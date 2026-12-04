@@ -143,3 +143,18 @@ func extractFile(f *zip.File, dst *os.Root, name string, mode fs.FileMode, left 
 	_ = dst.Chtimes(name, f.Modified, f.Modified)
 	return n, nil
 }
+
+// ZipSize adds up the uncompressed sizes the zip's directory lists, for a
+// free-space check before extracting it.
+func ZipSize(path string) (int64, error) {
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		return 0, err
+	}
+	defer z.Close()
+	var n int64
+	for _, f := range z.File {
+		n += int64(min(f.UncompressedSize64, 1<<50))
+	}
+	return n, nil
+}

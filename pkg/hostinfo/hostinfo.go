@@ -79,3 +79,13 @@ func dockerInfo(ctx context.Context) protocol.DockerInfo {
 	}
 	return protocol.DockerInfo{Available: true, Version: v.Version}
 }
+
+// FreeSpace returns the bytes available on the file system holding path, and
+// its size.
+func FreeSpace(path string) (free, total uint64, err error) {
+	used, total, err := disk(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	return total - used, total, nil
+}

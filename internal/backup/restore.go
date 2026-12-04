@@ -38,6 +38,10 @@ func (s *Service) StartRestore(srv *store.Server, b *store.Backup, by string) er
 	if err != nil {
 		return err
 	}
+	if err := s.checkRestoreSpace(context.Background(), n, srv.ID, b); err != nil {
+		unlock()
+		return err
+	}
 	release, err := n.Hold(srv.ID, "a backup is being restored")
 	if err != nil {
 		unlock()

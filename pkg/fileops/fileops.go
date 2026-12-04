@@ -360,6 +360,9 @@ func do(root *os.Root, op string, raw json.RawMessage) (any, error) {
 		}
 		return ConfigDoc{Doc: doc, SHA256: Hash(string(out))}, nil
 
+	case OpDiskUsage:
+		return diskUsage(root)
+
 	case OpCoCGet:
 		st, _, err := readCoC(root)
 		return st, err

@@ -20,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/fileops"
 	"github.com/Craterium/Craterium/pkg/importer"
 	"github.com/Craterium/Craterium/pkg/serverrt"
@@ -29,6 +30,10 @@ import (
 // host, or an uploaded zip). Admin only: it reads arbitrary host folders.
 // Imports go to the local node; a remote node would need the agent to read
 // its own disk.
+
+// freeSpaceOf measures the free space for the checks before an upload and an
+// import; tests replace it.
+var freeSpaceOf = backupfs.FreeSpace
 
 func (s *Server) importRoutes(r chi.Router) {
 	r.Get("/import", s.importOverview)
@@ -213,6 +218,14 @@ func (s *Server) importUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.cleanOldUploads()
+	// the zip, then its files next to it: at least twice its size
+	if free, err := freeSpaceOf(s.cfg.Data.Dir); err == nil && r.ContentLength > 0 {
+		if err := backupfs.CheckSpace("the upload", "the panel host", 2*r.ContentLength, free,
+			"the zip is "+backupfs.HumanBytes(r.ContentLength)+" and is unpacked next to itself"); err != nil {
+			problem(w, http.StatusInsufficientStorage, capitalize(err.Error())+".")
+			return
+		}
+	}
 	id := strings.ToLower(store.NewID())[:16]
 	base := filepath.Join(s.importsDir(), id)
 	if err := os.MkdirAll(filepath.Join(base, "files"), 0o700); err != nil {
@@ -242,6 +255,15 @@ func (s *Server) importUpload(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		problem(w, http.StatusBadRequest, "The upload did not finish: "+err.Error())
 		return
+	}
+	if unpacked, err := importer.ZipSize(zipPath); err == nil {
+		if free, err := freeSpaceOf(s.cfg.Data.Dir); err == nil {
+			if err := backupfs.CheckSpace("unpacking the zip", "the panel host", unpacked, free,
+				"its files are "+backupfs.HumanBytes(unpacked)); err != nil {
+				problem(w, http.StatusInsufficientStorage, capitalize(err.Error())+".")
+				return
+			}
+		}
 	}
 	root, err := os.OpenRoot(filepath.Join(base, "files"))
 	if err != nil {
@@ -402,6 +424,13 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 	if len(c.MaybeRunning) > 0 && !in.Confirm {
 		problem(w, http.StatusConflict, "This server may be running ("+strings.Join(c.MaybeRunning, "; ")+"). Stop it first, then confirm that it is stopped.")
 		return
+	}
+	// the copy must fit on the target disk
+	if free, err := freeSpaceOf(s.cfg.Data.Dir); err == nil {
+		if err := backupfs.CheckSpace("the import", "the panel host", c.Size, free, "the server's files are "+backupfs.HumanBytes(c.Size)); err != nil {
+			problem(w, http.StatusInsufficientStorage, capitalize(err.Error())+".")
+			return
+		}
 	}
 
 	e, err := s.settings(r.Context())

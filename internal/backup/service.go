@@ -376,6 +376,9 @@ func (s *Service) begin(ctx context.Context, n Node, req Request) (*store.Backup
 			return nil, fmt.Errorf("%w (%d); delete an older manual backup first", ErrLimit, limit)
 		}
 	}
+	if err := s.checkBackupSpace(ctx, n, req.Server.ID); err != nil {
+		return nil, err
+	}
 	b := &store.Backup{ServerID: req.Server.ID, ScheduleID: req.ScheduleID, Kind: req.Kind, Note: req.Note, CreatedBy: req.CreatedBy,
 		CreatedAt: s.now().UTC().Truncate(time.Second), Warnings: []string{}}
 	if err := s.st.CreateBackup(ctx, b); err != nil {
@@ -442,7 +445,7 @@ func (s *Service) archive(ctx context.Context, n Node, srv *store.Server, b *sto
 	if err != nil {
 		return err
 	}
-	b.File, b.Size, b.SHA256 = file, res.Size, res.SHA256
+	b.File, b.Size, b.SHA256, b.Unpacked = file, res.Size, res.SHA256, res.Unpacked
 	b.Warnings = append(b.Warnings, res.Warnings...)
 	return nil
 }

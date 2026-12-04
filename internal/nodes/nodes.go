@@ -99,6 +99,19 @@ func (l Local) BackupReplace(ctx context.Context, id string, src backupfs.Source
 	return l.Disk.BackupReplace(ctx, id, src)
 }
 
+// FreeSpace is the space left on the disk of the panel's data dir (servers
+// and backups).
+func (l Local) FreeSpace(context.Context) (int64, error) {
+	return backupfs.FreeSpace(filepath.Dir(l.Disk.Root))
+}
+
+// ServerSize measures a server's folder.
+func (l Local) ServerSize(_ context.Context, id string) (int64, error) {
+	return backupfs.DirSize(l.Dir(id))
+}
+
+func (l Local) DiskName() string { return "the panel host" }
+
 func (l Local) DialGame(ctx context.Context, s *serverrt.Server) (net.Conn, error) {
 	var d net.Dialer
 	return d.DialContext(ctx, "tcp", l.BackendAddr(s))

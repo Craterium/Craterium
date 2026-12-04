@@ -292,6 +292,9 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request) {
 // storeMetrics keeps a load sample of a remote node.
 func (h *Hub) storeMetrics(nodeID string, m nodeapi.Metrics) {
 	h.usage.put(nodeID, m.Servers)
+	if r := h.Remote(nodeID); r != nil && m.DiskTotal > 0 {
+		r.setDisk(int64(m.DiskTotal)-int64(m.DiskUsed), time.Unix(m.At, 0))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := h.store.AddNodeMetric(ctx, nodeID, store.NodeMetric{At: m.At, CPU: m.CPU, MemUsed: m.MemUsed, MemTotal: m.MemTotal, DiskUsed: m.DiskUsed, DiskTotal: m.DiskTotal}); err != nil {

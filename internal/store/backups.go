@@ -44,6 +44,7 @@ type Backup struct {
 	File       string     `json:"-"` // name in <data>/backups/<server id>; "" = not on disk
 	RemoteKey  string     `json:"-"` // object key in S3; "" = not uploaded
 	Size       int64      `json:"size"`
+	Unpacked   int64      `json:"unpacked"` // bytes before compression; 0 = unknown
 	SHA256     string     `json:"sha256"`
 	Note       string     `json:"note"`
 	Error      string     `json:"error"`
@@ -54,7 +55,7 @@ type Backup struct {
 }
 
 const backupCols = `id, server_id, COALESCE(schedule_id, ''), kind, status, file, remote_key, size, sha256, note, error, warnings,
-	COALESCE(created_by, ''), created_at, finished_at`
+	COALESCE(created_by, ''), created_at, finished_at, unpacked`
 
 func scanBackup(row interface{ Scan(...any) error }) (*Backup, error) {
 	var b Backup
@@ -62,7 +63,7 @@ func scanBackup(row interface{ Scan(...any) error }) (*Backup, error) {
 	var created int64
 	var finished sql.NullInt64
 	if err := row.Scan(&b.ID, &b.ServerID, &b.ScheduleID, &b.Kind, &b.Status, &b.File, &b.RemoteKey, &b.Size, &b.SHA256,
-		&b.Note, &b.Error, &warnings, &b.CreatedBy, &created, &finished); err != nil {
+		&b.Note, &b.Error, &warnings, &b.CreatedBy, &created, &finished, &b.Unpacked); err != nil {
 		return nil, err
 	}
 	b.Warnings = splitLines(warnings)
@@ -106,8 +107,8 @@ func (s *Store) CreateBackup(ctx context.Context, b *Backup) error {
 func (s *Store) FinishBackup(ctx context.Context, b *Backup) error {
 	t := time.Now().UTC()
 	b.FinishedAt = &t
-	return s.execOne(ctx, `UPDATE backups SET status = ?, file = ?, remote_key = ?, size = ?, sha256 = ?, error = ?, warnings = ?, finished_at = ?
-		WHERE id = ?`, b.Status, b.File, b.RemoteKey, b.Size, b.SHA256, b.Error, strings.Join(b.Warnings, "\n"), t.Unix(), b.ID)
+	return s.execOne(ctx, `UPDATE backups SET status = ?, file = ?, remote_key = ?, size = ?, sha256 = ?, error = ?, warnings = ?, finished_at = ?,
+		unpacked = ? WHERE id = ?`, b.Status, b.File, b.RemoteKey, b.Size, b.SHA256, b.Error, strings.Join(b.Warnings, "\n"), t.Unix(), b.Unpacked, b.ID)
 }
 
 // SetBackupLocation updates where a finished backup lives (after an upload or a

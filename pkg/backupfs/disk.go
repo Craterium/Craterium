@@ -38,6 +38,9 @@ type ArchiveResult struct {
 	Size     int64    `json:"size"`
 	SHA256   string   `json:"sha256"`
 	Warnings []string `json:"warnings"`
+	// Unpacked is the bytes of the archived files before compression, for the
+	// free-space check of a restore. Agents before this field send 0.
+	Unpacked int64 `json:"unpacked,omitempty"`
 }
 
 // S3Target is an object in S3-compatible storage, with the settings to reach
@@ -161,7 +164,7 @@ func (d Disk) BackupArchive(ctx context.Context, serverID string, req ArchiveReq
 		return res, err
 	}
 	ok = true
-	res.Size, res.SHA256 = cw.n, hex.EncodeToString(h.Sum(nil))
+	res.Size, res.SHA256, res.Unpacked = cw.n, hex.EncodeToString(h.Sum(nil)), st.Bytes
 	res.Warnings = append(res.Warnings, st.Warnings...)
 	return res, nil
 }
