@@ -70,6 +70,33 @@ func TestBackupsAPI(t *testing.T) {
 		t.Fatalf("after create: %+v", l.Backups)
 	}
 
+	// the note: editable by operators, one line, trimmed
+	if c := fp.viewer.do("PATCH", base+"/"+b.ID, map[string]string{"note": "x"}, nil); c != 403 {
+		t.Errorf("viewer note: %d", c)
+	}
+	if c := op.do("PATCH", base+"/"+b.ID, map[string]string{"note": "a\nb"}, nil); c != 422 {
+		t.Errorf("two-line note: %d", c)
+	}
+	if c := op.do("PATCH", base+"/"+b.ID, map[string]string{"note": strings.Repeat("x", 201)}, nil); c != 422 {
+		t.Errorf("long note: %d", c)
+	}
+	if c := op.do("PATCH", base+"/"+b.ID, map[string]any{}, nil); c != 422 {
+		t.Errorf("empty patch: %d", c)
+	}
+	var nb apiBackup
+	if c := op.do("PATCH", base+"/"+b.ID, map[string]string{"note": "  before 1.21.11  "}, &nb); c != 200 || nb.Note != "before 1.21.11" {
+		t.Fatalf("note: %d %+v", c, nb)
+	}
+	if l := fp.waitBackups(t); l.Backups[0].Note != "before 1.21.11" {
+		t.Errorf("note not stored: %+v", l.Backups[0])
+	}
+	if c := op.do("PATCH", "/api/v1/servers/nope/backups/"+b.ID, map[string]string{"note": "x"}, nil); c != 404 {
+		t.Errorf("note on another server: %d", c)
+	}
+	if c := op.do("PATCH", base+"/"+b.ID, map[string]string{"note": "before the update"}, nil); c != 200 {
+		t.Errorf("note back: %d", c)
+	}
+
 	// download: viewers no, operators yes, a valid archive without .craterium
 	if c := fp.viewer.do("GET", base+"/"+b.ID+"/download", nil, nil); c != 403 {
 		t.Errorf("viewer download: %d", c)

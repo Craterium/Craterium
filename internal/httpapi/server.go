@@ -265,6 +265,7 @@ func (s *Server) Handler() http.Handler {
 				r.Put("/servers/{id}/backups/options", s.putBackupOptions)
 				r.Get("/servers/{id}/backups/{backup}/download", s.downloadBackup)
 				r.Post("/servers/{id}/backups/{backup}/restore", s.restoreBackup)
+				r.Patch("/servers/{id}/backups/{backup}", s.updateBackup)
 			})
 			r.Group(func(r chi.Router) {
 				r.Use(s.need(store.RightSchedules))

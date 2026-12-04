@@ -151,6 +151,11 @@ func (s *Store) queryBackups(ctx context.Context, where string, args ...any) ([]
 	return out, rows.Err()
 }
 
+// SetBackupNote changes a backup's note.
+func (s *Store) SetBackupNote(ctx context.Context, id, note string) error {
+	return s.execOne(ctx, `UPDATE backups SET note = ? WHERE id = ?`, note, id)
+}
+
 func (s *Store) DeleteBackup(ctx context.Context, id string) error {
 	return s.execOne(ctx, `DELETE FROM backups WHERE id = ?`, id)
 }

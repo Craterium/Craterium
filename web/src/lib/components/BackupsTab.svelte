@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { get, post, put, del, message, type Backup, type BackupList, type BackupOperation } from '#lib/api.ts';
+  import { get, post, put, patch, del, message, type Backup, type BackupList, type BackupOperation } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
   import { has, type Right } from '#lib/access.ts';
   import { ago, bytes } from '#lib/format.ts';
@@ -28,6 +28,40 @@
   let ignoreLoaded = false;
   let ignoreSaved = $state(false);
   let ignoreError = $state('');
+  // inline note edit: the id of the backup being edited
+  let editing = $state('');
+  let noteDraft = $state('');
+  let noteError = $state('');
+  let noteBusy = $state(false);
+
+  function editNote(b: Backup) {
+    editing = b.id;
+    noteDraft = b.note;
+    noteError = '';
+  }
+
+  async function saveNote(b: Backup) {
+    if (noteDraft.trim() === b.note) {
+      editing = '';
+      return;
+    }
+    noteBusy = true;
+    noteError = '';
+    try {
+      const r = await patch<Backup>(`${base}/${b.id}`, { note: noteDraft });
+      b.note = r.note;
+      editing = '';
+    } catch (e) {
+      noteError = message(e);
+    } finally {
+      noteBusy = false;
+    }
+  }
+
+  function focus(el: HTMLInputElement) {
+    el.focus();
+    el.select();
+  }
 
   const base = $derived(`/servers/${serverID}/backups`);
   const active = $derived(!!list?.operation || !!list?.backups.some((b) => b.status === 'running'));
@@ -148,7 +182,29 @@
                 <span class="muted small block">{ago(b.created_at)}</span>
               </td>
               <td data-label="Kind"><span class="tag" class:safety={b.kind === 'safety'}>{kindLabel[b.kind]}</span></td>
-              <td data-label="Note" class="note-cell">{b.note || '–'}</td>
+              <td data-label="Note" class="note-cell">
+                {#if editing === b.id}
+                  <form class="note-edit" onsubmit={(e) => (e.preventDefault(), saveNote(b))}>
+                    <input
+                      bind:value={noteDraft}
+                      maxlength="200"
+                      aria-label="Note"
+                      placeholder="No note"
+                      disabled={noteBusy}
+                      use:focus
+                      onkeydown={(e) => e.key === 'Escape' && (editing = '')}
+                    />
+                    <button class="btn btn--ghost btn--sm" disabled={noteBusy} aria-label="Save note" title="Save note"><Icon name="check" /></button>
+                    <button type="button" class="btn btn--ghost btn--sm" onclick={() => (editing = '')} aria-label="Cancel" title="Cancel"><Icon name="close" /></button>
+                  </form>
+                  {#if noteError}<span class="small block err" role="alert">{noteError}</span>{/if}
+                {:else}
+                  {b.note || '–'}
+                  {#if session.canOperate && b.status !== 'running'}
+                    <button class="note-btn" onclick={() => editNote(b)} aria-label="Edit note" title="Edit note"><Icon name="edit" size={12} /></button>
+                  {/if}
+                {/if}
+              </td>
               <td data-label="Size" class="mono">{b.status === 'done' ? bytes(b.size) : '–'}</td>
               <td data-label="Where">{b.storage.map((s) => (s === 'local' ? diskLabel : 'S3')).join(' + ') || '–'}</td>
               <td data-label="Status">
@@ -330,6 +386,45 @@
   .note-cell {
     max-width: 240px;
     overflow-wrap: break-word;
+  }
+  /* a small pencil after the text: the cell keeps reading as plain text */
+  .note-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-left: 4px;
+    padding: 0;
+    vertical-align: middle;
+    background: none;
+    border: 2px solid transparent;
+    color: var(--crt-text-3);
+    cursor: pointer;
+    opacity: 0;
+  }
+  tr:hover .note-btn,
+  .note-btn:focus-visible {
+    opacity: 1;
+  }
+  .note-btn:hover,
+  .note-btn:focus-visible {
+    color: var(--crt-text);
+    border-color: var(--crt-border);
+  }
+  @media (hover: none) {
+    .note-btn {
+      opacity: 1;
+    }
+  }
+  .note-edit {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    min-width: 220px;
+  }
+  .note-edit input {
+    flex: 1;
+    min-width: 0;
   }
   .err {
     color: var(--crt-status-error);

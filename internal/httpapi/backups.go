@@ -112,9 +112,8 @@ func (s *Server) createBackup(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 && !decode(w, r, &in) {
 		return
 	}
-	in.Note = strings.TrimSpace(in.Note)
-	if utf8.RuneCountInString(in.Note) > maxBackupNote || strings.ContainsAny(in.Note, "\r\n") {
-		problem(w, http.StatusUnprocessableEntity, fmt.Sprintf("The note must be one line of at most %d characters.", maxBackupNote))
+	var ok bool
+	if in.Note, ok = checkBackupNote(w, in.Note); !ok {
 		return
 	}
 	b, err := s.bk.Start(backup.Request{Server: v, Kind: store.BackupManual, Note: in.Note, CreatedBy: userFrom(r).ID})
@@ -124,6 +123,51 @@ func (s *Server) createBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.Audit(r.Context(), userFrom(r).ID, "backup.created", v.ID, b.ID)
 	writeJSON(w, http.StatusAccepted, viewBackup(b))
+}
+
+// checkBackupNote trims a note and refuses one that is too long or has line breaks.
+func checkBackupNote(w http.ResponseWriter, note string) (string, bool) {
+	note = strings.TrimSpace(note)
+	if utf8.RuneCountInString(note) > maxBackupNote || strings.ContainsAny(note, "\r\n") {
+		problem(w, http.StatusUnprocessableEntity, fmt.Sprintf("The note must be one line of at most %d characters.", maxBackupNote))
+		return "", false
+	}
+	return note, true
+}
+
+// PATCH /servers/{id}/backups/{backup}: change the note.
+func (s *Server) updateBackup(w http.ResponseWriter, r *http.Request) {
+	v := s.backupServer(w, r)
+	if v == nil {
+		return
+	}
+	b := s.loadBackup(w, r, v)
+	if b == nil {
+		return
+	}
+	var in struct {
+		Note *string `json:"note"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Note == nil {
+		problem(w, http.StatusUnprocessableEntity, "Nothing to change.")
+		return
+	}
+	note, ok := checkBackupNote(w, *in.Note)
+	if !ok {
+		return
+	}
+	if note != b.Note {
+		if err := s.store.SetBackupNote(r.Context(), b.ID, note); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		s.store.Audit(r.Context(), userFrom(r).ID, "backup.note", v.ID, b.ID)
+		b.Note = note
+	}
+	writeJSON(w, http.StatusOK, viewBackup(b))
 }
 
 func (s *Server) backupError(w http.ResponseWriter, r *http.Request, err error) {
