@@ -85,14 +85,14 @@
     Archives in a node's backups folder that no backup in the panel belongs to: the panel stopped while recording a backup, or a server was deleted while its node was
     offline. Archives younger than an hour are never listed.
   </p>
-  <form class="row grace" onsubmit={saveGrace}>
-    <label class="field">
-      <span>Delete them automatically after</span>
-      <span class="days"><input type="number" min="0" max="3650" bind:value={grace} /> days</span>
-      <span class="hint">0 = never; you delete them here. Checked every 6 hours, by the file's age.</span>
-    </label>
-    <button class="btn btn--secondary">Save</button>
-    {#if saved}<Status state="running" label="Saved" />{/if}
+  <form class="field" onsubmit={saveGrace}>
+    <label for="orphan-days" class="label">Delete them automatically after</label>
+    <span class="days">
+      <input id="orphan-days" type="number" min="0" max="3650" bind:value={grace} /> days
+      <button class="btn btn--secondary">Save</button>
+      {#if saved}<Status state="running" label="Saved" />{/if}
+    </span>
+    <span class="hint">0 = never; you delete them here. Checked every 6 hours, by the file's age.</span>
   </form>
   <div class="row">
     <button class="btn btn--secondary" onclick={scan} disabled={loading}><Icon name="search" /> {nodes ? 'Check again' : 'Check the nodes'}</button>
@@ -151,14 +151,11 @@
   h2 {
     margin: 0;
   }
-  .grace {
-    align-items: end;
-    flex-wrap: wrap;
-  }
   .days {
-    display: inline-flex;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 8px var(--crt-space-3);
   }
   .days input {
     width: 96px;

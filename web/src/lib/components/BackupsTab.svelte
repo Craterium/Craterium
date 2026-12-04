@@ -58,9 +58,10 @@
     }
   }
 
+  // caret at the end: notes are mostly added to, not replaced
   function focus(el: HTMLInputElement) {
     el.focus();
-    el.select();
+    el.setSelectionRange(el.value.length, el.value.length);
   }
 
   const base = $derived(`/servers/${serverID}/backups`);
@@ -416,15 +417,20 @@
       opacity: 1;
     }
   }
+  .note-cell:has(.note-edit) {
+    max-width: none;
+    min-width: 300px;
+  }
   .note-edit {
     display: flex;
     gap: 4px;
     align-items: center;
-    min-width: 220px;
+    width: 100%;
   }
   .note-edit input {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 120px;
   }
   .err {
     color: var(--crt-status-error);
@@ -477,6 +483,7 @@
       padding: 0;
       border: 0;
       max-width: none;
+      min-width: 0;
     }
     .table td[data-label]::before {
       content: attr(data-label) ': ';

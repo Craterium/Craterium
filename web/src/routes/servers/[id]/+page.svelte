@@ -344,7 +344,7 @@
         {#if server.players >= 0 || server.max_players >= 0}
           <dt>Players</dt>
           <dd title={server.max_players >= 0 ? 'Online / max-players from the server config' : 'Online now'}>
-            {server.players >= 0 && isUp(server.state) ? server.players : '–'}{#if server.max_players >= 0}<span class="muted"> / {server.max_players}</span>{/if}
+            {server.players >= 0 && isUp(server.state) ? server.players : '–'}{server.max_players >= 0 ? ` / ${server.max_players}` : ''}
           </dd>
         {/if}
         <dt>Node</dt>

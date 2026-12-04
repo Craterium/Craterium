@@ -208,9 +208,8 @@
     </section>
 
     <section class="card">
-      <div class="row evhead">
-        <h2>Recent events</h2>
-        <span class="spacer"></span>
+      <h2>Recent events</h2>
+      <div class="evfilters">
         <select aria-label="Server" bind:value={evServer} onchange={filterEvents}>
           <option value="">All servers</option>
           {#each servers as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
@@ -417,15 +416,17 @@
   .bar[data-level='high'] i {
     background: var(--crt-status-error);
   }
-  .evhead {
+  .evfilters {
+    display: flex;
     flex-wrap: wrap;
     gap: var(--crt-space-2);
   }
-  .evhead select {
+  .evfilters select {
+    flex: 1 1 140px;
+    min-width: 0;
     min-height: 36px;
     padding: 4px 8px;
     font-size: var(--crt-type-small-size);
-    max-width: 160px;
   }
   .more {
     justify-self: start;

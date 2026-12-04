@@ -439,10 +439,12 @@
         Jars in <code>{info.platform.dir}/</code>, matched by their hash against Modrinth (and the panel's own install records) to find updates.
         Disabled ones are renamed to <code>.jar.disabled</code>. Updates come from the installed version's channel: a release is offered releases only.
       </p>
-      <label class="pre small">
-        <input type="checkbox" checked={prerelease} onchange={(e) => setPrerelease(e.currentTarget.checked)} />
-        <span>Offer beta and alpha versions as updates</span>
-      </label>
+      {#if list?.items.length}
+        <label class="pre small">
+          <input type="checkbox" checked={prerelease} onchange={(e) => setPrerelease(e.currentTarget.checked)} />
+          <span>Offer beta and alpha versions as updates</span>
+        </label>
+      {/if}
       {#if listError}<p class="error" role="alert"><Icon name="alert" size={24} /> {listError}</p>{/if}
       {#if list?.lookup_error}<p class="note small"><Icon name="alert" size={24} /> {list.lookup_error} Updates are not known right now.</p>{/if}
 

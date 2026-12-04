@@ -188,6 +188,7 @@
 <style>
   .security-notice {
     margin-bottom: var(--crt-space-4);
+    border: 2px solid var(--crt-status-starting);
   }
   .security-notice span {
     flex: 1;

@@ -24,7 +24,7 @@
     display: grid;
     gap: var(--crt-space-2);
     padding: var(--crt-space-3);
-    border: 2px solid var(--crt-status-warning);
+    border: 2px solid var(--crt-status-starting);
     border-radius: var(--crt-radius-md);
   }
   .head {
@@ -43,6 +43,6 @@
     cursor: pointer;
   }
   .confirm input {
-    accent-color: var(--crt-status-warning);
+    accent-color: var(--crt-status-starting);
   }
 </style>
