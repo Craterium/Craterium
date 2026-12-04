@@ -8,6 +8,7 @@
   import GeyserCard from '#lib/components/GeyserCard.svelte';
   import NotificationsCard from '#lib/components/NotificationsCard.svelte';
   import PhpMyAdminCard from '#lib/components/PhpMyAdminCard.svelte';
+  import OrphansCard from '#lib/components/OrphansCard.svelte';
 
   interface Settings {
     instance_name: string;
@@ -240,6 +241,7 @@
           {#if saved === 'backups'}<Status state="running" label="Saved" />{/if}
         </div>
       </form>
+      <OrphansCard />
     {/if}
   </div>
 {/if}

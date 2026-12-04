@@ -176,3 +176,22 @@ func (s *Store) SetBackupIgnore(ctx context.Context, serverID, ignore string) er
 		ON CONFLICT (server_id) DO UPDATE SET ignore = excluded.ignore`, serverID, ignore)
 	return err
 }
+
+// BackupFiles returns "<server id>/<file>" of every backup that has a file on
+// its node, for finding archives without a record.
+func (s *Store) BackupFiles(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT server_id, file FROM backups WHERE file != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var srv, file string
+		if err := rows.Scan(&srv, &file); err != nil {
+			return nil, err
+		}
+		out[srv+"/"+file] = true
+	}
+	return out, rows.Err()
+}

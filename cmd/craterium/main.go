@@ -205,6 +205,7 @@ func run() error {
 	}, log)
 	bk.Notify = bus
 	bk.Recover(ctx)
+	go bk.RunOrphanCleanup(ctx, 6*time.Hour) // only with a grace period set in Settings
 	sched := schedule.New(st, func(id string) schedule.Runtime {
 		if rt := reg.For(id); rt != nil {
 			return rt

@@ -70,6 +70,9 @@ func TestRemoteSpace(t *testing.T) {
 	if _, err := r.FreeSpace(ctx); err == nil {
 		t.Fatal("free space before any sample")
 	}
+	if _, err := r.BackupList(ctx); !errors.Is(err, ErrAgentTooOld) {
+		t.Fatalf("backup.list on an older agent: %v", err)
+	}
 	hub.storeMetrics(node.ID, nodeapi.Metrics{At: time.Now().Unix(), DiskUsed: 600, DiskTotal: 1000})
 	if free, err := r.FreeSpace(ctx); err != nil || free != 400 {
 		t.Fatalf("free: %d %v", free, err)

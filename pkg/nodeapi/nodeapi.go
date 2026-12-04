@@ -22,6 +22,8 @@
 //	backup.s3upload  BackupUpload        → nothing (answered when the upload is done)
 //	backup.remove    BackupRemove        → nothing
 //	backup.replace   BackupReplace       → BackupReplaced (the server must be stopped; held while files are swapped)
+//	backup.list      nothing             → BackupList (every archive in the backups folder, for the
+//	                                       orphan cleanup; agents before it answer unknown_call)
 //
 // Backups of a server are stored on its node (<data>/backups/<id>, see
 // pkg/backupfs). S3 settings travel with each call that needs them; the agent
@@ -62,6 +64,7 @@ const (
 	CallBackupUpload  = "backup.s3upload"
 	CallBackupRemove  = "backup.remove"
 	CallBackupReplace = "backup.replace"
+	CallBackupList    = "backup.list"
 )
 
 // Notifications.
@@ -232,6 +235,11 @@ type BackupReplace struct {
 
 type BackupReplaced struct {
 	Warnings []string `json:"warnings"`
+}
+
+// BackupList answers backup.list: backupfs.Disk.BackupList on the node.
+type BackupList struct {
+	Files []backupfs.ArchiveFile `json:"files"`
 }
 
 // AgentUpdate asks the agent to check for (CheckOnly) or install its newest

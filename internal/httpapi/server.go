@@ -307,6 +307,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/settings/backups", s.getBackupSettings)
 				r.Put("/settings/backups", s.putBackupSettings)
 				r.Post("/settings/backups/s3/test", s.testS3)
+				s.orphanRoutes(r)
 				r.Get("/settings/geyser", s.geyserStatus)
 				r.Put("/settings/geyser", s.putGeyser)
 				r.Post("/settings/geyser/update", s.updateGeyser)

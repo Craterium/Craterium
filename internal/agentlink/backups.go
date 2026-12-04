@@ -145,6 +145,32 @@ func (r *Remote) BackupReplace(ctx context.Context, serverID string, src backupf
 	return res.Warnings, err
 }
 
+// ErrAgentTooOld: the agent does not know the call; it needs an update.
+var ErrAgentTooOld = errors.New("the agent on this node is too old for this; update it (Settings, Updates)")
+
+// BackupList lists the archives in the node's backups folder.
+func (r *Remote) BackupList(ctx context.Context) ([]backupfs.ArchiveFile, error) {
+	p, err := r.peerOrErr()
+	if err != nil {
+		return nil, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*callTimeout)
+	defer cancel()
+	var res nodeapi.BackupList
+	err = p.Call(cctx, nodeapi.CallBackupList, nil, &res)
+	var re *protocol.RemoteError
+	if errors.As(err, &re) && re.Code == "unknown_call" {
+		return nil, ErrAgentTooOld
+	}
+	if err != nil {
+		return nil, backupErr(err)
+	}
+	if res.Files == nil {
+		res.Files = []backupfs.ArchiveFile{}
+	}
+	return res.Files, nil
+}
+
 // BackupOpen streams an archive from the node. The size is unknown (-1); the
 // reader returns the agent's error, if any, instead of a clean end of file.
 func (r *Remote) BackupOpen(ctx context.Context, serverID, file string) (io.ReadCloser, int64, error) {

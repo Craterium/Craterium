@@ -235,6 +235,7 @@ func (d Disk) BackupRemove(_ context.Context, serverID, file string) error {
 	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	_ = os.Remove(filepath.Dir(p)) // the server's folder, once it is empty
 	return nil
 }
 
