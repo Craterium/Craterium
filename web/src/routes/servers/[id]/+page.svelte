@@ -338,9 +338,11 @@
         <dd>
           {#if server.address}<CopyText text={server.address} />{:else if server.hostname}{server.hostname}{:else}no hostname yet{/if}
         </dd>
-        {#if server.players >= 0}
+        {#if server.players >= 0 || server.max_players >= 0}
           <dt>Players</dt>
-          <dd>{isUp(server.state) ? server.players : '–'}</dd>
+          <dd title={server.max_players >= 0 ? 'Online / max-players from the server config' : 'Online now'}>
+            {server.players >= 0 && isUp(server.state) ? server.players : '–'}{#if server.max_players >= 0}<span class="muted"> / {server.max_players}</span>{/if}
+          </dd>
         {/if}
         <dt>Node</dt>
         <dd>{server.node_name}</dd>

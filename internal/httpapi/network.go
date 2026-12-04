@@ -553,6 +553,15 @@ var eventActions = []string{
 	"backup.created", "backup.restore", "schedule.run",
 }
 
+// eventTypes are the filters of GET /events?type=: groups of eventActions.
+var eventTypes = map[string][]string{
+	"power":     {"server.start", "server.stop", "server.restart", "server.kill"},
+	"sleep":     {"server.wake", "server.sleep"},
+	"lifecycle": {"server.created", "server.deleted", "server.reinstall"},
+	"backup":    {"backup.created", "backup.restore"},
+	"schedule":  {"schedule.run"},
+}
+
 type eventView struct {
 	At         time.Time `json:"at"`
 	Action     string    `json:"action"`
@@ -560,15 +569,36 @@ type eventView struct {
 	ServerID   string    `json:"server_id"`
 	ServerName string    `json:"server_name"` // "" when the server is gone
 	Detail     string    `json:"detail"`
+	// Cursor identifies the event; before=<cursor> lists the older ones.
+	Cursor string `json:"cursor"`
 }
 
+// GET /events?limit=&before=&server=&type=: newest first; "next" is the
+// cursor for the page after this one ("" at the end).
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
-	limit := atoiOr(r.URL.Query().Get("limit"), 20)
+	qv := r.URL.Query()
+	limit := atoiOr(qv.Get("limit"), 20)
 	limit = min(max(limit, 1), 100)
-	list, err := s.store.RecentAudit(r.Context(), eventActions, limit)
+	q := store.AuditQuery{Actions: eventActions, Target: qv.Get("server"), Before: qv.Get("before"), Limit: limit + 1}
+	if t := qv.Get("type"); t != "" {
+		if q.Actions = eventTypes[t]; q.Actions == nil {
+			problem(w, http.StatusUnprocessableEntity, "Type must be power, sleep, lifecycle, backup or schedule.")
+			return
+		}
+	}
+	if q.Before != "" && !store.ValidAuditCursor(q.Before) {
+		problem(w, http.StatusUnprocessableEntity, "Bad cursor.")
+		return
+	}
+	list, err := s.store.QueryAudit(r.Context(), q)
 	if err != nil {
 		s.internal(w, r, err)
 		return
+	}
+	next := ""
+	if len(list) > limit {
+		list = list[:limit]
+		next = list[limit-1].Cursor
 	}
 	servers, err := s.store.Servers(r.Context())
 	if err != nil {
@@ -581,7 +611,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]eventView, 0, len(list))
 	for _, e := range list {
-		ev := eventView{At: e.At, Action: e.Action, UserName: e.UserName, ServerID: e.Target, ServerName: names[e.Target]}
+		ev := eventView{At: e.At, Cursor: e.Cursor, Action: e.Action, UserName: e.UserName, ServerID: e.Target, ServerName: names[e.Target]}
 		switch e.Action {
 		case "server.deleted":
 			if ev.ServerName == "" {
@@ -592,5 +622,5 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, ev)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": out})
+	writeJSON(w, http.StatusOK, map[string]any{"events": out, "next": next})
 }

@@ -67,6 +67,40 @@ export interface PanelEvent {
   /** "" when the server was deleted */
   server_name: string;
   detail: string;
+  /** identifies the event; GET /events?before=<cursor> lists older ones */
+  cursor: string;
+}
+
+export interface EventPage {
+  events: PanelEvent[];
+  /** cursor of the next (older) page; "" at the end */
+  next: string;
+}
+
+/** Filters of GET /events?type=. */
+export const eventTypes: { value: string; label: string }[] = [
+  { value: '', label: 'All events' },
+  { value: 'power', label: 'Start and stop' },
+  { value: 'sleep', label: 'Sleep and wake' },
+  { value: 'lifecycle', label: 'Created and deleted' },
+  { value: 'backup', label: 'Backups' },
+  { value: 'schedule', label: 'Schedules' },
+];
+
+/** The query of one events page. */
+export function eventsQuery(f: { server?: string; type?: string; before?: string; limit?: number }): string {
+  const p = new URLSearchParams({ limit: String(f.limit ?? 12) });
+  if (f.server) p.set('server', f.server);
+  if (f.type) p.set('type', f.type);
+  if (f.before) p.set('before', f.before);
+  return '/events?' + p.toString();
+}
+
+/** Puts a fresh first page in front of a list that may hold older pages. */
+export function mergeEvents(fresh: PanelEvent[], have: PanelEvent[]): PanelEvent[] {
+  const known = new Set(have.map((e) => e.cursor));
+  const add = fresh.filter((e) => !known.has(e.cursor));
+  return add.length ? [...add, ...have] : have;
 }
 
 /** "3/20", "3" when the limit is unknown, "" when the proxy is off. */

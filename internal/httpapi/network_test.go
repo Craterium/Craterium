@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"testing"
 
 	"github.com/Craterium/Craterium/internal/store"
@@ -234,5 +236,48 @@ func TestEventsAPI(t *testing.T) {
 	}
 	if e := got.Events[d-1]; e.ServerName != "Old world" || e.Detail != "" {
 		t.Errorf("deleted: %+v", e)
+	}
+
+	// paging: 7 power events in the same second, 3 per page, nothing twice
+	for i := range 7 {
+		fp.st.Audit(ctx, "", "server.start", fp.id, fmt.Sprint(i))
+	}
+	type page struct {
+		Events []struct {
+			Action   string
+			ServerID string `json:"server_id"`
+		}
+		Next string
+	}
+	seen, cursor, pages := 0, "", 0
+	for {
+		var p page
+		if c := fp.viewer.do("GET", "/api/v1/events?type=power&server="+fp.id+"&limit=3&before="+url.QueryEscape(cursor), nil, &p); c != 200 {
+			t.Fatalf("page: %d", c)
+		}
+		for _, e := range p.Events {
+			if e.Action != "server.start" || e.ServerID != fp.id {
+				t.Errorf("filtered page has %+v", e)
+			}
+		}
+		seen += len(p.Events)
+		pages++
+		if p.Next == "" || pages > 5 {
+			break
+		}
+		cursor = p.Next
+	}
+	if seen != 7 || pages != 3 {
+		t.Errorf("paging: %d events in %d pages", seen, pages)
+	}
+	var other page
+	if c := fp.viewer.do("GET", "/api/v1/events?server=gone", nil, &other); c != 200 || len(other.Events) != 1 || other.Events[0].Action != "server.deleted" {
+		t.Errorf("server filter: %d %+v", c, other)
+	}
+	if c := fp.viewer.do("GET", "/api/v1/events?type=logins", nil, nil); c != 422 {
+		t.Errorf("bad type: %d", c)
+	}
+	if c := fp.viewer.do("GET", "/api/v1/events?before=x", nil, nil); c != 422 {
+		t.Errorf("bad cursor: %d", c)
 	}
 }

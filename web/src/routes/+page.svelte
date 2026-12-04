@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { get, message, type Node, type NodeMetric, type Server } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
-  import { routeState, eventLabel, eventIcon, type PanelEvent } from '#lib/network.ts';
+  import { routeState, eventLabel, eventIcon, eventTypes, eventsQuery, mergeEvents, type PanelEvent, type EventPage } from '#lib/network.ts';
   import { isUp } from '#lib/servers.ts';
   import { ago, bytes } from '#lib/format.ts';
   import Icon from '#lib/components/Icon.svelte';
@@ -16,6 +16,42 @@
   let metrics = $state<Record<string, NodeMetric | undefined>>({});
   let error = $state('');
   let loaded = $state(false);
+  // events: filters, and the cursor of the next older page
+  const pageSize = 12;
+  let evServer = $state('');
+  let evType = $state('');
+  let evNext = $state('');
+  let evMore = $state(false);
+  let evError = $state('');
+
+  async function loadEvents(reset = false) {
+    const filter = { server: evServer, type: evType };
+    const r = await get<EventPage>(eventsQuery({ ...filter, limit: pageSize }));
+    if (filter.server !== evServer || filter.type !== evType) return; // changed meanwhile
+    if (reset || events.length <= pageSize) {
+      events = r.events;
+      evNext = r.next;
+    } else {
+      events = mergeEvents(r.events, events); // keep the older pages the user opened
+    }
+  }
+  async function moreEvents() {
+    evMore = true;
+    evError = '';
+    try {
+      const r = await get<EventPage>(eventsQuery({ server: evServer, type: evType, before: evNext, limit: 25 }));
+      events = [...events, ...r.events];
+      evNext = r.next;
+    } catch (e) {
+      evError = message(e);
+    } finally {
+      evMore = false;
+    }
+  }
+  function filterEvents() {
+    evError = '';
+    loadEvents(true).catch((e) => (evError = message(e)));
+  }
 
   async function loadServers() {
     try {
@@ -27,9 +63,8 @@
   }
   async function loadSlow() {
     try {
-      const [n, ev] = await Promise.all([get<Node[]>('/nodes'), get<{ events: PanelEvent[] }>('/events?limit=12')]);
+      const [n] = await Promise.all([get<Node[]>('/nodes'), loadEvents()]);
       nodes = n;
-      events = ev.events;
       // latest sample per node; offline nodes keep their last one
       const res = await Promise.all(
         n.map((x) =>
@@ -173,10 +208,21 @@
     </section>
 
     <section class="card">
-      <h2>Recent events</h2>
+      <div class="row evhead">
+        <h2>Recent events</h2>
+        <span class="spacer"></span>
+        <select aria-label="Server" bind:value={evServer} onchange={filterEvents}>
+          <option value="">All servers</option>
+          {#each servers as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+        </select>
+        <select aria-label="Kind of event" bind:value={evType} onchange={filterEvents}>
+          {#each eventTypes as t (t.value)}<option value={t.value}>{t.label}</option>{/each}
+        </select>
+      </div>
+      {#if evError}<p class="error small" role="alert"><Icon name="alert" size={24} /> {evError}</p>{/if}
       {#if events.length}
         <ul class="events">
-          {#each events as e, i (i)}
+          {#each events as e (e.cursor)}
             <li>
               <Icon name={eventIcon(e.action)} size={12} />
               <span class="what">
@@ -188,6 +234,11 @@
             </li>
           {/each}
         </ul>
+        {#if evNext}
+          <button class="btn btn--ghost btn--sm more" disabled={evMore} onclick={moreEvents}><Icon name="chevron-down" /> Show more</button>
+        {/if}
+      {:else if loaded && (evServer || evType)}
+        <p class="small muted">No events match these filters.</p>
       {:else if loaded}
         <p class="small muted">Nothing yet. Starts, stops, wake-ups, backups and schedule runs show up here.</p>
       {/if}
@@ -365,6 +416,19 @@
   }
   .bar[data-level='high'] i {
     background: var(--crt-status-error);
+  }
+  .evhead {
+    flex-wrap: wrap;
+    gap: var(--crt-space-2);
+  }
+  .evhead select {
+    min-height: 36px;
+    padding: 4px 8px;
+    font-size: var(--crt-type-small-size);
+    max-width: 160px;
+  }
+  .more {
+    justify-self: start;
   }
   .events {
     list-style: none;
