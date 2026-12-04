@@ -335,8 +335,11 @@ func TestDisableAndRegenerate(t *testing.T) {
 
 func TestRoles(t *testing.T) {
 	e := newEnv(t)
-	if !MayManage(store.RoleAdmin, "native") || !MayManage(store.RoleOperator, "docker") || MayManage(store.RoleOperator, "native") || MayManage(store.RoleViewer, "docker") {
-		t.Fatal("MayManage")
+	ok := func(role, runtime string) bool {
+		return RoleDefault(e.ctx, &store.User{Role: role}, &store.Server{Runtime: runtime})
+	}
+	if !ok(store.RoleAdmin, "native") || !ok(store.RoleOperator, "docker") || ok(store.RoleOperator, "native") || ok(store.RoleViewer, "docker") {
+		t.Fatal("RoleDefault")
 	}
 	// enabled by an operator on Docker: works
 	a, pw := e.enable(e.docker, e.op)

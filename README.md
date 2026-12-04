@@ -52,7 +52,7 @@ Put a reverse proxy (Nginx Proxy Manager, Caddy, Traefik) in front for TLS and a
 
 The panel has an SFTP server built in (no plain FTP), on port **2022/tcp** (`[sftp] addr` in the config, `CRATERIUM_SFTP_ADDR` in Docker). Nothing can log in until SFTP is turned on for a server: open the server's **Files** tab, turn on **Allow SFTP for this server**, and copy the generated password (it is shown once; **New password** makes another). Each server has its own login, such as `survival.k3j9ab`, which only reaches that server's folder; SSH public keys can be added too. Connect with FileZilla or WinSCP (protocol SFTP, the panel's host, port 2022) or `sftp -P 2022 survival.k3j9ab@panel.example.com`, and compare the host key fingerprint with the one the panel shows. Open `2022/tcp` in the firewall if you use it.
 
-Admins can turn SFTP on for every server, operators for servers in Docker (a file uploaded to a native server runs as the panel's own user). Servers on remote nodes need an agent with SFTP support.
+Admins can turn SFTP on for every server, operators for servers in Docker (a file uploaded to a native server runs as the panel's own user); an admin can also give a user the **SFTP** right on one Docker server. Servers on remote nodes need an agent with SFTP support.
 
 ## Bedrock players
 

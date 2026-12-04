@@ -181,4 +181,30 @@ func TestSFTPAPI(t *testing.T) {
 			t.Errorf("no %s in the audit log", a)
 		}
 	}
+
+	// a viewer with the sftp right on this (Docker) server: may manage it;
+	// the login ends when the grant goes
+	victor, err := fp.st.UserByUsername(ctx, "victor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fp.st.SetGrant(ctx, fp.id, victor.ID, []string{"sftp"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := fp.viewer.do("POST", base+"/password", nil, &v); c != 200 || v.Password == "" {
+		t.Fatalf("granted viewer: %d", c)
+	}
+	if c, err := dial(ssh.Password(v.Password)); err != nil {
+		t.Errorf("login made by the granted viewer: %v", err)
+	} else {
+		c.Close()
+	}
+	fp.st.SetGrant(ctx, fp.id, victor.ID, nil)
+	var after sftpAnswer
+	if c := fp.viewer.do("GET", base, nil, &after); c != 200 || after.CanManage || after.Username != "" {
+		t.Errorf("viewer after the grant went: %d %+v", c, after)
+	}
+	if _, err := dial(ssh.Password(v.Password)); err == nil {
+		t.Error("login works after the grant was removed")
+	}
 }

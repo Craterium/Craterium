@@ -244,7 +244,7 @@
         <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} rights={server.rights} />
       {:else if tab === 'files'}
         <FileManager serverID={server.id} running={isUp(server.state)} bind:openFile />
-        {#if session.canOperate}<SftpCard serverID={server.id} />{/if}
+        {#if session.canOperate || server.rights.includes('sftp')}<SftpCard serverID={server.id} />{/if}
       {:else if tab === 'config'}
         <ConfigTab serverID={server.id} running={isUp(server.state)} onraw={(p) => ((openFile = p), (tab = 'files'))} />
       {:else if tab === 'coc'}

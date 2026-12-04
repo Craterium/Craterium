@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,9 +16,10 @@ import (
 )
 
 // SFTP per server: opt-in, with a login of its own (internal/sftpserver).
-// Admins may turn it on for every server, operators for Docker servers only:
-// on a native server, writing files is code execution as the panel's user
-// (see canWriteFiles). Viewers see nothing of it.
+// The sftp right (store.RightSFTP) turns it on and changes the login; it
+// follows files.write: admins always, operators on Docker servers only (on a
+// native server a file is code execution as the panel's user). Without the
+// right the answer says nothing about the login.
 
 // SetSFTP connects the SFTP server (nil: turned off in the config).
 func (s *Server) SetSFTP(svc *sftpserver.Service) {
@@ -25,6 +27,10 @@ func (s *Server) SetSFTP(svc *sftpserver.Service) {
 		// whoever holds the login reads every file, like an operator in the
 		// file manager: the Floodgate key stays admin-only there too
 		svc.NoRead = floodgateKeys
+		// a login stops working once whoever made it loses the right
+		svc.Allowed = func(ctx context.Context, u *store.User, v *store.Server) bool {
+			return s.userCan(ctx, u, v, store.RightSFTP)
+		}
 	}
 	s.sftp = svc
 }
@@ -70,10 +76,7 @@ func (s *Server) sftpTarget(w http.ResponseWriter, r *http.Request) (*store.Serv
 	if v == nil {
 		return nil, false
 	}
-	u := userFrom(r)
-	// right: sftp
-	ok := u != nil && sftpserver.MayManage(u.Role, v.Runtime)
-	return v, ok
+	return v, s.can(r, v, store.RightSFTP)
 }
 
 func (s *Server) nodeSFTP(r *http.Request, v *store.Server) (bool, string) {
@@ -125,7 +128,7 @@ func (s *Server) getSFTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		out := sftpView{Available: s.sftp != nil, Keys: []sftpKeyView{}}
-		if u := userFrom(r); u != nil && u.Role == store.RoleOperator {
+		if s.nativeLocked(r, v, store.RightSFTP) {
 			out.Reason = sftpNotForOperators
 		}
 		writeJSON(w, http.StatusOK, out)

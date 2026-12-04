@@ -48,13 +48,11 @@ const (
 	checkEvery          = 30 * time.Second
 )
 
-// MayManage reports whether a user with role may turn SFTP on for a server
-// with runtime, or change its login. Writing files of a native server is
-// code execution as the panel's (or agent's) own user, so there only admins
-// may (like canWriteFiles in the HTTP API); in Docker, operators too.
-func MayManage(role, runtime string) bool {
-	// right: sftp
-	return role == store.RoleAdmin || (role == store.RoleOperator && runtime == "docker")
+// RoleDefault is the sftp right of a global role alone, used when
+// Service.Allowed is not set (tests): admins always, operators on Docker
+// servers. The panel sets Allowed to its per-server check (store.RightSFTP).
+func RoleDefault(_ context.Context, u *store.User, v *store.Server) bool {
+	return u.Role == store.RoleAdmin || (u.Role == store.RoleOperator && v.Runtime == "docker")
 }
 
 // Service accepts SSH connections and serves SFTP sessions.
@@ -73,6 +71,10 @@ type Service struct {
 	connLimit    *auth.Limiter // new connections per address
 	hashSlots    chan struct{}
 
+	// Allowed reports whether user u holds the sftp right on server v. A
+	// login works only while the user who turned SFTP on (or last changed
+	// the login) still does. nil: RoleDefault.
+	Allowed func(ctx context.Context, u *store.User, v *store.Server) bool
 	// NoRead are files SFTP never opens for reading (sftpd.Options.NoRead).
 	NoRead       []string
 	MaxPerServer int
@@ -303,8 +305,12 @@ func (s *Service) authorized(ctx context.Context, id string, version int64) (*st
 	if err != nil {
 		return nil, errors.New("the server no longer exists")
 	}
+	allowed := s.Allowed
+	if allowed == nil {
+		allowed = RoleDefault
+	}
 	u, err := s.store.UserByID(ctx, a.ManagedBy)
-	if err != nil || !MayManage(u.Role, v.Runtime) {
+	if err != nil || !allowed(ctx, u, v) {
 		return nil, errors.New("the user who turned SFTP on may no longer do so; turn it on again")
 	}
 	return v, nil

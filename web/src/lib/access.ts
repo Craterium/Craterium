@@ -38,7 +38,7 @@ export const RIGHTS: RightInfo[] = [
   { id: 'backups', label: 'Backups', hint: 'Take, download and restore backups' },
   { id: 'schedules', label: 'Schedules', hint: 'Create, change and run schedules' },
   { id: 'settings', label: 'Settings', hint: 'Name, hostname, autostart and sleep' },
-  { id: 'sftp', label: 'SFTP', hint: 'Log in over SFTP' },
+  { id: 'sftp', label: 'SFTP', hint: 'Turn on SFTP and manage its login' },
   { id: 'database', label: 'Database', hint: "The server's MariaDB database" },
 ];
 
