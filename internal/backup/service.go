@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/s3"
@@ -98,6 +99,9 @@ type Service struct {
 	settleTimeout time.Duration // for a starting or stopping server to settle
 	stopTimeout   time.Duration // for a server to stop before a restore
 	now           func() time.Time
+
+	// Notify gets backup.failed and backup.done (nil: none).
+	Notify *notify.Bus
 }
 
 // New creates the service. Each node stores the archives of its servers.
@@ -399,10 +403,13 @@ func (s *Service) run(ctx context.Context, n Node, req Request, b *store.Backup)
 		b.Status, b.Error = store.BackupFailed, err.Error()
 		n.Note(id, "\x1b[31mBackup failed:\x1b[0m %v", err)
 		s.log.Warn("backup failed", "server", id, "backup", b.ID, "err", err)
+		s.Notify.Publish(notify.Event{Type: notify.BackupFailed, ServerID: id, Message: kindLabel(b.Kind) + " backup: " + err.Error()})
 	} else {
 		b.Status = store.BackupDone
 		n.Note(id, "Backup done: %s in %s.", humanBytes(b.Size), time.Since(start).Round(time.Second))
 		s.log.Info("backup done", "server", id, "backup", b.ID, "size", b.Size, "took", time.Since(start).Round(time.Millisecond))
+		s.Notify.Publish(notify.Event{Type: notify.BackupDone, ServerID: id,
+			Message: fmt.Sprintf("%s backup: %s in %s.", kindLabel(b.Kind), humanBytes(b.Size), time.Since(start).Round(time.Second))})
 	}
 	// the outcome must be stored even when ctx was cancelled
 	fctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -724,6 +731,16 @@ func (s *Service) Recover(ctx context.Context) {
 }
 
 // ---- helpers ----
+
+func kindLabel(kind string) string {
+	switch kind {
+	case store.BackupScheduled:
+		return "Scheduled"
+	case store.BackupSafety:
+		return "Safety"
+	}
+	return "Manual"
+}
 
 func humanBytes(n int64) string {
 	const unit = 1024

@@ -87,6 +87,9 @@ type Proxy struct {
 	// BedrockStatus answers Geyser's server list pings (its MOTD and player
 	// count passthrough). nil: a generic entry.
 	BedrockStatus func() (motd string, online, max int)
+	// OnPlayer is told when a login is forwarded to a server and when that
+	// connection ends (notifications). It must not block. Set before Serve.
+	OnPlayer func(serverID, name string, joined bool)
 
 	mu       sync.Mutex
 	perIP    map[netip.Addr]int // by limitKey
@@ -444,6 +447,10 @@ func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target,
 		who.Bedrock = bedrock
 		id := p.playerJoined(t.ServerID, who, hs.Protocol)
 		defer p.playerLeft(t.ServerID, id)
+		if p.OnPlayer != nil && who.Name != "" {
+			p.OnPlayer(t.ServerID, who.Name, true)
+			defer p.OnPlayer(t.ServerID, who.Name, false)
+		}
 	}
 	done := make(chan struct{}, 2)
 	go func() { io.Copy(backend, conn); closeWrite(backend); done <- struct{}{} }()

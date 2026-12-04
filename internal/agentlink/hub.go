@@ -21,6 +21,7 @@ import (
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/nodeapi"
 	"github.com/Craterium/Craterium/pkg/protocol"
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 const (
@@ -44,6 +45,19 @@ type Hub struct {
 	behindProxy bool
 
 	usage usageCache // see ServerUsage
+
+	// notifications (see SetListeners); fixed before agents connect
+	onNode  func(nodeID string, online bool)
+	onState func(nodeID, serverID string, state serverrt.State)
+}
+
+// SetListeners gets agent connects and disconnects, and every state change
+// of a remote server as mirrored from its agent. Both must not block. Set
+// them before the HTTP server starts.
+func (h *Hub) SetListeners(node func(nodeID string, online bool), state func(nodeID, serverID string, st serverrt.State)) {
+	h.mu.Lock()
+	h.onNode, h.onState = node, state
+	h.mu.Unlock()
 }
 
 type pendingStream struct {
@@ -172,17 +186,25 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		old.cancel()
 	}
 	h.conns[node.ID] = c
+	onNode := h.onNode
 	h.mu.Unlock()
 	log.Info("agent connected")
+	if onNode != nil {
+		onNode(node.ID, true)
+	}
 
 	defer func() {
 		h.mu.Lock()
-		if h.conns[node.ID] == c {
+		gone := h.conns[node.ID] == c
+		if gone {
 			delete(h.conns, node.ID)
 		}
 		h.mu.Unlock()
 		_ = h.store.TouchNode(context.Background(), node.ID)
 		log.Info("agent disconnected")
+		if gone && onNode != nil {
+			onNode(node.ID, false)
+		}
 	}()
 
 	go h.keepalive(ctx, c)

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/nodeapi"
 	"github.com/Craterium/Craterium/pkg/selfupdate"
@@ -51,6 +52,9 @@ type Updater struct {
 
 	agents Agents
 
+	// Notify gets update.available, once per version (nil: none).
+	Notify *notify.Bus
+
 	mu         sync.Mutex
 	status     Status
 	agentCache map[string]AgentStatus // by node id: the last answer of each agent
@@ -86,6 +90,7 @@ func (u *Updater) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			_ = u.Check(ctx)
+			u.notifyAgents(ctx)
 			t.Reset(checkEvery)
 		}
 	}
@@ -118,8 +123,30 @@ func (u *Updater) Check(ctx context.Context) error {
 	u.status.CheckError, u.status.Latest = "", rel
 	if rel != nil {
 		u.log.Info("update available", "current", u.version, "latest", rel.Version)
+		u.Notify.Publish(notify.Event{Type: notify.UpdateAvailable, Subject: "Craterium " + rel.Version, Key: "panel:" + rel.Version, Once: true,
+			Message: "Craterium " + rel.Version + " is available; this panel runs " + u.version + ". Update in Settings, Updates."})
 	}
 	return nil
+}
+
+// notifyAgents asks the agents for their newest release (with notifications
+// on only) and publishes one event per agent and version.
+func (u *Updater) notifyAgents(ctx context.Context) {
+	if u.Notify == nil || u.agents == nil {
+		return
+	}
+	list, err := u.AgentStatus(ctx, true, false)
+	if err != nil {
+		return
+	}
+	for _, a := range list {
+		if a.Latest == "" || strings.TrimPrefix(a.Latest, "v") == strings.TrimPrefix(a.Version, "v") {
+			continue
+		}
+		u.Notify.Publish(notify.Event{Type: notify.UpdateAvailable, NodeID: a.NodeID, Subject: "agent " + a.Latest + " on " + a.Name,
+			Key: "agent:" + a.NodeID + ":" + a.Latest, Once: true,
+			Message: "Craterium Agent " + a.Latest + " is available for node " + a.Name + " (it runs " + a.Version + "). Update in Settings, Updates."})
+	}
 }
 
 // Status is a copy of the current status.

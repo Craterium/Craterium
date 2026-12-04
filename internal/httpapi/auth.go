@@ -63,6 +63,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	u, err := s.store.UserByUsername(r.Context(), in.Username)
 	if errors.Is(err, store.ErrNotFound) {
 		auth.BurnPasswordTime(in.Password)
+		s.noteLoginFailed(name, ip)
 		problem(w, http.StatusUnauthorized, "Wrong username or password.")
 		return
 	}
@@ -72,6 +73,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := auth.VerifyPassword(u.PasswordHash, in.Password); err != nil {
 		s.store.Audit(r.Context(), u.ID, "login.failed", "", ip)
+		s.noteLoginFailed(u.Username, ip)
 		problem(w, http.StatusUnauthorized, "Wrong username or password.")
 		return
 	}
@@ -83,6 +85,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"mfa_required": "totp"})
 		return
 	}
+	s.noteLogin(r.Context(), u, ip)
 	s.store.Audit(r.Context(), u.ID, "login", "password", ip)
 	s.respondMe(w, r, u)
 }
@@ -108,6 +111,7 @@ func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 	if !s.checkTOTP(r.Context(), u, in.Code) {
 		// the password was right: worth a trace in the audit log
 		s.store.Audit(r.Context(), u.ID, "login.totp_failed", "", truncatedIP(r))
+		s.noteLoginFailed(u.Username, truncatedIP(r))
 		problem(w, http.StatusUnauthorized, "That code is not valid. Codes change every 30 seconds.")
 		return
 	}
@@ -117,6 +121,7 @@ func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	s.noteLogin(r.Context(), u, truncatedIP(r))
 	s.store.Audit(r.Context(), u.ID, "login", "password+totp", truncatedIP(r))
 	s.respondMe(w, r, u)
 }

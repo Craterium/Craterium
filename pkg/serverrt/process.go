@@ -416,12 +416,18 @@ func (m *Manager) Kill(id string) error {
 	i := m.inst(id)
 	i.mu.Lock()
 	kill := i.kill
+	announce := kill != nil && !i.stopping
 	if kill != nil {
 		i.stopping = true
 	}
 	i.mu.Unlock()
 	if kill == nil {
 		return ErrNotRunning
+	}
+	// subscribers (and notifications) tell a kill from the panel apart from
+	// a process that ended on its own by this state
+	if announce {
+		i.setState(StateStopping)
 	}
 	return kill()
 }

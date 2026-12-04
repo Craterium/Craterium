@@ -27,6 +27,8 @@ import (
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/localnode"
 	"github.com/Craterium/Craterium/internal/nodes"
+	"github.com/Craterium/Craterium/internal/notifier"
+	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/servermetrics"
 	"github.com/Craterium/Craterium/internal/store"
@@ -120,6 +122,16 @@ func run() error {
 		return err
 	}
 	srv.Dev = *dev
+	// notifications: sources publish on the bus, the notifier delivers
+	bus := notify.NewBus(1024)
+	notif := notifier.New(st, bus, log)
+	notif.PublicURL = srv.PublicURL
+	notif.Instance = srv.InstanceName
+	srv.SetNotifier(notif, bus)
+	serverWatch := notify.NewServerWatch(bus)
+	nodeWatch := notify.NewNodeWatch(bus, time.Minute)
+	hub.SetListeners(nodeWatch.Changed, func(_, id string, state serverrt.State) { serverWatch.Observe(id, string(state)) })
+	go notif.Run(ctx)
 	hub.SetAPIURL(srv.CrateriumAPIURL)
 	hub.SetBehindProxy(cfg.Proxy.Enabled)
 	var rt *serverrt.Manager
@@ -137,6 +149,11 @@ func run() error {
 		}
 		rt = serverrt.New(st, srv.API(), log, cfg.Data.Dir, hello.Java, srv.CrateriumAPIURL)
 		rt.SetBehindProxy(cfg.Proxy.Enabled)
+		rt.SetListener(func(id string, ev serverrt.Event) {
+			if ev.Type == "state" {
+				serverWatch.Observe(id, string(ev.State))
+			}
+		})
 		gs = geyser.New(st, log, cfg.Data.Dir, hello.Java, geyserAPI, func(ctx context.Context) string {
 			if kv, err := st.Settings(ctx); err == nil && kv[store.SettingInstanceName] != "" {
 				return kv[store.SettingInstanceName]
@@ -158,6 +175,7 @@ func run() error {
 				gs.SetDocker(dc, dh)
 			}
 		}
+		gs.Notify = bus
 		// finish restores a crash interrupted before servers are reconnected
 		nodes.NewLocal(rt).Disk.Recover(log)
 		servers, err := st.ServersOnNode(ctx, node.ID)
@@ -177,6 +195,7 @@ func run() error {
 		}
 		return nil
 	}, log)
+	bk.Notify = bus
 	bk.Recover(ctx)
 	sched := schedule.New(st, func(id string) schedule.Runtime {
 		if rt := reg.For(id); rt != nil {
@@ -184,19 +203,21 @@ func run() error {
 		}
 		return nil
 	}, bk, log)
+	sched.Notify = bus
 	sched.Start(ctx)
 	srv.SetBackups(bk, sched)
 	// timed Minecraft bans of running servers are lifted by the panel
 	go srv.Players().Run(ctx, time.Minute)
 	upd := updater.New(st, log, version, dockerapi.SocketPath(cfg.LocalNode.DockerSocket))
 	upd.SetAgents(hub)
+	upd.Notify = bus
 	srv.SetUpdater(upd)
 	go upd.Run(ctx)
 	srv.SetGeyser(gs, geyserAPI)
 	// the game proxy routes to servers on every node, local or remote
 	geyserPort := 0
 	if cfg.Proxy.Enabled {
-		if geyserPort, err = startProxy(ctx, cfg, st, srv, log); err != nil {
+		if geyserPort, err = startProxy(ctx, cfg, st, srv, bus, log); err != nil {
 			return err
 		}
 	}

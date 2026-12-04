@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/dockerapi"
 	"github.com/Craterium/Craterium/pkg/protocol"
@@ -133,6 +134,9 @@ type Service struct {
 	selfStop   string
 	logErr     string
 	startTimer *time.Timer
+
+	// Notify gets geyser.failed when Geyser ends without being asked (nil: none).
+	Notify *notify.Bus
 
 	opMu sync.Mutex // one reconcile or update at a time
 	kick chan struct{}
@@ -277,6 +281,12 @@ func (s *Service) onEvent(_ string, ev serverrt.Event) {
 			s.timer.Stop()
 		}
 		s.timer = time.AfterFunc(d, s.Kick)
+		why := s.lastErr
+		if s.selfStop != "" {
+			why = s.selfStop
+		}
+		s.Notify.Publish(notify.Event{Type: notify.GeyserFailed,
+			Message: fmt.Sprintf("%s. Bedrock players cannot join until it runs again; the panel retries in %s (attempt %d).", why, d.Round(time.Second), s.failures)})
 	}
 }
 

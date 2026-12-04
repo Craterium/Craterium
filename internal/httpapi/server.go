@@ -25,6 +25,8 @@ import (
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/nodes"
+	"github.com/Craterium/Craterium/internal/notifier"
+	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/players"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/sftpserver"
@@ -86,6 +88,9 @@ type Server struct {
 	floodgate *floodgateCache // newest Floodgate build, under mu
 
 	sftp *sftpserver.Service // nil: SFTP is off (sftp.go)
+
+	notifier  *notifier.Service // nil: notifications off (notifications.go)
+	notifyBus *notify.Bus
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -282,6 +287,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/events", s.events)
 			// settings: some fields stay admin-only (updateServer)
 			r.With(s.need(store.RightSettings)).Patch("/servers/{id}", s.updateServer)
+			s.notifyRoutes(r)
 
 			r.Group(func(r chi.Router) {
 				r.Use(requireRole(store.RoleAdmin))

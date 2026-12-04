@@ -305,6 +305,7 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	s.noteLogin(r.Context(), found.u, truncatedIP(r))
 	s.store.Audit(r.Context(), found.u.ID, "login", "passkey", truncatedIP(r))
 	s.respondMe(w, r, found.u)
 }

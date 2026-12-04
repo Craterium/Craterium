@@ -17,6 +17,7 @@ import (
 	_ "time/tzdata" // time zones on hosts without zoneinfo (Windows, slim containers)
 
 	"github.com/Craterium/Craterium/internal/backup"
+	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -60,6 +61,9 @@ type Scheduler struct {
 
 	stopTimeout time.Duration
 	tick        time.Duration // countdown unit (a second; shorter in tests)
+
+	// Notify gets schedule.failed (nil: none).
+	Notify *notify.Bus
 }
 
 // New creates a scheduler for the servers of every node.
@@ -288,6 +292,13 @@ func (s *Scheduler) dispatch(ctx context.Context, v *store.Schedule) {
 		if err != nil {
 			text = err.Error()
 			s.log.Warn("schedule run", "schedule", v.ID, "server", v.ServerID, "kind", v.Kind, "status", status, "err", err)
+			if status == store.RunFailed {
+				name := v.Name
+				if name == "" {
+					name = "The " + v.Kind + " schedule"
+				}
+				s.Notify.Publish(notify.Event{Type: notify.ScheduleFailed, ServerID: v.ServerID, Key: v.ID, Message: name + ": " + text})
+			}
 		}
 		fctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/gameproxy"
@@ -14,6 +15,7 @@ import (
 	"github.com/Craterium/Craterium/internal/gameproxy/panelsrc"
 	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/httpapi"
+	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/store"
 )
 
@@ -21,7 +23,7 @@ const settingBanKey = "proxy_ban_key"
 
 // startProxy runs the built-in Minecraft proxy for the local node, and its
 // loopback listener for the panel's Geyser. It returns that listener's port.
-func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *httpapi.Server, log *slog.Logger) (int, error) {
+func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *httpapi.Server, bus *notify.Bus, log *slog.Logger) (int, error) {
 	key, err := banKey(ctx, st)
 	if err != nil {
 		return 0, err
@@ -30,6 +32,13 @@ func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *ht
 	p := gameproxy.New(src, src, log.With("component", "proxy"))
 	p.Limbo, p.LimboSupports = limbo.Run, limbo.Supports
 	p.BedrockStatus = srv.BedrockStatus
+	p.OnPlayer = func(serverID, name string, joined bool) {
+		typ := notify.PlayerLeft
+		if joined {
+			typ = notify.PlayerJoined
+		}
+		bus.Publish(notify.Event{Type: typ, ServerID: serverID, Subject: name, Key: strings.ToLower(name)})
+	}
 	srv.SetProxy(src, p.Players)
 	srv.SetOnlinePlayers(p.Online)
 

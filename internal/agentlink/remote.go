@@ -48,6 +48,7 @@ type mirror struct {
 	canCommand    bool
 	proxyProtocol bool
 	subs          map[chan serverrt.Event]struct{}
+	onState       func(serverrt.State) // Hub.SetListeners
 }
 
 func (r *Remote) inst(id string) *mirror {
@@ -56,6 +57,12 @@ func (r *Remote) inst(id string) *mirror {
 	i, ok := r.insts[id]
 	if !ok {
 		i = &mirror{state: serverrt.StateUnknown, subs: map[chan serverrt.Event]struct{}{}}
+		r.hub.mu.RLock()
+		if f := r.hub.onState; f != nil {
+			node := r.nodeID
+			i.onState = func(st serverrt.State) { f(node, id, st) }
+		}
+		r.hub.mu.RUnlock()
 		if r.peer != nil {
 			i.state = serverrt.StateStopped
 		}
@@ -74,6 +81,9 @@ func (i *mirror) emit(ev serverrt.Event) {
 		}
 	case "state":
 		i.state = ev.State
+		if i.onState != nil {
+			i.onState(ev.State)
+		}
 	case "install":
 		i.install = ev.Install
 	}
