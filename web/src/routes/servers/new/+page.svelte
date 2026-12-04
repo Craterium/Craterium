@@ -4,9 +4,10 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { fly, fade } from 'svelte/transition';
-  import { get, post, message, type Software, type Version, type Node, type Server } from '#lib/api.ts';
+  import { get, post, message, isUnverified, type Software, type Version, type Node, type Server } from '#lib/api.ts';
   import { ramAdvice, mb } from '#lib/servers.ts';
   import { bytes } from '#lib/format.ts';
+  import UnverifiedConfirm from '#lib/components/UnverifiedConfirm.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import UsageBar from '#lib/components/UsageBar.svelte';
@@ -49,6 +50,9 @@
   let nameTouched = $state(false);
   let hostname = $state('');
   let eula = $state(false);
+  // the API has no sha256 for the jar: the admin confirms this install
+  let unverified = $state(false);
+  let allowUnverified = $state(false);
   let swFilter = $state('server');
 
   onMount(async () => {
@@ -143,10 +147,12 @@
         hostname,
         accept_eula: needsEULA ? eula : false,
         cpu_limit: runtime === 'docker' ? Number(cpuLimit) || 0 : 0,
+        allow_unverified: unverified && allowUnverified,
       });
       goto(`/servers/${s.id}`);
     } catch (e) {
-      error = message(e);
+      if (isUnverified(e)) unverified = true;
+      else error = message(e);
       busy = false;
     }
   }
@@ -381,9 +387,10 @@
               </span>
             </label>
           {/if}
+          {#if unverified}<UnverifiedConfirm bind:checked={allowUnverified} />{/if}
           <div class="actions">
             <button class="btn btn--ghost" onclick={() => go('network')}>Back</button>
-            <button class="btn btn--primary big" disabled={busy || (needsEULA && !eula)} onclick={create}>
+            <button class="btn btn--primary big" disabled={busy || (needsEULA && !eula) || (unverified && !allowUnverified)} onclick={create}>
               <Icon name="plus" /> {busy ? 'Creating…' : 'Create server'}
             </button>
           </div>

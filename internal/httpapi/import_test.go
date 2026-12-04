@@ -21,6 +21,7 @@ import (
 	"github.com/Craterium/Craterium/internal/agentlink"
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -52,7 +53,8 @@ func newImportPanel(t *testing.T) *importPanel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt := serverrt.New(st, srv.API(), log, data, nil, srv.CrateriumAPIURL)
+	// a Java the tests never run: installs of proxies only download their jar
+	rt := serverrt.New(st, srv.API(), log, data, []protocol.JavaRuntime{{Path: "java", Major: 25}}, srv.CrateriumAPIURL)
 	srv.SetRuntime(rt, node.ID)
 	code, _ := srv.SetupCode(ctx)
 	ts := httptest.NewServer(srv.Handler())

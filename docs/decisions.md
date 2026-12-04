@@ -23,7 +23,7 @@ Decisions made with the maintainer on 2026-11-11. "v1" means the first usable re
 - **EULA:** a checkbox per server. Accepting is stored with the user and time and written to `eula.txt`.
 - **Files** live in `<data dir>/servers/<server id>`.
 - **Internal ports** are picked automatically from 30000–39999 per node. Players only see the hostname.
-- Every download is checksum-verified when the Craterium API provides a hash. Forge and NeoForge installers run automatically.
+- Every download is checksum-verified (sha256 from the Craterium API). A jar the API publishes no sha256 for is refused unless an admin confirms it for that one install (create, reinstall, import with a fresh jar; a warning with a checkbox, audited as "unverified download confirmed"; 2026-12-04, security review L8). Forge and NeoForge installers run automatically.
 - Java is chosen per server: the smallest installed version that the Minecraft version supports.
 - **Servers outlive the panel.** If the panel crashes, restarts or updates, servers keep running and the panel reconnects on start.
   - Console output goes to `.craterium/console.log`.

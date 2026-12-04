@@ -319,6 +319,8 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 		// Confirm: the admin checked that the source is stopped although its
 		// port answers or Crafty reported it running.
 		Confirm bool `json:"confirm_stopped"`
+		// AllowUnverified: with Fresh, the admin confirmed a jar without a sha256
+		AllowUnverified bool `json:"allow_unverified"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -412,6 +414,7 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 	kind := importer.KindOf(in.Software)
 	var launch serverrt.Launch
 	build := "imported"
+	unverified := ""
 	if in.Fresh {
 		// the same checks as a new server: the download must exist
 		list, err := s.api.Software(ctx, e.CrateriumAPI)
@@ -434,10 +437,15 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s %s was not found on the Craterium API; keep the server's own jar instead.", in.Software, in.Version))
 			return
 		}
-		if _, err := b.Artifact(); err != nil {
+		art, err := b.Artifact()
+		if err != nil {
 			problem(w, http.StatusUnprocessableEntity, capitalize(err.Error())+".")
 			return
 		}
+		if !checkVerified(w, art, in.AllowUnverified) {
+			return
+		}
+		unverified = unverifiedNote(art, in.AllowUnverified)
 		build = "latest"
 	} else {
 		switch {
@@ -499,6 +507,7 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	spec := v.Spec()
+	spec.AllowUnverified = in.Fresh && in.AllowUnverified
 	job := serverrt.ImportJob{
 		Total: c.Size, Fresh: in.Fresh, Launch: launch, AcceptEULA: in.AcceptEULA,
 		Copy: func(ctx context.Context, dst *os.Root, progress func(int64, int)) (string, error) {
@@ -529,6 +538,6 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 		mode = "fresh jar"
 	}
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.imported", v.ID,
-		fmt.Sprintf("%s %s %s from %s, %s, eula=%t", v.Name, v.Software, v.MCVersion, source, mode, in.AcceptEULA))
+		fmt.Sprintf("%s %s %s from %s, %s, eula=%t%s", v.Name, v.Software, v.MCVersion, source, mode, in.AcceptEULA, unverified))
 	writeJSON(w, http.StatusCreated, s.viewServerFor(r, v, s.nodeNames(r.Context())))
 }

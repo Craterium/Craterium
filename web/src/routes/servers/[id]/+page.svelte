@@ -2,10 +2,11 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { get, patch, post, del, message, type Node, type Server, type ServerState } from '#lib/api.ts';
+  import { get, patch, post, del, message, isUnverified, type Node, type Server, type ServerState } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
   import { stateInfo, mb, isUp } from '#lib/servers.ts';
   import { ago } from '#lib/format.ts';
+  import UnverifiedConfirm from '#lib/components/UnverifiedConfirm.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import Console from '#lib/components/Console.svelte';
@@ -55,6 +56,8 @@
   let deleteOpen = $state(false);
   let reinstallOpen = $state(false);
   let eula = $state(false);
+  let unverified = $state(false);
+  let allowUnverified = $state(false);
   let dialogError = $state('');
   let steps = $state<InstallStep[]>([]);
   let showLog = $state(false);
@@ -230,7 +233,7 @@
                 {#if has(server, 'power')}<button class="btn btn--primary" onclick={startNow} disabled={starting}><Icon name="play" /> Start server</button>{/if}
                 <button class="btn btn--ghost" onclick={() => (dismissed = true)}>Open the console</button>
               {:else if server!.state === 'install_failed' && session.isAdmin}
-                <button class="btn btn--primary" onclick={() => ((eula = false), (reinstallOpen = true))}><Icon name="refresh" /> Try again</button>
+                <button class="btn btn--primary" onclick={() => ((eula = false), (unverified = allowUnverified = false), (dialogError = ''), (reinstallOpen = true))}><Icon name="refresh" /> Try again</button>
               {/if}
               <button class="btn btn--ghost" onclick={() => (showLog = !showLog)} aria-expanded={showLog}>
                 <Icon name="logs" /> {showLog ? 'Hide' : 'Show'} log
@@ -314,7 +317,7 @@
               <strong>Reinstall</strong>
               <p class="small muted">Downloads the server software again. Worlds and configs stay.</p>
             </div>
-            <button class="btn btn--secondary" disabled={isUp(server.state) || server.state === 'installing'} onclick={() => ((eula = false), (reinstallOpen = true))}>
+            <button class="btn btn--secondary" disabled={isUp(server.state) || server.state === 'installing'} onclick={() => ((eula = false), (unverified = allowUnverified = false), (dialogError = ''), (reinstallOpen = true))}>
               <Icon name="refresh" /> Reinstall
             </button>
           </div>
@@ -373,15 +376,22 @@
         <span>I accept the <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noreferrer">Minecraft EULA</a>.</span>
       </label>
     {/if}
+    {#if unverified}<UnverifiedConfirm bind:checked={allowUnverified} />{/if}
     {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
     {#snippet actions()}
       <button class="btn btn--ghost" onclick={() => (reinstallOpen = false)}>Cancel</button>
       <button
         class="btn btn--primary"
-        disabled={busy || (server!.kind !== 'proxy' && !eula)}
+        disabled={busy || (server!.kind !== 'proxy' && !eula) || (unverified && !allowUnverified)}
         onclick={() =>
           act(async () => {
-            await post(`/servers/${id}/reinstall`, { accept_eula: eula });
+            try {
+              await post(`/servers/${id}/reinstall`, { accept_eula: eula, allow_unverified: unverified && allowUnverified });
+            } catch (e) {
+              if (!isUnverified(e)) throw e;
+              unverified = true;
+              return;
+            }
             reinstallOpen = false;
             tab = 'console';
             await load();

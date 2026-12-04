@@ -25,6 +25,9 @@ type Server struct {
 	// "container:<id>" to share another container's network namespace); no
 	// port is published then. Used by the panel's Geyser; "" for servers.
 	DockerNetwork string `json:"docker_network,omitempty"`
+	// AllowUnverified is set for one install: an admin confirmed downloading
+	// a server jar the Craterium API publishes no sha256 for. Never stored.
+	AllowUnverified bool `json:"allow_unverified,omitempty"`
 }
 
 // KindGeyser is the panel's own Geyser standalone (Bedrock players): it runs

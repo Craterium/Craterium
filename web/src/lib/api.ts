@@ -4,9 +4,16 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** machine-readable reason, e.g. "unverified_download"; "" when none */
+    public code = '',
   ) {
     super(message);
   }
+}
+
+/** The Craterium API has no sha256 for the jar: the admin may confirm (see UnverifiedConfirm). */
+export function isUnverified(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'unverified_download';
 }
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
@@ -34,7 +41,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
     // not JSON (e.g. a proxy error page)
   }
   if (!res.ok) {
-    throw new ApiError(res.status, data?.detail ?? `Request failed (${res.status} ${res.statusText}).`);
+    throw new ApiError(res.status, data?.detail ?? `Request failed (${res.status} ${res.statusText}).`, typeof data?.code === 'string' ? data.code : '');
   }
   return data as T;
 }

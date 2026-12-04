@@ -19,6 +19,7 @@ import (
 
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/craterapi"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -179,6 +180,8 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		CPULimit      float64 `json:"cpu_limit"`
 		DockerImage   string  `json:"docker_image"`
 		DockerRelaxed bool    `json:"docker_relaxed"`
+		// AllowUnverified: the admin confirmed a jar without a sha256 (see checkVerified)
+		AllowUnverified bool `json:"allow_unverified"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -276,8 +279,12 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s %s was not found on the Craterium API.", in.Software, in.Version))
 		return
 	}
-	if _, err := b.Artifact(); err != nil {
+	art, err := b.Artifact()
+	if err != nil {
 		problem(w, http.StatusUnprocessableEntity, capitalize(err.Error())+".")
+		return
+	}
+	if !checkVerified(w, art, in.AllowUnverified) {
 		return
 	}
 	eulaRequired := b.EULA != nil && b.EULA.Required
@@ -314,8 +321,10 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.proxyChanged()
-	s.store.Audit(r.Context(), userFrom(r).ID, "server.created", v.ID, fmt.Sprintf("%s %s %s eula=%t", v.Name, v.Software, v.MCVersion, in.AcceptEULA))
-	nrt.Install(v.Spec(), in.AcceptEULA)
+	s.store.Audit(r.Context(), userFrom(r).ID, "server.created", v.ID, fmt.Sprintf("%s %s %s eula=%t%s", v.Name, v.Software, v.MCVersion, in.AcceptEULA, unverifiedNote(art, in.AllowUnverified)))
+	spec := v.Spec()
+	spec.AllowUnverified = in.AllowUnverified
+	nrt.Install(spec, in.AcceptEULA)
 	v.InstallState = store.InstallInstalling
 	writeJSON(w, http.StatusCreated, s.viewServerFor(r, v, map[string]string{node.ID: node.Name}))
 }
@@ -613,13 +622,27 @@ func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		AcceptEULA bool `json:"accept_eula"`
+		AcceptEULA      bool `json:"accept_eula"`
+		AllowUnverified bool `json:"allow_unverified"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	if v.Kind != "proxy" && !in.AcceptEULA {
 		problem(w, http.StatusUnprocessableEntity, "Accept the Minecraft EULA to install this server.")
+		return
+	}
+	// ask before the install when the jar has no checksum; if the API cannot
+	// be asked now, the install itself refuses an unconfirmed download
+	var art *craterapi.Artifact
+	if e, err := s.settings(r.Context()); err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		if b, err := s.api.Build(ctx, e.CrateriumAPI, v.Software, v.MCVersion, v.Build); err == nil {
+			art, _ = b.Artifact()
+		}
+		cancel()
+	}
+	if art != nil && !checkVerified(w, art, in.AllowUnverified) {
 		return
 	}
 	if st, _ := rt.Status(v.ID); st != serverrt.StateStopped && st != serverrt.StateCrashed && st != serverrt.StateFailed {
@@ -630,8 +653,10 @@ func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusConflict, "The server is busy: "+held+".")
 		return
 	}
-	rt.Install(v.Spec(), in.AcceptEULA)
-	s.store.Audit(r.Context(), userFrom(r).ID, "server.reinstall", v.ID, "")
+	spec := v.Spec()
+	spec.AllowUnverified = in.AllowUnverified
+	rt.Install(spec, in.AcceptEULA)
+	s.store.Audit(r.Context(), userFrom(r).ID, "server.reinstall", v.ID, strings.TrimPrefix(unverifiedNote(art, in.AllowUnverified), ", "))
 	w.WriteHeader(http.StatusAccepted)
 }
 

@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Craterium/Craterium/pkg/craterapi"
 )
 
 // Launch describes how to start an installed server.
@@ -97,8 +99,14 @@ func (m *Manager) install(ctx context.Context, i *instance, s *Server, acceptEUL
 	if !b.Install.Required {
 		i.step("installer", "skipped", "Not needed for "+s.Software, -1)
 	}
-	if _, ok := art.Checksums["sha256"]; !ok {
-		i.step("verify", "skipped", "The upstream publishes no sha256 for this file", -1)
+	if art.SHA256() == "" {
+		if !s.AllowUnverified {
+			i.step("verify", "active", "No sha256 published for this file", -1)
+			return nil, craterapi.ErrUnverified
+		}
+		art.AllowUnverified = true
+		i.note("\x1b[33mThe Craterium API publishes no sha256 for %s; downloading it unverified, as an admin confirmed.\x1b[0m", art.FileName)
+		i.step("verify", "skipped", "No sha256 published; installed unverified (confirmed by an admin)", -1)
 	}
 	if s.Kind == "proxy" {
 		i.step("configure", "skipped", "Proxies need no eula.txt", -1)
@@ -154,7 +162,7 @@ func (m *Manager) install(ctx context.Context, i *instance, s *Server, acceptEUL
 		return nil, err
 	}
 	i.step("download", "done", art.FileName+sizeHint(art.Size), 1)
-	if sum, ok := art.Checksums["sha256"]; ok {
+	if sum := art.SHA256(); sum != "" {
 		i.note("Checksum verified (sha256)")
 		i.step("verify", "done", "sha256 "+sum[:min(16, len(sum))]+"…", -1)
 	}

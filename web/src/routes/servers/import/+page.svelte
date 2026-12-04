@@ -4,11 +4,12 @@
   // The source is only read; the files are copied into a new server folder.
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { get, post, del, message, type Node, type Server } from '#lib/api.ts';
+  import { get, post, del, message, isUnverified, type Node, type Server } from '#lib/api.ts';
   import { softwares, softwareName, uploadZip, type Candidate, type ImportOverview, type ScanResult } from '#lib/importer.ts';
   import { ramAdvice, mb } from '#lib/servers.ts';
   import { bytes } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
+  import UnverifiedConfirm from '#lib/components/UnverifiedConfirm.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
 
@@ -48,6 +49,9 @@
   let hostname = $state('');
   let confirmStopped = $state(false);
   let eula = $state(false);
+  // a fresh jar without a sha256 on the API: the admin confirms this import
+  let unverified = $state(false);
+  let allowUnverified = $state(false);
   let busy = $state(false);
 
   onMount(async () => {
@@ -174,11 +178,16 @@
         fresh,
         accept_eula: needsEULA ? eula : false,
         confirm_stopped: confirmStopped,
+        allow_unverified: fresh && unverified && allowUnverified,
       });
       goto(`/servers/${s.id}`);
     } catch (e) {
-      error = message(e);
       busy = false;
+      if (isUnverified(e)) {
+        unverified = true;
+        return;
+      }
+      error = message(e);
       window.scrollTo({ top: 0 });
     }
   }
@@ -362,9 +371,10 @@
             </span>
           </label>
         {/if}
+        {#if unverified && fresh}<UnverifiedConfirm bind:checked={allowUnverified} />{/if}
         <div class="actions">
           <button class="btn btn--ghost" onclick={() => (picked = null)}>Back</button>
-          <button class="btn btn--primary big" disabled={busy || !canImport} onclick={doImport}>
+          <button class="btn btn--primary big" disabled={busy || !canImport || (unverified && fresh && !allowUnverified)} onclick={doImport}>
             <Icon name="download" /> {busy ? 'Starting the import…' : 'Import server'}
           </button>
         </div>
