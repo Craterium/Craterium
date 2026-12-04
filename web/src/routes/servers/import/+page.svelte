@@ -17,6 +17,12 @@
   let tab = $state<Tab>('crafty');
   let overview = $state<ImportOverview | null>(null);
   let localNode = $state<Node | null>(null);
+  let nodes = $state<Node[]>([]);
+  // the target node; remote nodes get a fresh jar (the agent creates a
+  // server folder only by installing)
+  let nodeID = $state('');
+  const target = $derived(nodes.find((n) => n.id === nodeID) ?? localNode);
+  const remote = $derived(!!target && !target.local);
   let loading = $state(true);
   let error = $state('');
 
@@ -56,9 +62,11 @@
 
   onMount(async () => {
     try {
-      const [ov, nodes] = await Promise.all([get<ImportOverview>('/import'), get<Node[]>('/nodes')]);
+      const [ov, list] = await Promise.all([get<ImportOverview>('/import'), get<Node[]>('/nodes')]);
       overview = ov;
-      localNode = nodes.find((n) => n.local) ?? null;
+      nodes = list;
+      localNode = list.find((n) => n.local) ?? null;
+      nodeID = localNode?.id ?? list.find((n) => n.online)?.id ?? '';
       if (ov.crafty.length === 0) tab = 'folder';
     } catch (e) {
       error = message(e);
@@ -67,17 +75,22 @@
     }
   });
 
-  const hasDocker = $derived(!!localNode?.info.docker?.available);
+  const hasDocker = $derived(!!target?.info.docker?.available);
   const kind = $derived(softwares.find((s) => s.id === software)?.kind ?? 'server');
   const needsEULA = $derived(kind !== 'proxy');
   const advice = $derived(ramAdvice(kind, software));
-  const nodeRAM = $derived(Math.floor((localNode?.info.memory_bytes ?? 0) / 1048576));
+  const nodeRAM = $derived(Math.floor((target?.info.memory_bytes ?? 0) / 1048576));
   const maxRAM = $derived(Math.max(4096, Math.floor((nodeRAM || 16384) / 512) * 512, memory));
   const hostOK = $derived(!hostname || /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(hostname.toLowerCase()));
   const versionOK = $derived(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/.test(version));
   const launchOK = $derived(fresh || !!jar || !!picked?.args_file);
+  $effect(() => {
+    if (remote) fresh = true;
+  });
   const canImport = $derived(
-    !!picked &&
+    !!target &&
+      (target.local || target.online) &&
+      !!picked &&
       !picked.running &&
       !picked.problem &&
       !!name.trim() &&
@@ -167,7 +180,7 @@
         upload_id: picked.upload_id,
         crafty_id: picked.crafty_id,
         name: name.trim(),
-        node_id: overview?.local_node_id ?? '',
+        node_id: target?.id ?? '',
         runtime,
         software,
         version,
@@ -239,8 +252,8 @@
     </section>
   {/if}
 
-  {#if overview && !overview.local}
-    <p class="error"><Icon name="alert" size={24} /> This panel has no local node. Imports go to the panel host's own node; importing onto remote nodes is not supported yet.</p>
+  {#if overview && !overview.local && !nodes.length}
+    <p class="error"><Icon name="alert" size={24} /> This panel has no node to import into. Turn on the local node or add a remote node first.</p>
   {/if}
 
   {#if picked}
@@ -287,15 +300,33 @@
           </label>
         </div>
 
+        {#if nodes.length > 1}
+          <label class="field">
+            <span>Node</span>
+            <select bind:value={nodeID}>
+              {#each nodes as n (n.id)}
+                <option value={n.id} disabled={!n.local && !n.online}>{n.name}{n.local ? ' (this machine)' : n.online ? '' : ' (offline)'}</option>
+              {/each}
+            </select>
+            <span class="hint">
+              {#if remote}
+                The files are read here and sent to {target?.name} through its agent. Folders, file contents and names are copied; symlinks, file modes and times are not.
+              {:else}
+                The panel host's own node: the files are copied directly.
+              {/if}
+            </span>
+          </label>
+        {/if}
+
         <div class="field">
           <span>Server jar</span>
           <div class="options">
-            <button class="opt" class:on={!fresh} onclick={() => (fresh = false)} disabled={!c.jars.length && !c.args_file}>
+            <button class="opt" class:on={!fresh} onclick={() => (fresh = false)} disabled={remote || (!c.jars.length && !c.args_file)}>
               <Icon name="package" size={24} />
               <span>
                 <strong>Keep its own jar</strong>
                 <span class="small muted">
-                  {#if c.args_file && !jar}Starts like its installer set up: <code>@{c.args_file}</code>{:else if c.jars.length}Runs exactly what it ran before.{:else}No jar in its folder.{/if}
+                  {#if remote}Only on this machine's node: a remote node's agent creates a server folder by installing a fresh jar.{:else if c.args_file && !jar}Starts like its installer set up: <code>@{c.args_file}</code>{:else if c.jars.length}Runs exactly what it ran before.{:else}No jar in its folder.{/if}
                 </span>
               </span>
             </button>
@@ -355,9 +386,14 @@
         <div class="next">
           <span class="label">What happens</span>
           <ol>
-            <li>Craterium copies {c.files.toLocaleString()} files ({bytes(c.size)}{c.size_partial ? '+' : ''}) into a new server folder. {c.upload_id ? 'The upload is removed afterwards.' : 'The original folder stays as it is.'}</li>
+            {#if remote}
+              <li>The node {target?.name} installs {softwareName(software)} {version}: a new server folder with a fresh jar.</li>
+              <li>Craterium sends {c.files.toLocaleString()} files ({bytes(c.size)}{c.size_partial ? '+' : ''}) to it through the agent and keeps the fresh jar. {c.upload_id ? 'The upload is removed afterwards.' : 'The original folder stays as it is.'} Progress shows in the server's console.</li>
+            {:else}
+              <li>Craterium copies {c.files.toLocaleString()} files ({bytes(c.size)}{c.size_partial ? '+' : ''}) into a new server folder. {c.upload_id ? 'The upload is removed afterwards.' : 'The original folder stays as it is.'}</li>
+            {/if}
             <li>It writes eula.txt and sets the port in server.properties{kind === 'proxy' ? ' (proxies: on start)' : ''}.</li>
-            {#if fresh}<li>It downloads {softwareName(software)} {version} and keeps the world, plugins and configs.</li>{/if}
+            {#if fresh && !remote}<li>It downloads {softwareName(software)} {version} and keeps the world, plugins and configs.</li>{/if}
             <li>You press Start.</li>
           </ol>
         </div>
@@ -412,7 +448,10 @@
     </div>
     <p class="note small remote">
       <Icon name="info" />
-      <span>Imports go to <strong>{localNode?.name ?? 'this machine'}</strong>, the panel host's own node. Importing onto remote nodes is not supported yet.</span>
+      <span>
+        The source is read on this machine. Import onto <strong>{localNode?.name ?? 'this machine'}</strong>, the panel host's own node, or onto a remote node: its
+        agent installs a fresh jar and the files are sent to it.
+      </span>
     </p>
 
     {#if tab === 'crafty'}
@@ -542,7 +581,7 @@
         <Status state="stopped" label="Stopped" />
       {/if}
     </div>
-    <button class="btn btn--secondary btn--sm" disabled={!!c.problem || !overview?.local} onclick={() => pick(c)}>
+    <button class="btn btn--secondary btn--sm" disabled={!!c.problem || !nodes.some((n) => n.local || n.online)} onclick={() => pick(c)}>
       Import <Icon name="arrow-right" />
     </button>
   </article>

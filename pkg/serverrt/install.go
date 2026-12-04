@@ -264,6 +264,13 @@ func ensureProperties(dir string, set map[string]string) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	return writeServerFile(dir, "server.properties", []byte(SetProperties(string(b), set)))
+}
+
+// SetProperties sets keys in the text of a server.properties file, keeping
+// everything else (comments, order); missing keys are added at the end.
+func SetProperties(text string, set map[string]string) string {
+	b := []byte(text)
 	var out []string
 	seen := map[string]bool{}
 	for _, l := range strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n") {
@@ -280,7 +287,7 @@ func ensureProperties(dir string, set map[string]string) error {
 			out = append(out, k+"="+v)
 		}
 	}
-	return writeServerFile(dir, "server.properties", []byte(strings.TrimLeft(strings.Join(out, "\n"), "\n")+"\n"))
+	return strings.TrimLeft(strings.Join(out, "\n"), "\n") + "\n"
 }
 
 // pickJava returns the smallest installed Java whose major is at least min.

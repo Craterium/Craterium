@@ -19,6 +19,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/fileops"
@@ -28,8 +29,10 @@ import (
 
 // Importing existing servers (from Crafty Controller, a folder on the panel
 // host, or an uploaded zip). Admin only: it reads arbitrary host folders.
-// Imports go to the local node; a remote node would need the agent to read
-// its own disk.
+// The source is always read on the panel host. Onto the local node it is
+// copied by the runtime (serverrt.Import); onto a remote node the agent
+// installs a fresh jar and the files are sent through its upload stream
+// (importremote.go).
 
 // freeSpaceOf measures the free space for the checks before an upload and an
 // import; tests replace it.
@@ -205,10 +208,7 @@ func (s *Server) cleanOldUploads() {
 }
 
 func (s *Server) importUpload(w http.ResponseWriter, r *http.Request) {
-	if s.rt == nil {
-		problem(w, http.StatusConflict, "Imports go to the panel host's own node, and it is turned off.")
-		return
-	}
+	// staged on the panel host whatever the target node is
 	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/octet-stream" {
 		problem(w, http.StatusUnsupportedMediaType, "Send the zip as application/octet-stream.")
 		return
@@ -347,12 +347,27 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if s.rt == nil {
+	// the target: the panel host's node, or a remote node (files are sent
+	// through the agent's upload stream, see importRemote)
+	remote := in.NodeID != "" && in.NodeID != s.localNode
+	nrt := s.nodes.For(s.localNode)
+	nodeID := s.localNode
+	if remote {
+		nrt, nodeID = s.nodes.For(in.NodeID), in.NodeID
+		if _, err := s.store.Node(r.Context(), in.NodeID); err != nil || nrt == nil {
+			problem(w, http.StatusUnprocessableEntity, "Pick a node.")
+			return
+		}
+		if on, _ := s.hub.Online(in.NodeID); !on {
+			problem(w, http.StatusConflict, "The node is offline: its agent is not connected.")
+			return
+		}
+		if !in.Fresh {
+			problem(w, http.StatusUnprocessableEntity, "On a remote node the import downloads a fresh jar: the agent creates a server's folder only by installing it, and keeps the world, plugins and configs from the import. Pick \"Download a fresh jar\", or import onto this machine's node to keep the server's own jar.")
+			return
+		}
+	} else if s.rt == nil || nrt == nil {
 		problem(w, http.StatusConflict, "Imports go to the panel host's own node, and it is turned off.")
-		return
-	}
-	if in.NodeID != "" && in.NodeID != s.localNode {
-		problem(w, http.StatusUnprocessableEntity, "Imports go to this machine's node only for now; importing onto a remote node is not supported yet.")
 		return
 	}
 	in.Name = strings.TrimSpace(in.Name)
@@ -387,7 +402,7 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
-	if in.Runtime == "docker" && !s.rt.HasDocker() {
+	if in.Runtime == "docker" && !nrt.HasDocker() {
 		problem(w, http.StatusConflict, "Docker is not available on this node. Install Docker and give the panel access to its socket, or use native Java.")
 		return
 	}
@@ -426,8 +441,15 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// the copy must fit on the target disk
-	if free, err := freeSpaceOf(s.cfg.Data.Dir); err == nil {
-		if err := backupfs.CheckSpace("the import", "the panel host", c.Size, free, "the server's files are "+backupfs.HumanBytes(c.Size)); err != nil {
+	freeOf, where := func() (int64, error) { return freeSpaceOf(s.cfg.Data.Dir) }, "the panel host"
+	if remote {
+		freeOf, where = func() (int64, error) { return 0, errors.New("unknown") }, "the node"
+		if sn, ok := nrt.(backup.SpaceNode); ok {
+			freeOf = func() (int64, error) { return sn.FreeSpace(r.Context()) }
+		}
+	}
+	if free, err := freeOf(); err == nil {
+		if err := backupfs.CheckSpace("the import", where, c.Size, free, "the server's files are "+backupfs.HumanBytes(c.Size)); err != nil {
 			problem(w, http.StatusInsufficientStorage, capitalize(err.Error())+".")
 			return
 		}
@@ -514,13 +536,13 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 		java = 21
 	}
 
-	port, err := s.freePort(r.Context(), s.localNode, true)
+	port, err := s.freePort(r.Context(), nodeID, !remote)
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
 	v := &store.Server{
-		NodeID: s.localNode, Name: in.Name, Runtime: in.Runtime, Software: in.Software, Kind: kind,
+		NodeID: nodeID, Name: in.Name, Runtime: in.Runtime, Software: in.Software, Kind: kind,
 		MCVersion: in.Version, Build: build, MemoryMB: in.MemoryMB, Port: port, Hostname: in.Hostname,
 		JavaMajor: java, InstallState: store.InstallInstalling, CPULimit: in.CPULimit,
 	}
@@ -537,6 +559,14 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 	}
 	spec := v.Spec()
 	spec.AllowUnverified = in.Fresh && in.AllowUnverified
+	if remote {
+		go s.importRemote(v, spec, nrt, remoteImport{dir: dir, uploadBase: uploadBase, total: c.Size, acceptEULA: in.AcceptEULA})
+		s.proxyChanged()
+		s.store.Audit(r.Context(), userFrom(r).ID, "server.imported", v.ID,
+			fmt.Sprintf("%s %s %s from %s onto node %s, fresh jar, eula=%t%s", v.Name, v.Software, v.MCVersion, source, nodeID, in.AcceptEULA, unverified))
+		writeJSON(w, http.StatusCreated, s.viewServer(v, s.nodeNames(r.Context())))
+		return
+	}
 	job := serverrt.ImportJob{
 		Total: c.Size, Fresh: in.Fresh, Launch: launch, AcceptEULA: in.AcceptEULA,
 		Copy: func(ctx context.Context, dst *os.Root, progress func(int64, int)) (string, error) {
