@@ -172,6 +172,18 @@ const (
 	// the agent sends the backup archive Path of Server and closes; the call
 	// fails before the stream opens when the file is missing
 	StreamBackupDownload = "backup.download"
+	// StreamSFTP carries one SFTP session (the subsystem's bytes, after the
+	// panel did SSH and the login): the agent serves it with pkg/sftpd in
+	// Server's folder until either side closes. Paths lists the files that
+	// may not be read (sftpd.Options.NoRead). Only agents that announce
+	// FeatureSFTP know this kind; older ones fail the call.
+	StreamSFTP = "sftp"
+)
+
+// Features an agent announces in protocol.AgentHello.Features, for calls and
+// stream kinds added after the first agent release.
+const (
+	FeatureSFTP = "sftp" // stream kind StreamSFTP
 )
 
 type StreamOpen struct {
@@ -179,7 +191,7 @@ type StreamOpen struct {
 	Kind   string   `json:"kind"`
 	Server string   `json:"server"`
 	Path   string   `json:"path,omitempty"`  // upload; backup.download: the archive's file name
-	Paths  []string `json:"paths,omitempty"` // download
+	Paths  []string `json:"paths,omitempty"` // download; sftp: files that may not be read
 }
 
 type UploadResult struct {

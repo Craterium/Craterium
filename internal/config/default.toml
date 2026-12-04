@@ -66,6 +66,13 @@ url = "https://api.craterium.app"
 enabled = true
 addr = ":25565"
 
+[sftp]
+# The built-in SFTP server (no plain FTP). Nothing can log in until SFTP is
+# turned on for a server (Files tab); each server gets a login of its own.
+# Open this port in the firewall. The host key is created in the data dir.
+enabled = true
+addr = ":2022"
+
 [log]
 level = "info"   # debug, info, warn, error
 format = "text"  # text, json

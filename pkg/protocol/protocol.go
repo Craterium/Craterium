@@ -68,6 +68,9 @@ type AgentHello struct {
 	DiskBytes    uint64        `json:"disk_bytes,omitempty"`
 	Docker       DockerInfo    `json:"docker"`
 	Java         []JavaRuntime `json:"java"`
+	// Features names what this agent supports beyond the first release
+	// (nodeapi.Feature*), so the panel can tell users to update it.
+	Features []string `json:"features,omitempty"`
 }
 
 // DockerInfo tells the panel whether the docker runtime can be used on this node.

@@ -203,6 +203,9 @@ func run() error {
 	if gs != nil {
 		go gs.Run(ctx, geyserPort)
 	}
+	if err := startSFTP(ctx, cfg, st, srv, log); err != nil {
+		return err
+	}
 	// per-server CPU, memory and players, after the proxy that counts players
 	sm := servermetrics.New(st, reg, rt, hub.ServerUsage, srv.PlayerCount, log)
 	srv.SetServerMetrics(sm)

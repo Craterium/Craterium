@@ -35,6 +35,7 @@ type Config struct {
 	LocalNode    LocalNode    `toml:"local_node"`
 	CrateriumAPI CrateriumAPI `toml:"craterium_api"`
 	Proxy        Proxy        `toml:"proxy"`
+	SFTP         SFTP         `toml:"sftp"`
 	Log          Log          `toml:"log"`
 }
 
@@ -85,6 +86,12 @@ type Proxy struct {
 	Addr string `toml:"addr"`
 }
 
+// SFTP is the panel's SFTP server. Each server opts in with a login of its own.
+type SFTP struct {
+	Enabled bool   `toml:"enabled"`
+	Addr    string `toml:"addr"`
+}
+
 type Log struct {
 	Level  string `toml:"level"`  // debug, info, warn, error
 	Format string `toml:"format"` // text, json
@@ -112,6 +119,7 @@ func Defaults() Config {
 		LocalNode:    LocalNode{Enabled: true, Name: "local", KeepServersRunning: true},
 		CrateriumAPI: CrateriumAPI{URL: DefaultCrateriumAPI},
 		Proxy:        Proxy{Enabled: true, Addr: ":25565"},
+		SFTP:         SFTP{Enabled: true, Addr: ":2022"},
 		Log:          Log{Level: "info", Format: "text"},
 	}
 }
@@ -191,6 +199,13 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("proxy.addr %q: %w", c.Proxy.Addr, err))
 		} else if c.Proxy.Addr == c.Server.Addr {
 			errs = append(errs, errors.New("proxy.addr must differ from server.addr"))
+		}
+	}
+	if c.SFTP.Enabled {
+		if _, _, err := net.SplitHostPort(c.SFTP.Addr); err != nil {
+			errs = append(errs, fmt.Errorf("sftp.addr %q: %w", c.SFTP.Addr, err))
+		} else if c.SFTP.Addr == c.Server.Addr || (c.Proxy.Enabled && c.SFTP.Addr == c.Proxy.Addr) {
+			errs = append(errs, errors.New("sftp.addr must differ from server.addr and proxy.addr"))
 		}
 	}
 	if c.Data.Dir == "" {

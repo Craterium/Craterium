@@ -27,6 +27,7 @@ import (
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/players"
 	"github.com/Craterium/Craterium/internal/schedule"
+	"github.com/Craterium/Craterium/internal/sftpserver"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/internal/updater"
 	"github.com/Craterium/Craterium/internal/webui"
@@ -83,6 +84,8 @@ type Server struct {
 	geyser    *geyser.Service // nil without a local node (bedrock.go)
 	geyserAPI *geyser.Client  // GeyserMC downloads (Floodgate)
 	floodgate *floodgateCache // newest Floodgate build, under mu
+
+	sftp *sftpserver.Service // nil: SFTP is off (sftp.go)
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -234,6 +237,15 @@ func (s *Server) Handler() http.Handler {
 			})
 			r.With(s.need(store.RightConfig)).Put("/servers/{id}/config/doc", s.putConfigDoc)
 			r.With(s.need(store.RightConfig)).Put("/servers/{id}/coc", s.putCoC)
+			// SFTP login per server: the sftp right changes it; without it the
+			// answer says nothing about the login (sftp.go)
+			r.Get("/servers/{id}/sftp", s.getSFTP)
+			r.Group(func(r chi.Router) {
+				r.Use(s.need(store.RightSFTP))
+				r.Put("/servers/{id}/sftp", s.putSFTP)
+				r.Post("/servers/{id}/sftp/password", s.resetSFTPPassword)
+				r.Put("/servers/{id}/sftp/keys", s.putSFTPKeys)
+			})
 			// backups and schedules: everyone sees them; the backups right takes,
 			// downloads and restores backups, schedules manages schedules; only admins
 			// delete backups (see docs/decisions.md)

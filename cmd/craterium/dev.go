@@ -36,6 +36,10 @@ func prepareDev(cfg *config.Config) error {
 	} else if err == nil && !isLoopbackHost(host) {
 		return errors.New("-dev refuses to listen on " + cfg.Server.Addr + "; use 127.0.0.1")
 	}
+	// the SFTP port too (passwords are generated, but stay on this machine)
+	if host, port, err := net.SplitHostPort(cfg.SFTP.Addr); err == nil && host == "" {
+		cfg.SFTP.Addr = net.JoinHostPort("127.0.0.1", port)
+	}
 	for _, o := range []string{devUIURL, "http://localhost:8420", "http://127.0.0.1:8420"} {
 		cfg.Auth.ExtraOrigins = append(cfg.Auth.ExtraOrigins, o)
 	}

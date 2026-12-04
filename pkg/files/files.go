@@ -381,3 +381,8 @@ func mapErr(err error) error {
 	}
 	return err
 }
+
+// KeepOwner gives p, and parent folders created along with it, to the owner
+// of the folder when the process runs as root (see keepOwner). For writers
+// outside this package, such as SFTP (pkg/sftpd).
+func KeepOwner(root *os.Root, p string) { keepOwner(root, p) }
