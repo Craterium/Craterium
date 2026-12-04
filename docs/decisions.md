@@ -12,6 +12,7 @@ Decisions made with the maintainer on 2026-11-11. "v1" means the first usable re
   - **Strict by default:** non-root user, all capabilities dropped, `no-new-privileges`, read-only root filesystem with a tmpfs `/tmp`, PID limit. The server folder is the only writable mount. Admins can loosen this per server.
   - Memory limit = heap + overhead. An optional **CPU limit** per server (cores, unlimited by default); native servers ignore it for now.
   - Containers outlive the panel like native servers do; the console reattaches through the Docker API.
+  - **Image refresh** (2026-12-04): images are pulled on install; a start uses the local copy at once and, when Craterium pulled it more than `local_node.image_refresh_days` ago (default 7, 0 = never; pull times in `<data>/run/images.json`), pulls it again in the background for the next start. A failed pull is not retried for 6 hours, and a missing own image whose pull failed in that time goes straight to the Temurin fallback, so an unreachable registry never delays a start. The same applies to the Geyser container and to agents built against this `pkg/serverrt` (default 7 days there).
   - Native Java: the distribution (Temurin, Zulu, GraalVM, Corretto) can be picked per server. Downloads are checksum-verified.
 - **Database:** SQLite now (pure Go, `modernc.org/sqlite`), PostgreSQL later. Migrations use goose and the SQL is kept portable.
 - **Frontend:** SvelteKit (static SPA) embedded in the Go binary. No CDNs; fonts, icons and logos are bundled.

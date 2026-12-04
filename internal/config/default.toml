@@ -54,6 +54,11 @@ docker_socket = ""
 # do not work there. Empty: found from the panel container's own mounts.
 docker_data_dir = ""
 
+# Docker runtime: a server's image is pulled on install. When Craterium pulled it
+# longer than this many days ago, a start pulls it again in the background (for
+# Java patches); the start itself never waits for the registry. 0 = never.
+image_refresh_days = 7
+
 [craterium_api]
 # Where server software (Paper, Fabric, ...) comes from. The public instance by default;
 # point it at your own Craterium API if you run one. Can be changed in the panel.

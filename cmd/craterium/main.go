@@ -178,6 +178,9 @@ func run() error {
 				}
 				rt.SetDocker(dc, dh)
 				gs.SetDocker(dc, dh)
+				maxAge := time.Duration(cfg.LocalNode.ImageRefreshDays) * 24 * time.Hour
+				rt.SetImageMaxAge(maxAge)
+				gs.SetImageMaxAge(maxAge)
 			}
 		}
 		gs.Notify = bus

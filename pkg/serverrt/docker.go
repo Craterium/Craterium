@@ -34,6 +34,10 @@ const (
 
 var errNoDocker = errors.New("Docker is not available on this node")
 
+// errPullFailedRecently: the image is not here and pulling it failed a short
+// while ago; the start does not ask the registry again (see imagefresh.go).
+var errPullFailedRecently = errors.New("not available locally, and pulling it failed recently")
+
 func containerName(id string) string { return "craterium-" + id }
 
 func (m *Manager) dockerClient() (*dockerapi.Client, DockerHost) {
@@ -69,25 +73,44 @@ func (m *Manager) image(ctx context.Context, s *Server, i *instance, pull bool) 
 	if dc == nil {
 		return "", false, errNoDocker
 	}
-	get := func(ref string) error {
+	// skipFailed: with a fallback, do not ask the registry again for an image
+	// whose pull failed a short while ago
+	get := func(ref string, skipFailed bool) error {
 		if !pull {
-			if ok, err := dc.ImageExists(ctx, ref); err != nil || ok {
+			ok, err := dc.ImageExists(ctx, ref)
+			if err != nil {
 				return err
+			}
+			if ok {
+				// start at once with the local copy; refresh an old one in the background
+				if m.imageStale(ref) {
+					m.refreshImage(ref, i.note)
+				}
+				return nil
+			}
+			if skipFailed && m.recentlyFailed(ref) {
+				return errPullFailedRecently
 			}
 		}
 		i.note("Pulling %s…", ref)
-		return dc.Pull(ctx, ref, func(line string) {
+		err := dc.Pull(ctx, ref, func(line string) {
 			if strings.HasPrefix(line, "Status:") || strings.HasPrefix(line, "Digest:") {
 				i.note("%s", line)
 			}
 		})
+		if err == nil {
+			m.pulledImage(ref)
+		} else if ctx.Err() == nil {
+			m.pullFailed(ref)
+		}
+		return err
 	}
 	if s.DockerImage != "" {
-		return s.DockerImage, false, get(s.DockerImage)
+		return s.DockerImage, false, get(s.DockerImage, false)
 	}
 	major := max(s.JavaMajor, 8)
 	ref = fmt.Sprintf(ownImage, major)
-	if err := get(ref); err == nil {
+	if err := get(ref, true); err == nil {
 		return ref, true, nil
 	} else if ctx.Err() != nil {
 		return "", false, err
@@ -95,7 +118,7 @@ func (m *Manager) image(ctx context.Context, s *Server, i *instance, pull bool) 
 		i.note("%s is not available (%v); using the official Temurin image instead.", ref, err)
 	}
 	ref = fmt.Sprintf(fallbackImage, major)
-	return ref, false, get(ref)
+	return ref, false, get(ref, false)
 }
 
 // containerUser returns the user the container runs as: the owner of the

@@ -161,6 +161,10 @@ func New(st *store.Store, log *slog.Logger, dataDir string, javas []protocol.Jav
 	return s
 }
 
+// SetImageMaxAge sets when a start refreshes Geyser's Docker image in the
+// background (see serverrt.Manager.SetImageMaxAge).
+func (s *Service) SetImageMaxAge(d time.Duration) { s.rt.SetImageMaxAge(d) }
+
 // SetDocker enables the Docker runtime (h as detected for servers).
 func (s *Service) SetDocker(dc *dockerapi.Client, h serverrt.DockerHost) {
 	if h.DataDir != "" {

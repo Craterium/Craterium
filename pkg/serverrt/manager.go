@@ -92,6 +92,11 @@ type Manager struct {
 
 	// beforeStart runs before every start (SetBeforeStart), under mu
 	beforeStart func(ctx context.Context, s *Server) error
+	// image refreshes (imagefresh.go)
+	imageMaxAge    time.Duration // under mu
+	images         imageState
+	now            func() time.Time           // tests
+	imageRefreshed func(done <-chan struct{}) // tests: a background pull started
 }
 
 // SetDocker enables the Docker runtime. h says how the Docker host sees the
@@ -132,7 +137,8 @@ func New(st Store, api *craterapi.Client, log *slog.Logger, dataDir string, java
 	m := &Manager{
 		st: st, api: api, log: log, dir: filepath.Join(dataDir, "servers"), runDir: filepath.Join(dataDir, "run"),
 		javas: javas, apiURL: apiURL,
-		insts: map[string]*instance{},
+		insts:       map[string]*instance{},
+		imageMaxAge: DefaultImageMaxAge,
 	}
 	if err := os.MkdirAll(m.runDir, 0o700); err == nil {
 		_ = os.Chmod(m.runDir, 0o700)

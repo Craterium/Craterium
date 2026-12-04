@@ -52,6 +52,10 @@ type LocalNode struct {
 	// DockerDataDir is the data dir as the Docker host sees it, when the panel itself
 	// runs in a container (bind mounts are host paths). "" = the same as data.dir.
 	DockerDataDir string `toml:"docker_data_dir"`
+	// ImageRefreshDays: a start pulls a Docker server's image again in the
+	// background when Craterium pulled it longer ago than this (the start
+	// itself uses the local copy). 0 = never.
+	ImageRefreshDays int `toml:"image_refresh_days"`
 }
 
 type Server struct {
@@ -116,7 +120,7 @@ func Defaults() Config {
 		Server:       Server{Addr: ":8420"},
 		Data:         Data{Dir: "data"},
 		Auth:         Auth{SessionTTL: Duration{14 * 24 * time.Hour}},
-		LocalNode:    LocalNode{Enabled: true, Name: "local", KeepServersRunning: true},
+		LocalNode:    LocalNode{Enabled: true, Name: "local", KeepServersRunning: true, ImageRefreshDays: 7},
 		CrateriumAPI: CrateriumAPI{URL: DefaultCrateriumAPI},
 		Proxy:        Proxy{Enabled: true, Addr: ":25565"},
 		SFTP:         SFTP{Enabled: true, Addr: ":2022"},
@@ -190,6 +194,9 @@ func (c *Config) Validate() error {
 	}
 	if c.LocalNode.DockerDataDir != "" && !filepath.IsAbs(c.LocalNode.DockerDataDir) {
 		errs = append(errs, errors.New("local_node.docker_data_dir must be an absolute path"))
+	}
+	if c.LocalNode.ImageRefreshDays < 0 || c.LocalNode.ImageRefreshDays > 3650 {
+		errs = append(errs, errors.New("local_node.image_refresh_days must be 0 (never) to 3650"))
 	}
 	if c.LocalNode.Enabled && (c.LocalNode.Name == "" || len(c.LocalNode.Name) > 48) {
 		errs = append(errs, errors.New("local_node.name must be 1 to 48 characters"))
