@@ -61,7 +61,7 @@ Tested: Go tests (archive round trip, traversal and symlink rejection, retention
 - **Backups dir is fixed** to `<data>/backups` (panel and agent); a config key for another disk would be easy (the restore temp folder must stay next to the server folders).
 - A **download of an S3-only backup** is streamed through the panel (no presigned URL). Restores of S3-only backups download it on the server's node (the panel host for local servers).
 - The S3 secret is stored in plain text in the database, like TOTP secrets.
-- **Notifications** on failed backups or schedules (comes with the notifications feature).
+- ~~Notifications on failed backups or schedules~~ done with notifications (2026-12-04).
 
 ## In progress: built-in proxy (started 2026-11-24)
 
@@ -169,7 +169,7 @@ Still open: no real Xbox-authenticated join; BedrockConnect only read in its sou
 3. ~~Agent~~ started 2026-11-30, see item 7 above.
 4. ~~Backups and schedules~~ done 2026-11-29, remote nodes 2026-11-30.
 5. **Players** (whitelist, ops, bans, online list), **plugin and mod installer** (Modrinth, Hangar), **modpacks** (`.mrpack` and CurseForge server zips).
-6. ~~Per-server metrics~~ CPU, RAM and players with rollups **done 2026-12-01** (see docs/decisions.md, Stats; the agent must call `SampleUsage` to report usage of remote servers; open: TPS via Spark, disk and network per server, node metrics still have no rollups), ~~per-server permissions~~ **done 2026-12-04** (docs/decisions.md, "Per-server permissions"), **notifications** (in-panel, Discord, generic webhook/ntfy), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
+6. ~~Per-server metrics~~ CPU, RAM and players with rollups **done 2026-12-01** (see docs/decisions.md, Stats; the agent must call `SampleUsage` to report usage of remote servers; open: TPS via Spark, disk and network per server, node metrics still have no rollups), ~~per-server permissions~~ **done 2026-12-04** (docs/decisions.md, "Per-server permissions"), ~~notifications~~ **done 2026-12-04** (see "Notifications" in docs/decisions.md and below), **SFTP**, **MariaDB per node**, **GDPR tools** (retention, export, erasure, privacy links), RAM and storage overview pages.
 8. ~~Release work~~ **done 2026-11-29**: CI, GoReleaser, signed images, `THIRD_PARTY_NOTICES.txt` and the AGPL license check.
 
 ## Updates: what the user must do once
@@ -205,3 +205,16 @@ Run the first release as a pre-release (`v0.1.0-rc.1`) to check the workflow bef
 - **Dev mode** (`-dev`, `make dev`) seeds `dev` / `craterium-dev`, refuses non-localhost `public_url`, and exposes `/api/v1/dev/login`. Never expose it.
 - **Docker in this cloud sandbox:** start `dockerd` by hand; containers have no internet (the sandbox's HTTPS proxy is on the host loopback), so Paper's first start cannot download the Mojang jar. Copy `cache/`, `libraries/` and `versions/` from a native server of the same version. Other agents may run servers on host ports 30000+ at the same time. For image builds, see "Panel in Docker: status".
 - **Version-control rules:** commit messages end with the Co-Authored-By and Claude-Session trailers given by the session (the earlier no-trailer rule was dropped).
+
+## Notifications: done (2026-12-04)
+
+See "Notifications" in docs/decisions.md. Tested with Go tests (bus, watchers, coalescing, retries, Discord/ntfy/webhook against httptest, HMAC, SMTP STARTTLS/TLS/plain against a fake server, SSRF incl. a redirect to a private address, secrets never in answers, roles) and end to end on a dev panel with a real Paper 1.21.11: kill -9 (stopped unexpectedly), SIGTERM (crashed), four quick start failures (one message, then "(3×)"), a failing and a working backup, five wrong passwords, an update available, all into a local fake receiver and the bell.
+
+**Still open here:**
+
+- **Email against a real mail server** and **Discord/ntfy.sh for real** are untested (fake receivers only).
+- **Per-server rights:** `notifier.Service.Visible` and the channel server filter are the hooks; users see notifications of every server today.
+- **Remote agents** report a kill from the panel as "stopped unexpectedly" until they are rebuilt against this `pkg/serverrt` (Kill now announces "stopping"). Agent updates are only checked every 6 hours when notifications run (the updater asks each agent).
+- **Not persisted:** coalescing windows, failed-sign-in counts and the disk-low flag live in memory; a panel restart can repeat a disk alert.
+- Player joined/left count forwarded logins at the proxy, not confirmed in-game joins (a refused login still shows as joined and left).
+- Secrets are stored in plain text like the S3 key (panel-wide encryption at rest is a separate task).

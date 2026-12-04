@@ -176,10 +176,8 @@ func ntfyServer(c *store.NotifyChannel) string {
 }
 
 func (s *Service) sendNtfy(ctx context.Context, c *store.NotifyChannel, m Message) error {
+	// a coalesced summary says how often in its body already
 	body := m.Body
-	if m.Count > 1 {
-		body = strings.TrimSpace(body + "\n(" + strconv.Itoa(m.Count) + " times)")
-	}
 	if body == "" {
 		body = m.Title
 	}
@@ -246,9 +244,6 @@ func emailBody(m Message) string {
 	var b strings.Builder
 	if m.Body != "" {
 		b.WriteString(m.Body + "\n\n")
-	}
-	if m.Count > 1 {
-		fmt.Fprintf(&b, "Times: %d\n", m.Count)
 	}
 	if m.ServerName != "" {
 		b.WriteString("Server: " + m.ServerName + "\n")

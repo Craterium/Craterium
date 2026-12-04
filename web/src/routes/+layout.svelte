@@ -8,11 +8,21 @@
   import Icon from '#lib/components/Icon.svelte';
   import Logo from '#lib/components/Logo.svelte';
   import Mark from '#lib/components/Mark.svelte';
+  import NotificationBell from '#lib/components/NotificationBell.svelte';
 
   let { children } = $props();
   let loadError = $state('');
   let theme = $state<Theme>('system');
   let navOpen = $state(false);
+  // one bell: in the top bar on phones, next to the logo otherwise
+  let narrow = $state(false);
+  onMount(() => {
+    const mq = window.matchMedia('(max-width: 860px)');
+    narrow = mq.matches;
+    const on = () => (narrow = mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  });
 
   onMount(async () => {
     theme = currentTheme();
@@ -105,10 +115,15 @@
         <span class="visually-hidden">Menu</span>
       </button>
       <a href="/" class="brand"><Logo size={24} /></a>
+      <span class="spacer"></span>
+      {#if narrow}<NotificationBell />{/if}
     </header>
 
     <aside id="sidebar" class="sidebar">
-      <a href="/" class="brand desktop-only"><Logo size={24} /></a>
+      <div class="brand-row desktop-only">
+        <a href="/" class="brand"><Logo size={24} /></a>
+        {#if !narrow}<NotificationBell />{/if}
+      </div>
       <p class="instance small muted">{session.instance?.name}</p>
       <nav aria-label="Main">
         {#each nav as item (item.href)}
@@ -187,6 +202,12 @@
   .brand {
     display: inline-flex;
     padding: 4px 8px;
+  }
+  .brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--crt-space-2);
   }
   .instance {
     padding: 0 8px var(--crt-space-4);

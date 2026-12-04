@@ -6,6 +6,7 @@
   import Status from '#lib/components/Status.svelte';
   import UpdatesCard from '#lib/components/UpdatesCard.svelte';
   import GeyserCard from '#lib/components/GeyserCard.svelte';
+  import NotificationsCard from '#lib/components/NotificationsCard.svelte';
 
   interface Settings {
     instance_name: string;
@@ -164,6 +165,8 @@
         {#if saved === 'api'}<Status state="running" label="Saved" />{/if}
       </div>
     </form>
+
+    <NotificationsCard />
 
     <GeyserCard />
 
