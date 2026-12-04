@@ -21,6 +21,7 @@
   let busy = $state(false);
   let dialogError = $state('');
   let notice = $state('');
+  let totpCode = $state('');
 
   async function load() {
     try {
@@ -101,7 +102,7 @@
       </div>
       {#if session.me?.totp}
         <Status state="running" label="On" />
-        <button class="btn btn--secondary btn--sm" onclick={() => ((current = ''), (disableOpen = true))}>Turn off</button>
+        <button class="btn btn--secondary btn--sm" onclick={() => ((current = totpCode = ''), (dialogError = ''), (disableOpen = true))}>Turn off</button>
       {:else}
         <button class="btn btn--secondary btn--sm" onclick={() => (totpOpen = true)}>Set up</button>
       {/if}
@@ -130,13 +131,18 @@
     onsubmit={(e) => (
       e.preventDefault(),
       act(async () => {
-        await post('/account/totp/disable', { password: current });
+        await post('/account/totp/disable', { password: current, code: totpCode });
         disableOpen = false;
         await load();
       })
     )}
   >
-    <label class="field"><span>Confirm with your password</span><input type="password" bind:value={current} autocomplete="current-password" required /></label>
+    <label class="field"><span>Your password</span><input type="password" bind:value={current} autocomplete="current-password" required /></label>
+    <label class="field">
+      <span>Current code from the app</span>
+      <input bind:value={totpCode} inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" required />
+      <span class="hint">Lost your phone? An admin can reset your authenticator app in Users.</span>
+    </label>
   </form>
   {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
   {#snippet actions()}

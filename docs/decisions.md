@@ -200,6 +200,7 @@ The full review is in `/home/user/craterium-security-review.md` (not in the repo
 - **Native runtime = the panel's own OS user.** A jar in a native server's folder can read the database and use the Docker socket. So on native servers only **admins** change files (upload, editor, archive actions); operators keep power, console, the config editor (fixed keys only), Code of Conduct, backups and schedules. Docker is the default runtime in the wizard wherever it is available, and operators manage files there. Native servers get a minimal environment (no panel secrets). User's choice; per-server OS users on Linux are a possible later step.
 - **Downloads** of server software must be https (http only from loopback, for a local Craterium API), also after redirects.
 - **The database file** is 0600 (sessions, TOTP secrets, S3 key).
+- **Turning the authenticator app off** needs the password and a current code (2026-12-04). A lost phone is reset by an admin (Users, "Reset", not for themselves): audited (`user.totp_reset`), the user is signed out everywhere and sees a notice after the next sign-in until dismissed (`users.security_notice`, migration 00016). With no other admin: `craterium -reset-totp <username>` on the host.
 
 ## Remote nodes and the agent (2026-11-30)
 

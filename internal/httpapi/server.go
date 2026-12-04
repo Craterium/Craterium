@@ -200,6 +200,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/totp/begin", s.totpBegin)
 				r.Post("/totp/enable", s.totpEnable)
 				r.Post("/totp/disable", s.totpDisable)
+				r.Post("/notice/dismiss", s.dismissNotice)
 			})
 
 			r.Get("/software", s.software)
@@ -335,6 +336,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/users", s.createUser)
 				r.Patch("/users/{id}", s.updateUser)
 				r.Delete("/users/{id}", s.deleteUser)
+				r.Post("/users/{id}/totp/reset", s.resetUserTOTP)
 			})
 		})
 

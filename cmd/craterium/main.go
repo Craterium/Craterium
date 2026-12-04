@@ -68,6 +68,7 @@ func run() error {
 	health := flag.String("healthcheck", "", "probe http://<addr>/healthz and exit (for container HEALTHCHECK)")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	dev := flag.Bool("dev", os.Getenv(config.EnvPrefix+"_DEV") == "1", "development mode: seed a test admin (dev / craterium-dev) and a local node (env "+config.EnvPrefix+"_DEV=1)")
+	resetTOTP := flag.String("reset-totp", "", "turn off the authenticator app of this user (a lost phone, e.g. of the last admin) and exit")
 	flag.Parse()
 
 	switch {
@@ -111,6 +112,9 @@ func run() error {
 		return err
 	}
 	defer st.Close()
+	if *resetTOTP != "" {
+		return resetUserTOTP(ctx, st, *resetTOTP)
+	}
 	if *dev {
 		if err := seedDev(ctx, st, log); err != nil {
 			return err

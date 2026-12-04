@@ -81,6 +81,15 @@
     applyTheme(theme);
   }
 
+  async function dismissNotice() {
+    try {
+      await post('/account/notice/dismiss');
+      if (session.me) session.me.notice = '';
+    } catch (e) {
+      loadError = message(e);
+    }
+  }
+
   async function logout() {
     await post('/auth/logout');
     session.me = null;
@@ -164,12 +173,25 @@
     </aside>
 
     <main class="content">
+      {#if session.me.notice}
+        <p class="note security-notice" role="alert">
+          <Icon name="shield" size={24} />
+          <span>{session.me.notice} <a href="/account">Account</a></span>
+          <button class="btn btn--ghost btn--sm" onclick={dismissNotice}>Dismiss</button>
+        </p>
+      {/if}
       {@render children()}
     </main>
   </div>
 {/if}
 
 <style>
+  .security-notice {
+    margin-bottom: var(--crt-space-4);
+  }
+  .security-notice span {
+    flex: 1;
+  }
   .center {
     min-height: 100vh;
     display: grid;

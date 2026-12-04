@@ -17,6 +17,9 @@
   let deleteOpen = $state(false);
   let busy = $state(false);
   let dialogError = $state('');
+  // "Reset authenticator" for a user who lost their phone
+  let resetting = $state<User | null>(null);
+  let resetOpen = $state(false);
 
   const roles: { id: Role; label: string; text: string }[] = [
     { id: 'admin', label: 'Admin', text: 'Everything, including users, nodes and settings.' },
@@ -95,7 +98,14 @@
               <span class="muted">–</span>
             {/if}
           </td>
-          <td class="opt">{u.totp ? 'App' : '–'}</td>
+          <td class="opt">
+            {u.totp ? 'App' : '–'}
+            {#if u.totp && u.id !== session.me?.user.id}
+              <button class="btn btn--ghost btn--sm reset" onclick={() => ((resetting = u), (dialogError = ''), (resetOpen = true))}>
+                Reset
+              </button>
+            {/if}
+          </td>
           <td class="muted opt">{ago(u.created_at)}</td>
           <td class="end">
             {#if u.id !== session.me?.user.id}
@@ -170,7 +180,37 @@
   {/snippet}
 </Modal>
 
+<Modal bind:open={resetOpen} title="Reset the authenticator of {resetting?.username}?" icon="clock">
+  <p>For a user who lost their phone. Their authenticator app is turned off and they are signed out everywhere.</p>
+  <p class="note">
+    <Icon name="alert" size={24} />
+    <span>
+      Until they set it up again, their account is protected by the password alone. Make sure the request really comes from them. They see a notice
+      after their next sign-in, and the reset is recorded in the audit log.
+    </span>
+  </p>
+  {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
+  {#snippet actions()}
+    <button class="btn btn--ghost" onclick={() => (resetOpen = false)}>Cancel</button>
+    <button
+      class="btn btn--danger"
+      disabled={busy}
+      onclick={() =>
+        act(async () => {
+          await post(`/users/${resetting!.id}/totp/reset`);
+          resetOpen = false;
+          await load();
+        })}
+    >
+      Reset authenticator
+    </button>
+  {/snippet}
+</Modal>
+
 <style>
+  .reset {
+    margin-left: 6px;
+  }
   td strong {
     margin-right: 6px;
   }

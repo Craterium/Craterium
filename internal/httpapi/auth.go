@@ -16,6 +16,9 @@ type meResponse struct {
 	User     *store.User `json:"user"`
 	TOTP     bool        `json:"totp"`
 	Passkeys int         `json:"passkeys"`
+	// Notice is shown once after signing in until dismissed (an admin reset
+	// the authenticator app); "" = none.
+	Notice string `json:"notice,omitempty"`
 }
 
 func (s *Server) meFor(ctx context.Context, u *store.User) (meResponse, error) {
@@ -23,7 +26,11 @@ func (s *Server) meFor(ctx context.Context, u *store.User) (meResponse, error) {
 	if err != nil {
 		return meResponse{}, err
 	}
-	return meResponse{User: u, TOTP: u.TOTPEnabled(), Passkeys: len(pk)}, nil
+	notice, err := s.store.SecurityNotice(ctx, u.ID)
+	if err != nil {
+		return meResponse{}, err
+	}
+	return meResponse{User: u, TOTP: u.TOTPEnabled(), Passkeys: len(pk), Notice: notice}, nil
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
@@ -256,8 +263,16 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	var in struct {
 		Password string `json:"password"`
+		// Code is a current code from the app: a stolen session plus the
+		// password must not be enough to drop the second factor. Lost phones
+		// are reset by an admin (Users, Reset authenticator).
+		Code string `json:"code"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if !u.TOTPEnabled() {
+		problem(w, http.StatusConflict, "No authenticator app is set up.")
 		return
 	}
 	if !s.loginLimit.Allow("pw:" + u.ID) {
@@ -266,6 +281,11 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := auth.VerifyPassword(u.PasswordHash, in.Password); err != nil {
 		problem(w, http.StatusForbidden, "Your password is not correct.")
+		return
+	}
+	if !s.checkTOTP(r.Context(), u, in.Code) {
+		s.store.Audit(r.Context(), u.ID, "totp.disable_failed", "", truncatedIP(r))
+		problem(w, http.StatusForbidden, "That code is not valid. Enter the current code from your authenticator app; if you lost your phone, ask an admin to reset it.")
 		return
 	}
 	if err := s.store.SetTOTP(r.Context(), u.ID, "", 0); err != nil {

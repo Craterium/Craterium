@@ -81,6 +81,8 @@ export interface Me {
   user: User;
   totp: boolean;
   passkeys: number;
+  /** shown after sign-in until dismissed (e.g. an admin reset the authenticator app) */
+  notice?: string;
 }
 
 export interface AgentInfo {
