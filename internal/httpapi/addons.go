@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/Craterium/Craterium/internal/addons"
 	"github.com/Craterium/Craterium/internal/nodes"
@@ -155,11 +156,42 @@ type installedList struct {
 	LookupError string `json:"lookup_error,omitempty"`
 }
 
-// installed scans the folder and identifies its jars: by the panel's install
-// records, then by hash on Modrinth. withUpdates also asks for newer versions.
-func (s *Server) installed(ctx context.Context, v *store.Server, rt nodes.Runtime, p addons.Platform, withUpdates bool) (*installedList, error) {
+// addonScans keeps the last scan of each server's plugins/ or mods/, so the
+// node only hashes jars whose size or modification time changed (an agent
+// before AddonScanParams.Known hashes every jar anyway).
+var addonScans = struct {
+	sync.Mutex
+	m map[string][]fileops.AddonJar // server id + "/" + dir
+}{m: map[string][]fileops.AddonJar{}}
+
+const maxAddonScans = 1000
+
+// scanAddons lists the jars of p.Dir, with their hashes.
+func scanAddons(ctx context.Context, v *store.Server, rt nodes.Runtime, dir string) (fileops.AddonScan, error) {
+	key := v.ID + "/" + dir
+	addonScans.Lock()
+	known := addonScans.m[key]
+	addonScans.Unlock()
 	var scan fileops.AddonScan
-	if err := rt.FileOp(ctx, v.ID, fileops.OpAddonScan, fileops.AddonScanParams{Dir: p.Dir}, &scan); err != nil {
+	if err := rt.FileOp(ctx, v.ID, fileops.OpAddonScan, fileops.AddonScanParams{Dir: dir, Known: known}, &scan); err != nil {
+		return scan, err
+	}
+	addonScans.Lock()
+	if len(addonScans.m) >= maxAddonScans {
+		clear(addonScans.m)
+	}
+	addonScans.m[key] = scan.Jars
+	addonScans.Unlock()
+	return scan, nil
+}
+
+// installed scans the folder and identifies its jars: by the panel's install
+// records, then by hash on Modrinth. withUpdates also asks for newer versions:
+// from the installed version's channel or a more stable one (a release gets
+// releases, a beta betas and releases), or any with prerelease.
+func (s *Server) installed(ctx context.Context, v *store.Server, rt nodes.Runtime, p addons.Platform, withUpdates, prerelease bool) (*installedList, error) {
+	scan, err := scanAddons(ctx, v, rt, p.Dir)
+	if err != nil {
 		return nil, err
 	}
 	out := &installedList{Dir: p.Dir, Items: []installedAddon{}, Truncated: scan.Truncated}
@@ -229,7 +261,12 @@ func (s *Server) installed(ctx context.Context, v *store.Server, rt nodes.Runtim
 		if mv, ok := found[strings.ToLower(j.SHA512)]; ok && it.Source != addons.Hangar {
 			it.Source, it.ProjectID, it.VersionID, it.Version = addons.Modrinth, mv.ProjectID, mv.ID, mv.Number
 			if nv, ok := updates[strings.ToLower(j.SHA512)]; ok && nv.ID != mv.ID && nv.Published.After(mv.Published) {
-				it.Update = &addonUpdate{VersionID: nv.ID, Version: nv.Number}
+				if addons.UpdateAllowed(mv.Channel, nv.Channel, prerelease) {
+					it.Update = &addonUpdate{VersionID: nv.ID, Version: nv.Number}
+				} else if nv := s.modrinthUpdate(ctx, p, mv, prerelease, fail); nv != nil {
+					// the newest is a pre-release: the newest allowed one instead
+					it.Update = &addonUpdate{VersionID: nv.ID, Version: nv.Number}
+				}
 			}
 		}
 		if it.Source == addons.Modrinth {
@@ -263,12 +300,32 @@ func (s *Server) installed(ctx context.Context, v *store.Server, rt nodes.Runtim
 				fail(err)
 				continue
 			}
-			if nv := addons.Latest(list); nv != nil && nv.ID != it.VersionID && newer(list, nv.ID, it.VersionID) {
+			channel := ""
+			for _, lv := range list {
+				if lv.ID == it.VersionID {
+					channel = lv.Channel
+				}
+			}
+			if nv := addons.LatestUpdate(list, channel, prerelease); nv != nil && nv.ID != it.VersionID && newer(list, nv.ID, it.VersionID) {
 				it.Update = &addonUpdate{VersionID: nv.ID, Version: nv.Number}
 			}
 		}
 	}
 	return out, nil
+}
+
+// modrinthUpdate looks for an update of mv on its project's version list,
+// when the newest version Modrinth named is on a channel that is not offered.
+func (s *Server) modrinthUpdate(ctx context.Context, p addons.Platform, mv addons.Version, prerelease bool, fail func(error)) *addons.Version {
+	list, err := s.addons.Versions(ctx, p, addons.Modrinth, mv.ProjectID, false)
+	if err != nil {
+		fail(err)
+		return nil
+	}
+	if nv := addons.LatestUpdate(list, mv.Channel, prerelease); nv != nil && nv.ID != mv.ID && newer(list, nv.ID, mv.ID) {
+		return nv
+	}
+	return nil
 }
 
 // newer reports whether version a is newer than b: listed before it (lists
@@ -290,7 +347,7 @@ func (s *Server) addonInstalled(w http.ResponseWriter, r *http.Request) {
 	if rt == nil {
 		return
 	}
-	res, err := s.installed(r.Context(), v, rt, p, true)
+	res, err := s.installed(r.Context(), v, rt, p, true, r.URL.Query().Get("prerelease") == "1")
 	if err != nil {
 		s.addonError(w, r, err)
 		return
@@ -352,7 +409,7 @@ func (s *Server) addonInstall(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnprocessableEntity, fmt.Sprintf("This version is for %s, not for this server.", strings.Join(ver.Loaders, ", ")))
 		return
 	}
-	list, err := s.installed(ctx, v, rt, p, false)
+	list, err := s.installed(ctx, v, rt, p, false, false)
 	if err != nil {
 		s.addonError(w, r, err)
 		return

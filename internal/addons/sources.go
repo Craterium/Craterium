@@ -100,6 +100,40 @@ func Latest(list []Version) *Version {
 	return pick
 }
 
+// channelRank orders release channels: 0 release, 1 beta (and unknown
+// Hangar channels), 2 alpha, snapshot and dev builds.
+func channelRank(channel string) int {
+	switch c := strings.ToLower(channel); {
+	case c == "" || isRelease(c):
+		return 0
+	case c == "alpha" || c == "snapshot" || c == "snapshots" || c == "dev" || c == "nightly":
+		return 2
+	default:
+		return 1
+	}
+}
+
+// UpdateAllowed reports whether a version on channel may be offered as an
+// update of an installed version on installed (Modrinth version_type or a
+// Hangar channel; "" = unknown, treated as a release): releases for a
+// release, betas too for a beta, anything for an alpha, or anything when
+// prerelease is on.
+func UpdateAllowed(installed, channel string, prerelease bool) bool {
+	return prerelease || channelRank(channel) <= channelRank(installed)
+}
+
+// LatestUpdate picks the newest compatible version in list (newest first)
+// that UpdateAllowed for the installed channel; nil when none.
+func LatestUpdate(list []Version, installed string, prerelease bool) *Version {
+	for i := range list {
+		v := &list[i]
+		if v.Compatible && v.File != nil && v.File.External == "" && UpdateAllowed(installed, v.Channel, prerelease) {
+			return v
+		}
+	}
+	return nil
+}
+
 func isRelease(channel string) bool {
 	c := strings.ToLower(channel)
 	return c == "release" || c == "releases" || c == "stable"

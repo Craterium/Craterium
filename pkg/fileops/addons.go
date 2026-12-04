@@ -64,6 +64,10 @@ var UserAgent = "Craterium (+https://github.com/Craterium/Craterium)"
 
 type AddonScanParams struct {
 	Dir string `json:"dir"`
+	// Known is the previous scan the panel kept: a jar with the same name,
+	// size and modification time keeps its hashes instead of being read
+	// again. Agents before this field hash every jar.
+	Known []AddonJar `json:"known,omitempty"`
 }
 
 // AddonJar is one jar in plugins/ or mods/. Name is the file name on disk
@@ -131,7 +135,7 @@ func addonOp(ctx context.Context, root *os.Root, op string, raw []byte) (any, er
 		if err != nil {
 			return nil, err
 		}
-		return scanAddons(root, in.Dir)
+		return scanAddons(root, in.Dir, in.Known)
 	case OpAddonFetch:
 		in, err := decode[AddonFetchParams](raw)
 		if err != nil {
@@ -193,10 +197,16 @@ func addonJar(root *os.Root, dir, name string) error {
 	return nil
 }
 
-func scanAddons(root *os.Root, dir string) (AddonScan, error) {
+func scanAddons(root *os.Root, dir string, known []AddonJar) (AddonScan, error) {
 	res := AddonScan{Dir: dir, Jars: []AddonJar{}}
 	if err := checkAddonDir(dir); err != nil {
 		return res, err
+	}
+	prev := make(map[string]AddonJar, len(known))
+	for _, k := range known {
+		if k.SHA1 != "" && k.SHA256 != "" && k.SHA512 != "" {
+			prev[k.Name] = k
+		}
 	}
 	list, err := files.List(root, dir)
 	if errors.Is(err, files.ErrNotFound) {
@@ -212,6 +222,11 @@ func scanAddons(root *os.Root, dir string) (AddonScan, error) {
 		if len(res.Jars) == MaxAddonFiles {
 			res.Truncated = true
 			break
+		}
+		if k, ok := prev[e.Name]; ok && k.Size == e.Size && k.ModTime.Equal(e.ModTime) {
+			k.Enabled = !strings.HasSuffix(e.Name, disabledSuffix)
+			res.Jars = append(res.Jars, k) // unchanged since the last scan
+			continue
 		}
 		h, err := hashFile(root, e.Path)
 		if err != nil {

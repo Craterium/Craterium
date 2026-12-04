@@ -92,10 +92,31 @@
     }
   }
 
+  // updates from the installed version's channel (a release gets releases);
+  // the toggle offers betas and alphas too. Kept per browser.
+  let prerelease = $state(readPrerelease());
+  function readPrerelease() {
+    try {
+      return localStorage.getItem('crt-addons-prerelease') === '1';
+    } catch {
+      return false;
+    }
+  }
+  function setPrerelease(on: boolean) {
+    prerelease = on;
+    try {
+      if (on) localStorage.setItem('crt-addons-prerelease', '1');
+      else localStorage.removeItem('crt-addons-prerelease');
+    } catch {
+      // private mode: only for this page
+    }
+    loadList();
+  }
+
   async function loadList() {
     loadingList = true;
     try {
-      list = await get<InstalledList>(base + '/installed');
+      list = await get<InstalledList>(base + '/installed' + (prerelease ? '?prerelease=1' : ''));
       listError = '';
     } catch (e) {
       listError = message(e);
@@ -416,8 +437,12 @@
       </header>
       <p class="small muted">
         Jars in <code>{info.platform.dir}/</code>, matched by their hash against Modrinth (and the panel's own install records) to find updates.
-        Disabled ones are renamed to <code>.jar.disabled</code>.
+        Disabled ones are renamed to <code>.jar.disabled</code>. Updates come from the installed version's channel: a release is offered releases only.
       </p>
+      <label class="pre small">
+        <input type="checkbox" checked={prerelease} onchange={(e) => setPrerelease(e.currentTarget.checked)} />
+        <span>Offer beta and alpha versions as updates</span>
+      </label>
       {#if listError}<p class="error" role="alert"><Icon name="alert" size={24} /> {listError}</p>{/if}
       {#if list?.lookup_error}<p class="note small"><Icon name="alert" size={24} /> {list.lookup_error} Updates are not known right now.</p>{/if}
 
@@ -773,6 +798,16 @@
     text-decoration: underline;
   }
 
+  .pre {
+    display: inline-flex;
+    gap: var(--crt-space-2);
+    align-items: center;
+    justify-self: start;
+    cursor: pointer;
+  }
+  .pre input {
+    accent-color: var(--crt-accent);
+  }
   /* installed */
   .installed,
   .vlist,

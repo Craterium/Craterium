@@ -34,6 +34,18 @@ type fakeSites struct {
 	*httptest.Server
 	corrupt map[string]bool // version ids whose download does not match its hash
 	known   map[string]string
+	beta    bool // Chunky has a newer beta (BETA0001) than its newest release
+}
+
+// betaChunky is a beta of Chunky, newer than every release.
+func (f *fakeSites) betaChunky() map[string]any {
+	var list []map[string]any
+	json.Unmarshal(f.read("modrinth/versions_fALzjamp.json"), &list)
+	var v map[string]any
+	b, _ := json.Marshal(list[0])
+	json.Unmarshal(b, &v)
+	v["id"], v["version_number"], v["version_type"], v["date_published"] = "BETA0001", "1.6.0-beta.1", "beta", "2026-11-30T00:00:00Z"
+	return v
 }
 
 const fixtures = "../addons/testdata"
@@ -153,6 +165,9 @@ func (f *fakeSites) serve(w http.ResponseWriter, r *http.Request) {
 		var gv []string
 		json.Unmarshal([]byte(r.URL.Query().Get("game_versions")), &gv)
 		out := []map[string]any{}
+		if f.beta && id == "fALzjamp" {
+			list = append([]map[string]any{f.betaChunky()}, list...)
+		}
 		for _, x := range list {
 			if len(gv) == 0 || slices.ContainsFunc(x["game_versions"].([]any), func(g any) bool { return g == gv[0] }) {
 				out = append(out, f.modrinthVersion(x))
@@ -189,6 +204,9 @@ func (f *fakeSites) serve(w http.ResponseWriter, r *http.Request) {
 				var list []map[string]any
 				json.Unmarshal(f.read("modrinth/versions_fALzjamp.json"), &list)
 				m = list[0]
+				if f.beta {
+					m = f.betaChunky()
+				}
 			}
 			out[h] = f.modrinthVersion(m)
 		}
@@ -564,5 +582,31 @@ func TestAddonImageProxy(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != 401 {
 		t.Errorf("anonymous image: %d", res.StatusCode)
+	}
+}
+
+// Updates are offered from the installed version's channel or a more stable
+// one: a release gets the newest release even when a beta is newer, unless
+// pre-releases are asked for.
+func TestAddonsUpdateChannel(t *testing.T) {
+	fp, sites := newAddonPanel(t)
+	sites.beta = true
+	base := "/api/v1/servers/" + fp.id + "/addons"
+	var a installAnswer
+	if c := fp.admin.do("POST", base+"/install", map[string]string{"source": "modrinth", "project": "fALzjamp", "version": "P3y2MXnd"}, &a); c != 200 {
+		t.Fatalf("install chunky 1.4.40: %d %+v", c, a)
+	}
+	update := func(q string) *addonUpdate {
+		var a installAnswer
+		if c := fp.viewer.do("GET", base+"/installed"+q, nil, &a); c != 200 || len(a.Items) != 1 {
+			t.Fatalf("installed: %d %+v", c, a)
+		}
+		return a.Items[0].Update
+	}
+	if u := update(""); u == nil || u.Version != "1.5.66" {
+		t.Fatalf("release channel: %+v", u)
+	}
+	if u := update("?prerelease=1"); u == nil || u.VersionID != "BETA0001" {
+		t.Fatalf("with pre-releases: %+v", u)
 	}
 }
