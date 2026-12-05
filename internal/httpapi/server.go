@@ -160,6 +160,7 @@ func (s *Server) Handler() http.Handler {
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	r.Get("/readyz", s.readyz)
+	r.Get("/metrics", s.prometheus) // 404 unless [metrics] enabled
 	// resource packs for Minecraft clients (no sign-in; resourcepack.go)
 	r.Get("/rp/{id}/{file}", s.serveResourcePack)
 
