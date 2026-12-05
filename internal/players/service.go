@@ -35,6 +35,7 @@ type Service struct {
 	nodes  func(nodeID string) Runtime
 	log    *slog.Logger
 	Mojang *MojangAPI
+	Xbox   *XboxAPI // Bedrock gamertags (bedrock.go)
 	// online is the built-in proxy's list (nil when the proxy is off)
 	online func(serverID string) []gameproxy.OnlinePlayer
 
@@ -55,7 +56,7 @@ type listCache struct {
 
 func New(st *store.Store, nodes func(nodeID string) Runtime, log *slog.Logger) *Service {
 	return &Service{
-		st: st, nodes: nodes, log: log, Mojang: NewMojangAPI(),
+		st: st, nodes: nodes, log: log, Mojang: NewMojangAPI(), Xbox: NewXboxAPI(),
 		ReplyWait: 3 * time.Second, ListTTL: 10 * time.Second,
 		lists: map[string]*listCache{},
 	}
@@ -541,7 +542,13 @@ type Result struct {
 // Validate checks a change's values before anything happens.
 func (c *Change) Validate(now time.Time) error {
 	switch c.Action {
-	case "whitelist.add", "whitelist.remove", "op.add", "op.remove", "ban.add", "ban.remove", "kick":
+	case "whitelist.add", "whitelist.remove":
+		// Bedrock players have Floodgate's prefix; Apply checks it
+		c.Name = strings.TrimSpace(c.Name)
+		if !ValidName(c.Name) && !bedrockNameRe.MatchString(c.Name) {
+			return &Error{Status: statusUnprocessed, Message: "Player names are 3 to 16 letters, digits or underscores. Bedrock players: Floodgate's prefix and the gamertag, like .Steve_Builder."}
+		}
+	case "op.add", "op.remove", "ban.add", "ban.remove", "kick":
 		c.Name = strings.TrimSpace(c.Name)
 		if !ValidName(c.Name) {
 			return &Error{Status: statusUnprocessed, Message: "Player names are 3 to 16 letters, digits or underscores."}
@@ -603,6 +610,15 @@ func (s *Service) Apply(ctx context.Context, v *store.Server, c Change) (Result,
 				why = "The server is not running."
 			}
 			return Result{}, &Error{Status: statusConflict, Message: why}
+		}
+	}
+	if mode != "" && (c.Action == "whitelist.add" || c.Action == "whitelist.remove") {
+		tag, bedrock, err := bedrockTarget(ctx, rt, v, c.Name)
+		if err != nil {
+			return Result{}, err
+		}
+		if bedrock {
+			return s.applyBedrockWhitelist(ctx, rt, v, c, mode, tag)
 		}
 	}
 	switch mode {

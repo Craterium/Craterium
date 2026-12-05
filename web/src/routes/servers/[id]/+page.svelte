@@ -250,7 +250,7 @@
           <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
         </div>
       {:else if tab === 'players'}
-        <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} rights={server.rights} />
+        <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} rights={server.rights} bedrock={server.bedrock} />
       {:else if tab === 'files'}
         <FileManager serverID={server.id} running={isUp(server.state)} bind:openFile />
         {#if session.canOperate || server.rights.includes('sftp')}<SftpCard serverID={server.id} />{/if}

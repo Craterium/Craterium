@@ -350,7 +350,7 @@
 
   .content {
     padding: var(--crt-space-7) clamp(16px, 4vw, 56px);
-    max-width: 1280px;
+    max-width: 2400px;
     width: 100%;
     /* a grid item may not grow wider than the viewport because of wide content */
     min-width: 0;

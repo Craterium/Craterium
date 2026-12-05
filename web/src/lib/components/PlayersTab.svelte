@@ -21,7 +21,15 @@
   import Modal from '#lib/components/Modal.svelte';
   import PlayerHead from '#lib/components/PlayerHead.svelte';
 
-  let { serverID, serverState, kind, rights = [] }: { serverID: string; serverState: ServerState; kind: string; rights?: readonly Right[] } = $props();
+  let {
+    serverID,
+    serverState,
+    kind,
+    rights = [],
+    bedrock = false,
+  }: { serverID: string; serverState: ServerState; kind: string; rights?: readonly Right[]; /** Bedrock players (Floodgate) are on */ bedrock?: boolean } = $props();
+  // Floodgate's names: a punctuation prefix (default ".") and the gamertag, spaces as _
+  const bedrockName = (s: string) => /^[!-/:-@[-^`{-~]{1,3}[A-Za-z0-9_]{1,16}$/.test(s);
 
   let ov = $state<PlayersOverview | null>(null);
   let online = $state<OnlineList | null>(null);
@@ -144,11 +152,15 @@
 
   async function addWhitelist(e: SubmitEvent) {
     e.preventDefault();
-    if (!validName(wlName.trim())) {
-      error = 'Player names are 3 to 16 letters, digits or underscores.';
+    // a gamertag may be typed with spaces; Floodgate's Java name has underscores
+    const name = wlName.trim().replace(/ /g, '_');
+    if (!validName(name) && !(bedrock && bedrockName(name))) {
+      error = bedrock
+        ? 'Java names are 3 to 16 letters, digits or underscores. Bedrock players: Floodgate\'s prefix and the gamertag, like .Steve Builder.'
+        : 'Player names are 3 to 16 letters, digits or underscores.';
       return;
     }
-    await apply({ action: 'whitelist.add', name: wlName.trim() }, () => (wlName = ''));
+    await apply({ action: 'whitelist.add', name }, () => (wlName = ''));
   }
   async function addOp(e: SubmitEvent) {
     e.preventDefault();
@@ -285,11 +297,17 @@
         <form class="add" onsubmit={addWhitelist}>
           <label class="field grow">
             <span>Player name</span>
-            <input bind:value={wlName} maxlength="16" spellcheck="false" autocomplete="off" placeholder="Steve" />
+            <input bind:value={wlName} maxlength={bedrock ? 20 : 16} spellcheck="false" autocomplete="off" placeholder={bedrock ? 'Steve, or .Gamertag for Bedrock' : 'Steve'} />
           </label>
           <button class="btn btn--primary" disabled={busy || !wlName.trim()}><Icon name="player-add" /> Add</button>
         </form>
         {#if files && ov.uuid_mode !== 'offline'}<p class="hint">The panel looks the UUID up at Mojang (online mode).</p>{/if}
+        {#if bedrock}
+          <p class="hint">
+            Bedrock players: their gamertag with Floodgate's prefix, usually a dot (<code>.Steve Builder</code>). The panel finds
+            them through GeyserMC, which knows a gamertag once its player has joined any server through Geyser.
+          </p>
+        {/if}
       {/if}
       {#if ov.whitelist.length === 0}
         <p class="muted small">Nobody is on the whitelist.</p>
