@@ -135,6 +135,22 @@ else
   die "the Docker Compose plugin is missing (package docker-compose-plugin)"
 fi
 
+# Things that make the image download hang without a word (seen on desktop
+# Linux): a credential helper waiting for a keyring that never asks under
+# sudo, and Docker Desktop, whose containers cannot use the host network.
+CTX=$(docker context show 2>/dev/null || echo default)
+case "$CTX" in
+  default|"") ;;
+  *desktop*) say "warning: Docker context \"$CTX\" is Docker Desktop. The panel needs Docker Engine (host networking); install docker-ce, or run: docker context use default" ;;
+  *) say "note: using Docker context \"$CTX\"" ;;
+esac
+for cfg in "${HOME:-/root}/.docker/config.json" /root/.docker/config.json; do
+  if [ -f "$cfg" ] && grep -q '"credsStore"' "$cfg" 2>/dev/null; then
+    say "note: $cfg uses a credential helper (credsStore). If the download below hangs, that helper is waiting for a keyring; the image is public, so removing the credsStore line is safe"
+    break
+  fi
+done
+
 if [ -n "$UNINSTALL" ]; then
   [ -f "$DIR/docker-compose.yml" ] || die "no installation in $DIR"
   (cd "$DIR" && $COMPOSE down)
@@ -220,16 +236,35 @@ $URL_LINE
         max-file: "3"
 EOF
 
-say "pulling $IMAGE:$VERSION"
-if ! (cd "$DIR" && $COMPOSE pull -q); then
+# at most this long for the download and the start, so a stuck Docker never
+# leaves the installer spinning without an explanation
+LIMIT=
+command -v timeout >/dev/null 2>&1 && LIMIT="timeout 600"
+
+say "downloading $IMAGE:$VERSION (about 40 MB; usually under a minute)"
+rc=0
+# docker pull (not compose pull, which only spins): each layer shows its
+# downloaded/total MB, so a stalled download is visible
+$LIMIT docker pull "$IMAGE:$VERSION" || rc=$?
+if [ "$rc" -ne 0 ]; then
   if docker image inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
-    say "could not pull; using the $IMAGE:$VERSION image already on this machine"
+    say "could not download; using the $IMAGE:$VERSION image already on this machine"
+  elif [ "$rc" -eq 124 ]; then
+    die "the download did not finish in 10 minutes. Try it by hand to see the error: docker pull $IMAGE:$VERSION
+  Common causes: a Docker credential helper waiting for a keyring (remove \"credsStore\" from ~/.docker/config.json or /root/.docker/config.json),
+  broken IPv6 to ghcr.io (test: curl -6 -sI https://ghcr.io), or a proxy/firewall blocking ghcr.io and pkg-containers.githubusercontent.com"
   else
-    die "could not pull $IMAGE:$VERSION (no internet, or the image is not public yet)"
+    die "could not download $IMAGE:$VERSION (no internet, or ghcr.io is blocked); try: docker pull $IMAGE:$VERSION"
   fi
 fi
 say "starting the panel"
-(cd "$DIR" && $COMPOSE up -d)
+rc=0
+(cd "$DIR" && $LIMIT $COMPOSE up -d) || rc=$?
+if [ "$rc" -eq 124 ]; then
+  die "Docker did not start the container in 10 minutes; see: docker ps -a, and journalctl -u docker"
+elif [ "$rc" -ne 0 ]; then
+  die "Docker could not start the panel (exit $rc); the error is above"
+fi
 
 say "waiting for the panel"
 i=0
