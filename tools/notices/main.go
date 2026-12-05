@@ -33,7 +33,7 @@ var platforms = []string{"linux/amd64", "linux/arm64", "windows/amd64", "darwin/
 // clientRuntime are devDependencies whose runtime code the compiler inlines into the browser bundle.
 // Everything in package.json "dependencies" (and what they pull in) is added on top. Verify with
 // -bundle against a source-mapped build after upgrading SvelteKit or adding a dependency.
-var clientRuntime = []string{"svelte", "@sveltejs/kit", "devalue"}
+var clientRuntime = []string{"svelte", "@sveltejs/kit", "devalue", "clsx"}
 
 // assets are files in the web UI that are not npm packages.
 var assets = []component{
