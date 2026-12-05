@@ -94,6 +94,8 @@ type Server struct {
 	notifier  *notifier.Service // nil: notifications off (notifications.go)
 	notifyBus *notify.Bus
 	pma       *phpmyadmin.Service // nil without a local node (database.go)
+
+	uploads *uploadStore // chunked uploads (uploads.go)
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -118,6 +120,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		totpSetup:    &pendingTOTP{m: map[string]pendingSecret{}},
 		netw:         newNetworkState(),
 		heads:        players.NewHeads(),
+		uploads:      newUploadStore(cfg.Data.Dir),
 	}
 	s.playerSvc = s.newPlayers()
 	return s, nil
@@ -206,6 +209,11 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/notice/dismiss", s.dismissNotice)
 			})
 
+			// chunked uploads; the endpoint that uses one checks the rights (uploads.go)
+			r.Post("/uploads", s.startUpload)
+			r.Put("/uploads/{id}", s.putUploadChunk)
+			r.Delete("/uploads/{id}", s.deleteUpload)
+
 			r.Get("/software", s.software)
 			r.Get("/catalog/*", s.catalog)
 			r.Get("/servers", s.listServers)
@@ -241,7 +249,7 @@ func (s *Server) Handler() http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(s.need(store.RightFilesWrite))
 				r.Put("/servers/{id}/files/content", s.writeFile)
-				r.Post("/servers/{id}/files/upload", s.uploadFile)
+				r.With(s.stagedBody).Post("/servers/{id}/files/upload", s.uploadFile)
 				for _, a := range []string{"mkdir", "create", "rename", "delete", "extract", "compress"} {
 					r.Post("/servers/{id}/files/"+a, s.fileAction)
 				}
@@ -249,7 +257,7 @@ func (s *Server) Handler() http.Handler {
 			r.With(s.need(store.RightConfig)).Put("/servers/{id}/config/doc", s.putConfigDoc)
 			r.With(s.need(store.RightConfig)).Put("/servers/{id}/coc", s.putCoC)
 			r.Get("/servers/{id}/resource-pack", s.getResourcePack)
-			r.With(s.need(store.RightConfig)).Post("/servers/{id}/resource-pack", s.uploadResourcePack)
+			r.With(s.need(store.RightConfig), s.stagedBody).Post("/servers/{id}/resource-pack", s.uploadResourcePack)
 			r.With(s.need(store.RightConfig)).Delete("/servers/{id}/resource-pack", s.deleteResourcePack)
 			// SFTP login per server: the sftp right changes it; without it the
 			// answer says nothing about the login (sftp.go)

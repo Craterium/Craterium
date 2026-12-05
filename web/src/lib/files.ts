@@ -1,6 +1,7 @@
 // Files, config and Code of Conduct API for one server.
 
-import { ApiError, get, post, put } from './api.ts';
+import { get, post, put } from './api.ts';
+import { uploadFile, type Progress } from './upload.ts';
 
 export interface FileEntry {
   name: string;
@@ -122,30 +123,9 @@ export const files = (id: string) => {
   };
 };
 
-// upload streams one file as the raw request body. fetch has no upload progress,
-// so this uses XMLHttpRequest.
-function upload(url: string, file: Blob, onprogress?: (loaded: number, total: number) => void, signal?: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url);
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.setRequestHeader('Accept', 'application/json');
-    xhr.upload.onprogress = (e) => onprogress?.(e.loaded, e.lengthComputable ? e.total : file.size);
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) return resolve();
-      let detail = `Upload failed (${xhr.status}).`;
-      try {
-        detail = JSON.parse(xhr.responseText).detail ?? detail;
-      } catch {
-        // not JSON
-      }
-      reject(new ApiError(xhr.status, detail));
-    };
-    xhr.onerror = () => reject(new ApiError(0, 'The upload was interrupted.'));
-    xhr.onabort = () => reject(new ApiError(0, 'Upload cancelled.'));
-    signal?.addEventListener('abort', () => xhr.abort());
-    xhr.send(file);
-  });
+// a file goes up in 10 MB parts (upload.ts)
+function upload(url: string, file: Blob, onprogress?: Progress, signal?: AbortSignal) {
+  return uploadFile(url, file, onprogress, signal).then(() => undefined);
 }
 
 export const isArchive = (name: string) => /\.(zip|mrpack|tar|tar\.gz|tgz|tar\.zst|tzst)$/i.test(name);

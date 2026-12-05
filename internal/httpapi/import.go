@@ -41,7 +41,7 @@ var freeSpaceOf = backupfs.FreeSpace
 func (s *Server) importRoutes(r chi.Router) {
 	r.Get("/import", s.importOverview)
 	r.Post("/import/scan", s.importScan)
-	r.Post("/import/upload", s.importUpload)
+	r.With(s.stagedBody).Post("/import/upload", s.importUpload)
 	r.Delete("/import/upload/{upload}", s.importDiscard)
 	r.Post("/import", s.importServer)
 }

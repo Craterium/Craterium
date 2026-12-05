@@ -1,7 +1,7 @@
 // Importing existing servers: from Crafty Controller, a folder on the panel
 // host, or a zip. Mirrors pkg/importer and internal/httpapi/import.go.
 
-import { ApiError } from './api.ts';
+import { uploadFile } from './upload.ts';
 
 /** A server folder found on the panel host (or in an uploaded zip). */
 export interface Candidate {
@@ -119,30 +119,9 @@ export const softwares: { id: string; name: string; kind: 'server' | 'proxy' }[]
 export const softwareName = (id: string) => softwares.find((s) => s.id === id)?.name ?? (id || 'Unknown');
 
 /**
- * Uploads a zip with progress (fetch cannot report upload progress). Resolves
- * with the unpacked server; rejects with an ApiError like the api helpers.
+ * Uploads a zip in parts (see upload.ts) with progress. Resolves with the
+ * unpacked server; rejects with an ApiError like the api helpers.
  */
 export function uploadZip(file: File, onProgress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<UploadResult> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/v1/import/upload?name=' + encodeURIComponent(file.name));
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.setRequestHeader('Accept', 'application/json');
-    xhr.withCredentials = true;
-    xhr.upload.onprogress = (e) => onProgress(e.loaded, e.lengthComputable ? e.total : file.size);
-    xhr.onload = () => {
-      let data: any;
-      try {
-        data = JSON.parse(xhr.responseText);
-      } catch {
-        // not JSON
-      }
-      if (xhr.status >= 200 && xhr.status < 300) resolve(data as UploadResult);
-      else reject(new ApiError(xhr.status, data?.detail ?? `Upload failed (${xhr.status}).`));
-    };
-    xhr.onerror = () => reject(new ApiError(0, 'The upload was interrupted. Is the panel running?'));
-    xhr.onabort = () => reject(new ApiError(0, 'Upload cancelled.'));
-    signal?.addEventListener('abort', () => xhr.abort());
-    xhr.send(file);
-  });
+  return uploadFile<UploadResult>('/api/v1/import/upload?name=' + encodeURIComponent(file.name), file, onProgress, signal);
 }
