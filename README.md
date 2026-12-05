@@ -15,8 +15,10 @@ A self-hosted panel for running Minecraft servers on your own hardware.
 On a Linux server with Docker, one line that asks for the ports:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Craterium/Craterium/main/install.sh | sudo sh
+sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/Craterium/Craterium/main/install.sh)"
 ```
+
+Not `curl … | sudo sh`: sudo cannot pass your answers to a script that arrives through a pipe (depending on the sudo version it hangs at the first question or takes every default). With options instead of questions a pipe works: `curl … | sudo sh -s -- --port 8420 --game-port 25565`.
 
 Or download and read it first, then pass the options:
 
