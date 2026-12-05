@@ -261,14 +261,14 @@ func TestConfigAPI(t *testing.T) {
 	if c := fp.viewer.do("GET", base+"/config/doc?path=config/paper-global.yml", nil, &doc); c != 200 {
 		t.Fatalf("doc: %d", c)
 	}
-	if c := fp.viewer.do("PUT", base+"/config/doc", map[string]any{"path": "config/paper-global.yml", "values": map[string]any{"proxies.proxy-protocol": true}}, nil); c != 403 {
+	if c := fp.viewer.do("PUT", base+"/config/doc", map[string]any{"path": "config/paper-global.yml", "values": map[string]any{"watchdog.early-warning-delay": 15000}}, nil); c != 403 {
 		t.Fatalf("viewer config write: %d", c)
 	}
-	if c := fp.admin.do("PUT", base+"/config/doc", map[string]any{"path": "config/paper-global.yml", "values": map[string]any{"proxies.proxy-protocol": true}}, nil); c != 200 {
+	if c := fp.admin.do("PUT", base+"/config/doc", map[string]any{"path": "config/paper-global.yml", "values": map[string]any{"watchdog.early-warning-delay": 15000}}, nil); c != 200 {
 		t.Fatalf("config write: %d", c)
 	}
 	b, _ := os.ReadFile(filepath.Join(fp.dir, "config", "paper-global.yml"))
-	if string(b) != "# Paper\nproxies:\n  proxy-protocol: true\n\n# blank line above stays\nwatchdog:\n  early-warning-delay: 10000\n" {
+	if string(b) != "# Paper\nproxies:\n  proxy-protocol: false\n\n# blank line above stays\nwatchdog:\n  early-warning-delay: 15000\n" {
 		t.Fatalf("config file:\n%s", b)
 	}
 	var prob struct{ Detail string }
