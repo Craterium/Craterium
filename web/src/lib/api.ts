@@ -189,6 +189,8 @@ export interface Server {
   offline_motd: string;
   limbo_op_logs: boolean;
   limbo_watermark: boolean;
+  /** where players wait in the limbo: void, a small room, or the uploaded structure */
+  limbo_world: LimboWorld;
   java_preset: '' | 'aikar' | 'zgc' | 'velocity';
   java_extra: string;
   /** started when the panel starts */
@@ -223,6 +225,15 @@ export interface Server {
 }
 
 export type WakeMode = 'limbo' | 'hold' | 'kick';
+export type LimboWorld = 'void' | 'room' | 'custom';
+
+/** a server's custom limbo structure (GET /servers/{id}/limbo-structure) */
+export interface LimboStructure {
+  size: [number, number, number];
+  blocks: number;
+  bytes: number;
+  uploaded_at: string;
+}
 
 export interface IPBan {
   id: string;

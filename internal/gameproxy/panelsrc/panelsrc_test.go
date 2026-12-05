@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Craterium/Craterium/internal/gameproxy/limbo"
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/serverrt"
@@ -41,6 +42,7 @@ func TestSource(t *testing.T) {
 
 	key := []byte("ban key")
 	src := New(st, nodes.NewRegistry(node.ID, nodes.NewLocal(rt), nil), key, log)
+	src.DataDir = "/data"
 
 	tg, ok := src.Lookup("a.example.com")
 	if !ok || tg.ServerID != a.ID || tg.Dial == nil || tg.State != "stopped" || tg.WakeMode != store.WakeLimbo || tg.IdleMinutes != 30 || !tg.Installed {
@@ -87,6 +89,16 @@ func TestSource(t *testing.T) {
 	src.Invalidate()
 	if tg, _ := src.Get(a.ID); !tg.Sleep || tg.WakeMode != store.WakeKick || tg.IdleMinutes != 5 || tg.OfflineMOTD != "zzz" {
 		t.Errorf("after invalidate: %+v", tg)
+	}
+	if tg, _ := src.Get(a.ID); tg.LimboWorld != "void" || tg.LimboStructure != "" {
+		t.Errorf("limbo world %q %q", tg.LimboWorld, tg.LimboStructure)
+	}
+	if err := st.SetLimboWorld(ctx, a.ID, limbo.WorldCustom); err != nil {
+		t.Fatal(err)
+	}
+	src.Invalidate()
+	if tg, _ := src.Get(a.ID); tg.LimboWorld != "custom" || tg.LimboStructure != limbo.StructurePath("/data", a.ID) {
+		t.Errorf("custom limbo world %q %q", tg.LimboWorld, tg.LimboStructure)
 	}
 
 	cases := []struct {

@@ -1,7 +1,8 @@
 // Package limbo keeps a player connected while their sleeping server starts and
 // then moves them over with the Transfer packet (Minecraft 1.20.5+).
 //
-// Two places to wait: the void world (world.go), and for releases whose play
+// Two places to wait: the void world (world.go; per server it can be a small
+// room or an uploaded structure instead, worlds.go), and for releases whose play
 // packets were not checked yet, the waiting room: the player finishes the login
 // and stays in the configuration phase, which needs no world data. Keep-alives stop the client
 // from timing out, and from 1.21.6 a dialog shows the progress. Packet ids
@@ -27,6 +28,9 @@ import (
 type IDs struct {
 	Versions  string
 	Overworld int32 // index of minecraft:overworld in the recorded dimension_type registry
+	// the overworld's build range and the plains biome's registry index, for
+	// the room and custom worlds
+	MinY, Height, Plains int32
 	// login
 	LoginOK, LoginAck int32
 	// configuration
@@ -40,6 +44,8 @@ type IDs struct {
 	PlayKeepAlive, PlayKeepAliveAck, PlayTransfer          int32
 	PlayDisconnect, PlayTeleportAck, PlaySystemChat        int32
 	PlayTabList                                            int32
+	// chunks (room and custom worlds)
+	PlayChunk, PlayChunkCenter, PlayBatchStart, PlayBatchEnd int32
 }
 
 // maxClientPacket bounds what the limbo reads from a client (a plugin message
@@ -101,7 +107,7 @@ func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Hand
 	world := hasWorld(hs.Protocol)
 	if world {
 		_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
-		if err := enterWorld(w, br, hs.Protocol, ids); err != nil {
+		if err := enterWorld(w, br, hs.Protocol, ids, worldFor(hs.Protocol, ids, t)); err != nil {
 			return
 		}
 		_ = conn.SetDeadline(time.Time{})

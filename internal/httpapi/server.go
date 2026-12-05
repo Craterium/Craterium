@@ -335,6 +335,10 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/events", s.events)
 			// settings: some fields stay admin-only (updateServer)
 			r.With(s.need(store.RightSettings)).Patch("/servers/{id}", s.updateServer)
+			// the custom limbo world (limboworld.go)
+			r.Get("/servers/{id}/limbo-structure", s.getLimboStructure)
+			r.With(s.need(store.RightSettings), s.stagedBody).Post("/servers/{id}/limbo-structure", s.uploadLimboStructure)
+			r.With(s.need(store.RightSettings)).Delete("/servers/{id}/limbo-structure", s.deleteLimboStructure)
 			s.notifyRoutes(r)
 			s.databaseRoutes(r) // a server's own MariaDB, phpMyAdmin (database.go)
 

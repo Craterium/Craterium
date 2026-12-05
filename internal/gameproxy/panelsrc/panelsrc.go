@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/internal/gameproxy"
+	"github.com/Craterium/Craterium/internal/gameproxy/limbo"
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/serverrt"
@@ -32,6 +33,9 @@ type Source struct {
 
 	// CanStart refuses to wake a server (its disk quota); nil allows all.
 	CanStart func(ctx context.Context, v *store.Server) error
+	// DataDir is the panel's data dir, which holds the servers' custom limbo
+	// structures (limbo.StructurePath).
+	DataDir string
 
 	mu        sync.Mutex
 	loaded    time.Time
@@ -147,6 +151,10 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 		OfflineMOTD: v.OfflineMOTD,
 		Bedrock:     v.Bedrock,
 		Watermark:   v.LimboWatermark,
+		LimboWorld:  v.LimboWorld,
+	}
+	if v.LimboWorld == limbo.WorldCustom && s.DataDir != "" {
+		t.LimboStructure = limbo.StructurePath(s.DataDir, v.ID)
 	}
 	rt := s.nodes.For(v.NodeID)
 	if rt == nil {

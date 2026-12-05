@@ -18,6 +18,7 @@ type (
 	nbtByte   int8
 	nbtInt    int32
 	nbtList   []nbtCompound
+	nbtLongs  []int64
 	nbtEntry  struct {
 		name string
 		val  nbtTag
@@ -32,8 +33,16 @@ func (v nbtInt) put(b []byte) []byte    { return binary.BigEndian.AppendUint32(b
 func (nbtString) id() byte              { return 8 }
 func (v nbtString) put(b []byte) []byte { return putMUTF8(b, string(v)) }
 func (nbtList) id() byte                { return 9 }
-func (nbtCompound) id() byte            { return 10 }
-func (c nbtCompound) root() []byte      { return c.put([]byte{c.id()}) }
+func (nbtLongs) id() byte               { return 12 }
+func (v nbtLongs) put(b []byte) []byte {
+	b = binary.BigEndian.AppendUint32(b, uint32(len(v)))
+	for _, l := range v {
+		b = binary.BigEndian.AppendUint64(b, uint64(l))
+	}
+	return b
+}
+func (nbtCompound) id() byte       { return 10 }
+func (c nbtCompound) root() []byte { return c.put([]byte{c.id()}) }
 func (l nbtList) put(b []byte) []byte {
 	if len(l) == 0 {
 		b = append(b, 0) // TAG_End list

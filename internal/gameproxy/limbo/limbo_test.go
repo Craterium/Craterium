@@ -243,13 +243,13 @@ func TestVoidWorld(t *testing.T) {
 func TestLoginPayloadLayouts(t *testing.T) {
 	// lengths follow the layout changes: +sea level in 768, +online mode in 776,
 	// varint game modes in 777 (3 and 0 encode in one byte each, like the old bytes)
-	base := len(loginPayload(767, 0))
+	base := len(loginPayload(767, 0, gameModeSpectator))
 	for proto, extra := range map[int32]int{768: 1, 775: 1, 776: 2, 777: 2} {
-		if got := len(loginPayload(proto, 0)) - base; got != extra {
+		if got := len(loginPayload(proto, 0, gameModeSpectator)) - base; got != extra {
 			t.Errorf("%d: %d bytes more than 767, want %d", proto, got, extra)
 		}
 	}
-	if b := loginPayload(777, 0); !bytes.Contains(b, []byte{3, 0, 0, 1, 0}) {
+	if b := loginPayload(777, 0, gameModeSpectator); !bytes.Contains(b, []byte{3, 0, 0, 1, 0}) {
 		t.Errorf("777 game modes: % x", b)
 	}
 	if n := len(positionPayload(767, 0, 0, 0)); n != 3*8+2*4+1+1 {

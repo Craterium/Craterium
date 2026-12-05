@@ -46,6 +46,9 @@ type Server struct {
 	LimboOpLogs bool `json:"limbo_op_logs"`
 	// LimboWatermark shows "craterium.app" in the limbo.
 	LimboWatermark bool `json:"limbo_watermark"`
+	// LimboWorld is where players wait in the limbo: void, room or custom (the
+	// structure uploaded for the server).
+	LimboWorld string `json:"limbo_world"`
 	// Docker runtime: CPU limit in cores (0 = unlimited), image override ("" =
 	// Craterium's image for JavaMajor), relaxed hardening.
 	CPULimit      float64 `json:"cpu_limit"`
@@ -73,14 +76,14 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, limbo_watermark, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, limbo_watermark, limbo_world, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	var extra string
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.LimboWatermark, &v.JavaPreset, &v.JavaExtra, &v.DiskQuotaMB, &v.DiskStopMinutes, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.LimboWatermark, &v.LimboWorld, &v.JavaPreset, &v.JavaExtra, &v.DiskQuotaMB, &v.DiskStopMinutes, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -184,6 +187,11 @@ func (s *Store) SetBedrock(ctx context.Context, id string, on bool) error {
 func (s *Store) UpdateServerSleep(ctx context.Context, id string, sleep bool, wakeMode string, idleMinutes int, offlineMOTD string, limboOpLogs, limboWatermark bool) error {
 	return s.execOne(ctx, `UPDATE servers SET sleep = ?, wake_mode = ?, idle_minutes = ?, offline_motd = ?, limbo_op_logs = ?, limbo_watermark = ?, updated_at = ? WHERE id = ?`,
 		sleep, wakeMode, idleMinutes, offlineMOTD, limboOpLogs, limboWatermark, now(), id)
+}
+
+// SetLimboWorld saves where players wait in the limbo (void, room, custom).
+func (s *Store) SetLimboWorld(ctx context.Context, id, world string) error {
+	return s.execOne(ctx, `UPDATE servers SET limbo_world = ?, updated_at = ? WHERE id = ?`, world, now(), id)
 }
 
 func (s *Store) DeleteServer(ctx context.Context, id string) error {

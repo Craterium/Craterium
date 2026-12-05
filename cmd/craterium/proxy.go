@@ -32,6 +32,7 @@ func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *ht
 		return 0, err
 	}
 	src := panelsrc.New(st, srv.Nodes(), key, log)
+	src.DataDir = cfg.Data.Dir
 	if q := srv.Quota(); q != nil {
 		src.CanStart = q.CheckStart
 	}

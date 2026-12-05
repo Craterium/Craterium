@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { patch, message, type Server, type WakeMode } from '#lib/api.ts';
+  import { get, del, patch, message, ApiError, type Server, type WakeMode, type LimboWorld, type LimboStructure } from '#lib/api.ts';
+  import { uploadFile } from '#lib/upload.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import MotdPreview from '#lib/components/MotdPreview.svelte';
@@ -13,6 +14,7 @@
   let motd = $state('');
   let opLogs = $state(true);
   let mark = $state(true);
+  let world = $state<LimboWorld>('void');
   let busy = $state(false);
   let saved = $state(false);
   let error = $state('');
@@ -26,6 +28,8 @@
     motd = server.offline_motd;
     opLogs = server.limbo_op_logs;
     mark = server.limbo_watermark;
+    world = server.limbo_world ?? 'void';
+    structure = undefined;
   });
 
   const proxyOff = $derived(server.players < 0);
@@ -33,7 +37,7 @@
   // (gameproxy.LimboUnsupported); the proxy holds those players instead
   const noLimbo = $derived(server.software === 'forge' || server.software === 'neoforge');
   const loaderName = $derived(server.software === 'forge' ? 'Forge' : 'NeoForge');
-  const dirty = $derived(sleep !== server.sleep || wake !== server.wake_mode || idle !== server.idle_minutes || motd !== server.offline_motd || opLogs !== server.limbo_op_logs || mark !== server.limbo_watermark);
+  const dirty = $derived(sleep !== server.sleep || wake !== server.wake_mode || idle !== server.idle_minutes || motd !== server.offline_motd || opLogs !== server.limbo_op_logs || mark !== server.limbo_watermark || world !== (server.limbo_world ?? 'void'));
   const defaultMotd = $derived(sleep ? `&7${server.name} is sleeping.\n&aJoin to wake it up.` : `&c${server.name} is offline.`);
 
   const modes: { id: WakeMode; label: string; text: string }[] = [
@@ -46,12 +50,61 @@
     { id: 'kick', label: 'Kick', text: 'Players are disconnected with "starting, join again in a moment" and rejoin by hand.' },
   ];
 
+  const limboOn = $derived(wake === 'limbo' && !noLimbo);
+  const worlds: { id: LimboWorld; label: string; text: string }[] = [
+    { id: 'void', label: 'Void', text: 'An empty sky. Players float as spectators.' },
+    { id: 'room', label: 'Small room', text: 'A stone-brick room with windows and lanterns. Players stand on its floor.' },
+    { id: 'custom', label: 'Your structure', text: 'Upload a build of up to 48×48×48 blocks. Players stand in the middle of it.' },
+  ];
+
+  // the uploaded structure: undefined while unknown, null when there is none
+  let structure = $state<LimboStructure | null | undefined>(undefined);
+  let uploading = $state(false);
+  let uploadError = $state('');
+  let fileInput = $state<HTMLInputElement>();
+  $effect(() => {
+    if (world !== 'custom' || structure !== undefined) return;
+    const id = server.id;
+    get<LimboStructure>(`/servers/${id}/limbo-structure`)
+      .then((s) => id === server.id && (structure = s))
+      .catch((err) => {
+        if (id !== server.id) return;
+        structure = null;
+        if (!(err instanceof ApiError && err.status === 404)) uploadError = message(err);
+      });
+  });
+
+  async function uploadStructure() {
+    const file = fileInput?.files?.[0];
+    if (!file) return;
+    uploading = true;
+    uploadError = '';
+    try {
+      structure = await uploadFile<LimboStructure>(`/api/v1/servers/${server.id}/limbo-structure`, file);
+    } catch (err) {
+      uploadError = message(err);
+    } finally {
+      uploading = false;
+      if (fileInput) fileInput.value = '';
+    }
+  }
+
+  async function removeStructure() {
+    uploadError = '';
+    try {
+      await del(`/servers/${server.id}/limbo-structure`);
+      structure = null;
+    } catch (err) {
+      uploadError = message(err);
+    }
+  }
+
   async function save(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
     error = '';
     try {
-      const s = await patch<Server>('/servers/' + server.id, { sleep, wake_mode: wake, idle_minutes: idle, offline_motd: motd, limbo_op_logs: opLogs, limbo_watermark: mark });
+      const s = await patch<Server>('/servers/' + server.id, { sleep, wake_mode: wake, idle_minutes: idle, offline_motd: motd, limbo_op_logs: opLogs, limbo_watermark: mark, limbo_world: world });
       onsaved(s);
       saved = true;
       setTimeout(() => (saved = false), 2000);
@@ -121,6 +174,49 @@
         <span class="hint block">A small line in the tab list and the waiting dialog.</span>
       </span>
     </label>
+
+    {#if !noLimbo}
+      <div class="field" class:off={!limboOn} role="radiogroup" aria-label="Where players wait in the limbo">
+        <span>Where players wait</span>
+        <div class="worlds">
+          {#each worlds as m (m.id)}
+            <label class="mode" class:on={world === m.id}>
+              <input type="radio" name="limbo-world" value={m.id} bind:group={world} disabled={!limboOn} />
+              <span>
+                <strong>{m.label}</strong>
+                <span class="hint block">{m.text}</span>
+              </span>
+            </label>
+          {/each}
+        </div>
+        <span class="hint"
+          >On Minecraft 1.20.5 and newer. Players stand in the room or your structure in adventure mode; if a structure cannot be shown, they wait in the void.</span
+        >
+      </div>
+
+      {#if world === 'custom' && limboOn}
+        <div class="field structure">
+          <span>Structure</span>
+          {#if structure}
+            <p class="small">
+              <Icon name="check" />
+              {structure.size.join(' × ')} blocks, {structure.blocks.toLocaleString()} placed. Uploaded {new Date(structure.uploaded_at).toLocaleString()}.
+            </p>
+          {:else if structure === null}
+            <p class="small warn"><Icon name="info" /> Nothing uploaded yet: players wait in the void until you upload a structure.</p>
+          {/if}
+          <div class="row">
+            <input type="file" accept=".nbt,.schem" bind:this={fileInput} onchange={uploadStructure} disabled={uploading} aria-label="Structure file" />
+            {#if structure}<button type="button" class="btn" onclick={removeStructure} disabled={uploading}>Remove</button>{/if}
+          </div>
+          <span class="hint"
+            >A <code>.nbt</code> saved with a structure block, or a Sponge <code>.schem</code> (WorldEdit <code>//schem save</code>). Up to 48 blocks on each side and
+            2 MB. Only blocks are shown: sign texts, chest contents and entities are left out, and blocks a player's version does not know become stone.</span
+          >
+          {#if uploadError}<p class="error small" role="alert"><Icon name="alert" /> {uploadError}</p>{/if}
+        </div>
+      {/if}
+    {/if}
   </fieldset>
 
   <label class="field">
@@ -159,8 +255,26 @@
   fieldset:disabled {
     opacity: 0.5;
   }
-  .toggle.off {
+  .toggle.off,
+  .field.off {
     opacity: 0.5;
+  }
+  .worlds {
+    display: grid;
+    gap: var(--crt-space-2);
+  }
+  .structure p {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+  }
+  .structure .warn {
+    color: var(--crt-status-warning);
+  }
+  .structure input[type='file'] {
+    min-width: 0;
+    max-width: 100%;
   }
   .mins {
     width: 96px;

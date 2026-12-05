@@ -3,9 +3,11 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -21,6 +23,16 @@ import (
 type recording struct {
 	Frames    [][]byte // [varint id][payload], in order
 	Overworld int      // index of minecraft:overworld in dimension_type
+	// the overworld's build range, for the room and custom limbo worlds
+	MinY, Height int
+	Plains       int // index of minecraft:plains in worldgen/biome
+
+	// from the play phase, to check the limbo's chunk encoder against
+	// (testdata/vanilla_chunk_<protocol>.bin.gz): the payload of the
+	// level_chunk_with_light the server sent for the player's chunk, and the
+	// order of the play packets up to the first chunk batch
+	Chunk   []byte
+	PlaySeq []int
 }
 
 // record runs the release's vanilla server and joins it once.
@@ -126,7 +138,7 @@ func join(port int, protocol int32, x ids) (*recording, error) {
 	}
 	send(x.LoginAck, nil)
 
-	rec := &recording{Overworld: -1}
+	rec := &recording{Overworld: -1, Plains: -1}
 	for {
 		id, payload, err := readPacket(br)
 		if err != nil {
@@ -138,8 +150,8 @@ func join(port int, protocol int32, x ids) (*recording, error) {
 		case x.RegistryData, x.Tags, x.Features:
 			rec.Frames = append(rec.Frames, append(appendVarInt(nil, int32(id)), payload...))
 			if id == x.RegistryData {
-				if i, ok := overworldIndex(payload); ok {
-					rec.Overworld = i
+				if err := registryInfo(payload, rec); err != nil {
+					return nil, err
 				}
 			}
 		case x.KeepAlive:
@@ -147,8 +159,15 @@ func join(port int, protocol int32, x ids) (*recording, error) {
 		case x.Ping:
 			send(x.Pong, payload)
 		case x.Finish:
-			if rec.Overworld < 0 {
+			if rec.Overworld < 0 || rec.Height <= 0 {
 				return nil, errors.New("no overworld dimension type")
+			}
+			if rec.Plains < 0 {
+				return nil, errors.New("no plains biome")
+			}
+			send(x.FinishAck, nil)
+			if err := recordPlay(c, br, protocol, x, rec); err != nil {
+				return nil, fmt.Errorf("play: %w", err)
 			}
 			return rec, nil
 		case x.Disconnect:
@@ -157,131 +176,196 @@ func join(port int, protocol int32, x ids) (*recording, error) {
 	}
 }
 
-// overworldIndex finds minecraft:overworld in a dimension_type registry_data payload.
-func overworldIndex(p []byte) (int, bool) {
+// registryInfo notes the overworld's index and build range from the
+// dimension_type registry and the plains biome's index from worldgen/biome.
+func registryInfo(p []byte, rec *recording) error {
 	r := bytes.NewReader(p)
 	reg, err := readString(r)
-	if err != nil || reg != "minecraft:dimension_type" {
-		return 0, false
+	if err != nil || reg != "minecraft:dimension_type" && reg != "minecraft:worldgen/biome" {
+		return nil
 	}
 	n, err := readVarInt(r)
 	if err != nil {
-		return 0, false
+		return err
 	}
 	for i := 0; i < int(n); i++ {
 		key, err := readString(r)
 		if err != nil {
-			return 0, false
+			return err
 		}
-		if key == "minecraft:overworld" {
-			return i, true
-		}
+		var data map[string]any
 		if has, _ := r.ReadByte(); has != 0 {
-			if err := skipNBT(r, 10); err != nil { // network NBT: unnamed root compound
-				return 0, false
+			if t, err := r.ReadByte(); err != nil || t != 10 { // network NBT: unnamed root compound
+				return fmt.Errorf("%s: %s is not a compound", reg, key)
 			}
+			v, err := readNBT(r, 10, 0)
+			if err != nil {
+				return fmt.Errorf("%s: %s: %w", reg, key, err)
+			}
+			data = v.(map[string]any)
+		}
+		switch {
+		case reg == "minecraft:worldgen/biome" && key == "minecraft:plains":
+			rec.Plains = i
+		case reg == "minecraft:dimension_type" && key == "minecraft:overworld":
+			rec.Overworld = i
+			minY, ok1 := data["min_y"].(int32)
+			height, ok2 := data["height"].(int32)
+			if !ok1 || !ok2 || height <= 0 || height%16 != 0 || minY%16 != 0 {
+				return fmt.Errorf("overworld: min_y %v, height %v", data["min_y"], data["height"])
+			}
+			rec.MinY, rec.Height = int(minY), int(height)
 		}
 	}
-	return 0, false
+	return nil
 }
 
-// skipNBT skips one tag payload of type t.
-func skipNBT(r *bytes.Reader, t byte) error {
-	n := func(k int64) error { _, err := r.Seek(k, io.SeekCurrent); return err }
-	u16 := func() (int, error) {
-		var b [2]byte
-		_, err := io.ReadFull(r, b[:])
-		return int(b[0])<<8 | int(b[1]), err
+// recordPlay follows the play phase until the server sent its first chunk
+// batch and keeps the chunk the player stands in.
+func recordPlay(c net.Conn, br *bufio.Reader, protocol int32, x ids, rec *recording) error {
+	send := func(id int, payload []byte) {
+		c.Write(frame(id, payload))
 	}
-	i32 := func() (int, error) {
-		var b [4]byte
-		_, err := io.ReadFull(r, b[:])
-		return int(int32(uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3]))), err
-	}
-	if t == 10 {
-		// the root type byte comes first
-		if b, err := r.ReadByte(); err != nil || b != 10 {
-			return errors.New("not a compound")
+	var chunks [][]byte
+	px, pz, havePos := 0, 0, false
+	for {
+		id, payload, err := readPacket(br)
+		if err != nil {
+			return err
 		}
-		return skipCompound(r)
+		if len(rec.PlaySeq) < 200 {
+			rec.PlaySeq = append(rec.PlaySeq, id)
+		}
+		switch id {
+		case x.PlayKeepAlive:
+			send(x.PlayKeepAliveAck, payload)
+		case x.PlayPosition:
+			// the teleport is not acknowledged (26.3 changed that packet); the
+			// server sends the first chunks anyway
+			r := bytes.NewReader(payload)
+			if protocol >= 768 {
+				readVarInt(r) // teleport id
+			}
+			var f [3]float64
+			for i := range f {
+				var b [8]byte
+				io.ReadFull(r, b[:])
+				f[i] = math.Float64frombits(binary.BigEndian.Uint64(b[:]))
+			}
+			px, pz, havePos = int(math.Floor(f[0]))>>4, int(math.Floor(f[2]))>>4, true
+		case x.PlayChunk:
+			chunks = append(chunks, payload)
+		case x.PlayBatchEnd:
+			if !havePos {
+				return errors.New("no player position before the first chunk batch")
+			}
+			for _, ch := range chunks {
+				if len(ch) >= 8 && int(int32(binary.BigEndian.Uint32(ch))) == px && int(int32(binary.BigEndian.Uint32(ch[4:]))) == pz {
+					rec.Chunk = ch
+					return nil
+				}
+			}
+			return fmt.Errorf("the first batch (%d chunks) has no chunk at %d,%d", len(chunks), px, pz)
+		case x.PlayDisconnect:
+			return fmt.Errorf("disconnected: %q", payload)
+		}
+	}
+}
+
+// readNBT reads one tag payload of type t (lists and compounds as []any and
+// map[string]any; arrays are skipped).
+func readNBT(r *bytes.Reader, t byte, depth int) (any, error) {
+	if depth > 64 {
+		return nil, errors.New("NBT nested too deep")
+	}
+	var b [8]byte
+	read := func(n int) ([]byte, error) {
+		_, err := io.ReadFull(r, b[:n])
+		return b[:n], err
 	}
 	switch t {
 	case 1:
-		return n(1)
+		v, err := r.ReadByte()
+		return int8(v), err
 	case 2:
-		return n(2)
-	case 3, 5:
-		return n(4)
-	case 4, 6:
-		return n(8)
-	case 7:
-		l, err := i32()
-		if err != nil {
-			return err
-		}
-		return n(int64(l))
+		v, err := read(2)
+		return int16(binary.BigEndian.Uint16(v)), err
+	case 3:
+		v, err := read(4)
+		return int32(binary.BigEndian.Uint32(v)), err
+	case 4:
+		v, err := read(8)
+		return int64(binary.BigEndian.Uint64(v)), err
+	case 5:
+		v, err := read(4)
+		return math.Float32frombits(binary.BigEndian.Uint32(v)), err
+	case 6:
+		v, err := read(8)
+		return math.Float64frombits(binary.BigEndian.Uint64(v)), err
 	case 8:
-		l, err := u16()
+		v, err := read(2)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return n(int64(l))
+		s := make([]byte, binary.BigEndian.Uint16(v))
+		_, err = io.ReadFull(r, s)
+		return string(s), err
 	case 9:
 		et, err := r.ReadByte()
 		if err != nil {
-			return err
+			return nil, err
 		}
-		l, err := i32()
+		v, err := read(4)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for i := 0; i < l; i++ {
-			if et == 10 {
-				if err := skipCompound(r); err != nil {
-					return err
-				}
-			} else if err := skipNBT(r, et); err != nil {
-				return err
+		n := int(int32(binary.BigEndian.Uint32(v)))
+		if n < 0 || n > r.Len() {
+			return nil, errors.New("bad list length")
+		}
+		out := make([]any, 0, n)
+		for i := 0; i < n; i++ {
+			e, err := readNBT(r, et, depth+1)
+			if err != nil {
+				return nil, err
 			}
+			out = append(out, e)
 		}
-		return nil
-	case 11:
-		l, err := i32()
+		return out, nil
+	case 10:
+		m := map[string]any{}
+		for {
+			et, err := r.ReadByte()
+			if err != nil {
+				return nil, err
+			}
+			if et == 0 {
+				return m, nil
+			}
+			name, err := readNBT(r, 8, depth)
+			if err != nil {
+				return nil, err
+			}
+			v, err := readNBT(r, et, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			m[name.(string)] = v
+		}
+	case 7, 11, 12:
+		v, err := read(4)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return n(int64(l) * 4)
-	case 12:
-		l, err := i32()
-		if err != nil {
-			return err
+		n := int64(int32(binary.BigEndian.Uint32(v)))
+		size := map[byte]int64{7: 1, 11: 4, 12: 8}[t]
+		if n < 0 || n*size > int64(r.Len()) {
+			return nil, errors.New("bad array length")
 		}
-		return n(int64(l) * 8)
+		_, err = r.Seek(n*size, io.SeekCurrent)
+		return nil, err
 	}
-	return fmt.Errorf("unknown NBT tag %d", t)
-}
-
-func skipCompound(r *bytes.Reader) error {
-	for {
-		t, err := r.ReadByte()
-		if err != nil {
-			return err
-		}
-		if t == 0 {
-			return nil
-		}
-		if err := skipNBT(r, 8); err != nil { // the name
-			return err
-		}
-		if t == 10 {
-			err = skipCompound(r)
-		} else {
-			err = skipNBT(r, t)
-		}
-		if err != nil {
-			return err
-		}
-	}
+	return nil, fmt.Errorf("unknown NBT tag %d", t)
 }
 
 // ---- wire helpers ----

@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Craterium/Craterium/internal/gameproxy/limbo"
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/store"
@@ -394,6 +396,7 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		OfflineMOTD    *string `json:"offline_motd"`
 		LimboOpLogs    *bool   `json:"limbo_op_logs"`
 		LimboWatermark *bool   `json:"limbo_watermark"`
+		LimboWorld     *string `json:"limbo_world"`
 		Autostart      *bool   `json:"autostart"`
 		// DefaultServer makes this the proxy's default server (false: no default)
 		DefaultServer *bool `json:"default_server"`
@@ -475,6 +478,14 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.LimboOpLogs != nil {
 		opLogs = *in.LimboOpLogs
+	}
+	limboWorld := v.LimboWorld
+	if in.LimboWorld != nil {
+		limboWorld = *in.LimboWorld
+		if limboWorld != limbo.WorldVoid && limboWorld != limbo.WorldRoom && limboWorld != limbo.WorldCustom {
+			problem(w, http.StatusUnprocessableEntity, "The limbo world must be void, room or custom.")
+			return
+		}
 	}
 	if in.Sleep != nil {
 		sleep = *in.Sleep
@@ -585,6 +596,12 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if limboWorld != v.LimboWorld {
+		if err := s.store.SetLimboWorld(r.Context(), v.ID, limboWorld); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
 	if in.DefaultServer != nil {
 		cur := s.defaultServer()
 		next := cur
@@ -647,6 +664,7 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 		// best effort: the records go with the server either way
 		s.removeServerDatabase(r.Context(), v)
 		s.removePack(v.ID)
+		_ = os.Remove(limbo.StructurePath(s.cfg.Data.Dir, v.ID))
 		if s.bk != nil {
 			if err := s.bk.DeleteServer(r.Context(), v); err != nil {
 				s.log.Warn("delete backups of deleted server", "server", v.ID, "err", err)

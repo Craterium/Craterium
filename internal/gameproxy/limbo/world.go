@@ -81,8 +81,10 @@ func hasWorld(protocol int32) bool {
 }
 
 // enterWorld finishes the configuration phase with the recorded registries and
-// spawns the player. It returns once the client is in the play phase.
-func enterWorld(w *writer, br *bufio.Reader, protocol int32, ids IDs) error {
+// spawns the player: in the void as a spectator, or with world (room and
+// custom) standing in it in adventure mode. It returns once the client is in
+// the play phase.
+func enterWorld(w *writer, br *bufio.Reader, protocol int32, ids IDs, world *builtWorld) error {
 	frames, err := configFrames(protocol)
 	if err != nil {
 		return err
@@ -101,7 +103,17 @@ func enterWorld(w *writer, br *bufio.Reader, protocol int32, ids IDs) error {
 		}
 		switch p.ID {
 		case ids.FinishAck:
-			w.send(ids.PlayLogin, loginPayload(protocol, ids.Overworld))
+			if world != nil {
+				// the vanilla server's order: position, chunk loading start, chunks
+				w.send(ids.PlayLogin, loginPayload(protocol, ids.Overworld, gameModeAdventure))
+				w.send(ids.PlayPosition, positionPayload(protocol, world.x, world.y, world.z))
+				w.send(ids.PlayGameEvent, gameEvent(13, 0))
+				for _, f := range world.frames {
+					w.raw(f)
+				}
+				return w.err
+			}
+			w.send(ids.PlayLogin, loginPayload(protocol, ids.Overworld, gameModeSpectator))
 			// "level chunks load start": the client checks the player's position from now on
 			w.send(ids.PlayGameEvent, gameEvent(13, 0))
 			w.send(ids.PlayPosition, positionPayload(protocol, 0.5, 400, 0.5))
@@ -117,7 +129,12 @@ func gameEvent(event byte, value float32) []byte {
 	return binary.BigEndian.AppendUint32([]byte{event}, math.Float32bits(value))
 }
 
-func loginPayload(protocol int32, overworld int32) []byte {
+const (
+	gameModeAdventure = 2
+	gameModeSpectator = 3
+)
+
+func loginPayload(protocol int32, overworld int32, gameMode byte) []byte {
 	b := binary.BigEndian.AppendUint32(nil, 1) // entity id
 	b = append(b, 0)                           // not hardcore
 	b = gameproxy.AppendVarInt(b, 1)
@@ -131,10 +148,10 @@ func loginPayload(protocol int32, overworld int32) []byte {
 	b = gameproxy.AppendString(b, "minecraft:overworld")
 	b = binary.BigEndian.AppendUint64(b, 0) // hashed seed
 	if protocol >= 777 {
-		b = gameproxy.AppendVarInt(b, 3) // spectator
+		b = gameproxy.AppendVarInt(b, int32(gameMode))
 		b = gameproxy.AppendVarInt(b, 0) // no previous game mode (optional: 0 = none)
 	} else {
-		b = append(b, 3, 0xFF) // spectator, previous -1
+		b = append(b, gameMode, 0xFF) // previous -1
 	}
 	b = append(b, 0, 1, 0)           // not debug, flat, no death location
 	b = gameproxy.AppendVarInt(b, 0) // portal cooldown

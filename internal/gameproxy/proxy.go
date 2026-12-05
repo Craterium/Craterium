@@ -47,6 +47,10 @@ type Target struct {
 	Console OpConsole
 	// Watermark shows "craterium.app" in the limbo.
 	Watermark bool
+	// LimboWorld is where players wait in the limbo: "void" (also ""), "room"
+	// (a small built room) or "custom": the structure file at LimboStructure.
+	LimboWorld     string
+	LimboStructure string
 	// Access is the server's whitelist; only players on it (or operators) may
 	// wake the server while it is on. nil: anyone may.
 	Access Access

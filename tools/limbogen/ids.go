@@ -48,6 +48,11 @@ type ids struct {
 	PlayTeleportAck  int `p:"play/serverbound/accept_teleportation"`
 	PlaySystemChat   int `p:"play/clientbound/system_chat"`
 	PlayTabList      int `p:"play/clientbound/tab_list"`
+	// the room/custom limbo worlds (chunks around the player)
+	PlayChunk       int `p:"play/clientbound/level_chunk_with_light"`
+	PlayChunkCenter int `p:"play/clientbound/set_chunk_cache_center"`
+	PlayBatchStart  int `p:"play/clientbound/chunk_batch_start"`
+	PlayBatchEnd    int `p:"play/clientbound/chunk_batch_finished"`
 }
 
 // ids766 is 1.20.5/1.20.6, whose data generator has no packet report. From
@@ -59,6 +64,8 @@ var ids766 = ids{
 	KnownPacks: 0x0E, KnownPacksSB: 0x07, RegistryData: 0x07, Tags: 0x0D, Features: 0x0C, Finish: 0x03, FinishAck: 0x03,
 	PlayLogin: 43, PlayGameEvent: 34, PlayPosition: 64, PlayTitle: 101, PlaySubtitle: 99, PlayTitleTimes: 102, PlayActionBar: 76,
 	PlayKeepAlive: 38, PlayKeepAliveAck: 24, PlayTransfer: 115, PlayDisconnect: 29, PlayTeleportAck: 0, PlaySystemChat: 108, PlayTabList: 109,
+	// map_chunk 0x27, update_view_position 0x54, chunk_batch_start 0x0D, chunk_batch_finished 0x0C
+	PlayChunk: 39, PlayChunkCenter: 84, PlayBatchStart: 13, PlayBatchEnd: 12,
 }
 
 func reportIDs(report string) (ids, error) {
