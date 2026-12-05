@@ -64,6 +64,9 @@ type Scheduler struct {
 
 	// Notify gets schedule.failed (nil: none).
 	Notify *notify.Bus
+	// CanStart refuses a scheduled restart before the server is stopped (its
+	// disk quota); nil allows all.
+	CanStart func(ctx context.Context, v *store.Server) error
 }
 
 // New creates a scheduler for the servers of every node.
@@ -346,6 +349,12 @@ func (s *Scheduler) run(ctx context.Context, v *store.Schedule) (string, error) 
 		}
 		return store.RunOK, nil
 	case store.ScheduleRestart:
+		if s.CanStart != nil {
+			// refuse before stopping it: it could not start again
+			if err := s.CanStart(ctx, srv); err != nil {
+				return store.RunFailed, err
+			}
+		}
 		return s.restart(ctx, rt, srv, v)
 	}
 	return store.RunFailed, fmt.Errorf("unknown schedule kind %q", v.Kind)

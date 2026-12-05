@@ -42,6 +42,12 @@ func (s *Service) StartRestore(srv *store.Server, b *store.Backup, by string) er
 		unlock()
 		return err
 	}
+	if s.Quota != nil {
+		if err := s.Quota.CheckRestore(context.Background(), srv, b.Unpacked, b.Size); err != nil {
+			unlock()
+			return Refusal(err.Error())
+		}
+	}
 	release, err := n.Hold(srv.ID, "a backup is being restored")
 	if err != nil {
 		unlock()
@@ -108,6 +114,9 @@ func (s *Service) restore(ctx context.Context, n Node, srv *store.Server, b *sto
 		src.S3 = s.s3Target(ctx, b.RemoteKey)
 	}
 	warnings, err := n.BackupReplace(ctx, id, src)
+	if s.Quota != nil {
+		s.Quota.Changed(id)
+	}
 	if err != nil {
 		fail(wasRunning, err)
 		return

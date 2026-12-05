@@ -30,12 +30,14 @@ var (
 	promCPU     = prometheus.NewDesc("craterium_server_cpu_percent", "CPU use in percent of one core (running servers).", serverLabel, nil)
 	promMem     = prometheus.NewDesc("craterium_server_memory_used_bytes", "Memory the server process or container uses.", serverLabel, nil)
 	promLimit   = prometheus.NewDesc("craterium_server_memory_limit_bytes", "The container's memory limit (Docker servers).", serverLabel, nil)
+	promDisk    = prometheus.NewDesc("craterium_server_disk_used_bytes", "Bytes in the server's folder as last measured, plus what the panel wrote since.", serverLabel, nil)
+	promQuota   = prometheus.NewDesc("craterium_server_disk_quota_bytes", "The server's disk quota (only servers with one).", serverLabel, nil)
 )
 
 type promCollector struct{ s *Server }
 
 func (c promCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{promBuild, promNode, promUp, promState, promHeap, promPlayers, promCPU, promMem, promLimit} {
+	for _, d := range []*prometheus.Desc{promBuild, promNode, promUp, promState, promHeap, promPlayers, promCPU, promMem, promLimit, promDisk, promQuota} {
 		ch <- d
 	}
 }
@@ -81,6 +83,12 @@ func (c promCollector) Collect(ch chan<- prometheus.Metric) {
 		gauge(promHeap, float64(v.MemoryMB)*1024*1024, v.Name, v.ID)
 		if n := s.PlayerCount(v.ID); n >= 0 {
 			gauge(promPlayers, float64(n), v.Name, v.ID)
+		}
+		if d := s.quota.Status(v); d.UsedBytes >= 0 {
+			gauge(promDisk, float64(d.UsedBytes), v.Name, v.ID)
+		}
+		if q := v.DiskQuotaBytes(); q > 0 {
+			gauge(promQuota, float64(q), v.Name, v.ID)
 		}
 		if live == nil || (state != serverrt.StateRunning && state != serverrt.StateStarting) {
 			continue

@@ -433,13 +433,27 @@ func (s *Server) addonInstall(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	name := jarName(ver.File.Name, ver.ProjectID, ver.Number)
+	// the file's size comes from the API and is checked by its hash, so this
+	// check is exact; an update frees the jar it replaces
+	grow := ver.File.Size
+	if replace != "" {
+		grow -= existingSize(ctx, rt, v.ID, p.Dir+"/"+replace)
+	}
+	qres, err := s.quota.Reserve(ctx, v, max(grow, 0))
+	if quotaProblem(w, err) {
+		return
+	}
 	var res fileops.AddonFetchResult
 	if err := rt.FileOp(ctx, v.ID, fileops.OpAddonFetch, fileops.AddonFetchParams{
 		Dir: p.Dir, Name: name, URL: ver.File.URL, Size: ver.File.Size,
 		SHA1: ver.File.SHA1, SHA256: ver.File.SHA256, SHA512: ver.File.SHA512, Replace: replace,
 	}, &res); err != nil {
+		qres.Done(0)
 		s.addonError(w, r, err)
 		return
+	}
+	if res.Already {
+		qres.Done(0)
 	}
 	u := userFrom(r)
 	if replace != "" {

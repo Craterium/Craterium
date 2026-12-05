@@ -30,6 +30,7 @@ import (
 	"github.com/Craterium/Craterium/internal/notifier"
 	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/phpmyadmin"
+	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/servermetrics"
 	"github.com/Craterium/Craterium/internal/store"
@@ -143,6 +144,7 @@ func run() error {
 	var gs *geyser.Service // the panel's Geyser (Bedrock players), with the local node
 	geyserAPI := geyser.NewClient("Craterium/" + version + " (+https://github.com/Craterium/Craterium)")
 	autostart := func() {}
+	var dq *quota.Service // disk quotas, made once the node registry exists
 	if !cfg.LocalNode.Enabled {
 		srv.SetRuntime(nil, "") // remote nodes only
 	}
@@ -193,10 +195,38 @@ func run() error {
 		rt.Restore(store.Specs(servers))
 		srv.SetRuntime(rt, node.ID)
 		// after the proxy (below): a server behind it needs the PROXY header from the start
-		autostart = func() { go rt.Autostart(ctx, store.Specs(servers)) }
+		autostart = func() {
+			go func() {
+				// a server over its disk quota does not start (it may be
+				// measured first, so this runs in the background too)
+				var ok []*store.Server
+				for _, v := range servers {
+					if v.Autostart {
+						if err := dq.CheckStart(ctx, v); err != nil {
+							rt.Note(v.ID, "\x1b[31mAutostart refused:\x1b[0m %v.", err)
+							log.Warn("autostart refused", "server", v.ID, "err", err)
+							continue
+						}
+					}
+					ok = append(ok, v)
+				}
+				rt.Autostart(ctx, store.Specs(ok))
+			}()
+		}
 	}
 	// backups and schedules run for servers on every node, local or remote
 	reg := srv.Nodes()
+	dq = quota.New(st, func(id string) quota.Node {
+		if rt := reg.For(id); rt != nil {
+			return rt
+		}
+		return nil
+	}, log.With("component", "quota"))
+	dq.Notify = bus
+	dq.Interval = cfg.Quota.CheckInterval.Duration
+	dq.WarnPercent = cfg.Quota.WarnPercent
+	srv.SetQuota(dq)
+	go dq.Run(ctx)
 	bk := backup.New(st, func(id string) backup.Node {
 		if rt := reg.For(id); rt != nil {
 			return rt
@@ -204,6 +234,7 @@ func run() error {
 		return nil
 	}, log)
 	bk.Notify = bus
+	bk.Quota = dq
 	bk.Recover(ctx)
 	go bk.RunOrphanCleanup(ctx, 6*time.Hour) // only with a grace period set in Settings
 	sched := schedule.New(st, func(id string) schedule.Runtime {
@@ -213,6 +244,7 @@ func run() error {
 		return nil
 	}, bk, log)
 	sched.Notify = bus
+	sched.CanStart = dq.CheckStart
 	sched.Start(ctx)
 	srv.SetBackups(bk, sched)
 	// timed Minecraft bans of running servers are lifted by the panel

@@ -30,6 +30,9 @@ type Source struct {
 	banKey []byte
 	log    *slog.Logger
 
+	// CanStart refuses to wake a server (its disk quota); nil allows all.
+	CanStart func(ctx context.Context, v *store.Server) error
+
 	mu        sync.Mutex
 	loaded    time.Time
 	servers   map[string]*store.Server // by id
@@ -208,6 +211,11 @@ func (s *Source) Start(id string) error {
 	rt := s.nodes.For(v.NodeID)
 	if rt == nil {
 		return errors.New("the server's node has no runtime")
+	}
+	if s.CanStart != nil {
+		if err := s.CanStart(ctx, v); err != nil {
+			return err
+		}
 	}
 	if err := rt.Start(v.Spec()); err != nil && !errors.Is(err, serverrt.ErrRunning) {
 		return err

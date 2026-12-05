@@ -29,6 +29,7 @@ import (
 	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/phpmyadmin"
 	"github.com/Craterium/Craterium/internal/players"
+	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/sftpserver"
 	"github.com/Craterium/Craterium/internal/store"
@@ -96,6 +97,8 @@ type Server struct {
 	notifier  *notifier.Service // nil: notifications off (notifications.go)
 	notifyBus *notify.Bus
 	pma       *phpmyadmin.Service // nil without a local node (database.go)
+
+	quota *quota.Service // nil: disk quotas are not enforced (quota.go)
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -216,6 +219,8 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/console", s.console)
 			r.With(s.need(store.RightConsole)).Post("/servers/{id}/logs/share", s.shareLog)
 			r.Get("/servers/{id}/metrics", s.serverMetrics)
+			r.Get("/servers/{id}/disk", s.getDisk)
+			r.Post("/servers/{id}/disk/refresh", s.refreshDisk)
 			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
 
 			// per-server routes check rights with s.need / s.can (access.go): the

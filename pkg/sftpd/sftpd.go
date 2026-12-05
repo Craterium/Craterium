@@ -22,6 +22,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/pkg/sftp"
@@ -50,6 +51,9 @@ type Options struct {
 	// CanWrite is asked before every change; an error refuses it (the server
 	// is installing, or a backup restore holds its folder). nil allows all.
 	CanWrite func() error
+	// Grow is asked before a write makes a file n bytes longer; an error
+	// refuses the write (the server's disk quota). nil allows all.
+	Grow func(n int64) error
 }
 
 var (
@@ -258,7 +262,11 @@ func (h *Handler) openWrite(r *sftp.Request, read bool) (*file, error) {
 	if created {
 		files.KeepOwner(h.root, p)
 	}
-	return &file{File: f, h: h, write: true}, nil
+	out := &file{File: f, h: h, write: true}
+	if fi, err := f.Stat(); err == nil {
+		out.size = fi.Size()
+	}
+	return out, nil
 }
 
 // file is an open handle; it bounds writes and frees its slot on Close.
@@ -267,6 +275,9 @@ type file struct {
 	h      *Handler
 	write  bool
 	closed atomic.Bool
+
+	mu   sync.Mutex
+	size int64 // what Grow was told the file holds
 }
 
 func (f *file) WriteAt(b []byte, off int64) (int, error) {
@@ -278,6 +289,18 @@ func (f *file) WriteAt(b []byte, off int64) (int, error) {
 	}
 	if err := f.h.canWrite(); err != nil {
 		return 0, err
+	}
+	if f.h.o.Grow != nil {
+		f.mu.Lock()
+		end := off + int64(len(b))
+		if end > f.size {
+			if err := f.h.o.Grow(end - f.size); err != nil {
+				f.mu.Unlock()
+				return 0, err
+			}
+			f.size = end
+		}
+		f.mu.Unlock()
 	}
 	return f.File.WriteAt(b, off)
 }

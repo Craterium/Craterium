@@ -32,6 +32,9 @@ func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *ht
 		return 0, err
 	}
 	src := panelsrc.New(st, srv.Nodes(), key, log)
+	if q := srv.Quota(); q != nil {
+		src.CanStart = q.CheckStart
+	}
 	p := gameproxy.New(src, src, log.With("component", "proxy"))
 	p.Limbo, p.LimboSupports = limbo.Run, limbo.Supports
 	p.BedrockStatus = srv.BedrockStatus

@@ -60,6 +60,7 @@ export function message(e: unknown): string {
 // ---- types ----
 
 import type { Right, UserGrant } from './access.ts';
+import type { DiskStatus } from './quota.ts';
 
 export interface Instance {
   name: string;
@@ -213,6 +214,12 @@ export interface Server {
   extra_ports: ExtraPort[];
   /** the signed-in user's rights on this server: role plus grants (access.ts) */
   rights: Right[];
+  /** disk quota of the server folder in MB, 0 = unlimited (admins change it) */
+  disk_quota_mb: number;
+  /** minutes a running server may stay over the quota before it is stopped; 0 = never */
+  disk_stop_minutes: number;
+  /** the folder's usage as last measured (quota.ts) */
+  disk: DiskStatus;
 }
 
 export type WakeMode = 'limbo' | 'hold' | 'kick';

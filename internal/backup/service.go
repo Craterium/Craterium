@@ -102,6 +102,17 @@ type Service struct {
 
 	// Notify gets backup.failed and backup.done (nil: none).
 	Notify *notify.Bus
+	// Quota checks restores against the server's disk quota (nil: none).
+	Quota Quota
+}
+
+// Quota is the part of internal/quota a restore needs.
+type Quota interface {
+	// CheckRestore refuses a backup that does not fit the server's quota:
+	// unpacked is what it holds (0 = unknown), packed the archive's size.
+	CheckRestore(ctx context.Context, srv *store.Server, unpacked, packed int64) error
+	// Changed: the server's files were replaced; measure them again.
+	Changed(serverID string)
 }
 
 // New creates the service. Each node stores the archives of its servers.

@@ -39,6 +39,21 @@ type Config struct {
 	Log          Log          `toml:"log"`
 	LogShare     LogShare     `toml:"log_share"`
 	Metrics      Metrics      `toml:"metrics"`
+	Quota        Quota        `toml:"quota"`
+}
+
+// Quota is the per-server disk quota (internal/quota): the panel measures
+// every server folder in the background and refuses its own writes beyond a
+// server's quota. The quota itself is set per server (Settings, admins).
+type Quota struct {
+	// DefaultMB is the quota new servers get, in MB; 0 = unlimited.
+	DefaultMB int `toml:"default_mb"`
+	// WarnPercent: a server past this share of its quota triggers a
+	// notification.
+	WarnPercent int `toml:"warn_percent"`
+	// CheckInterval is how often the folder of a server with a quota is
+	// measured (servers near their quota more often, others less).
+	CheckInterval Duration `toml:"check_interval"`
 }
 
 // LogShare uploads server logs to an mclo.gs-compatible paste service (the
@@ -147,6 +162,7 @@ func Defaults() Config {
 		SFTP:         SFTP{Enabled: true, Addr: ":2022"},
 		Log:          Log{Level: "info", Format: "text"},
 		LogShare:     LogShare{URL: DefaultLogShareURL},
+		Quota:        Quota{WarnPercent: 90, CheckInterval: Duration{10 * time.Minute}},
 	}
 }
 
@@ -225,6 +241,15 @@ func (c *Config) Validate() error {
 	}
 	if c.LocalNode.DockerDataDir != "" && !filepath.IsAbs(c.LocalNode.DockerDataDir) {
 		errs = append(errs, errors.New("local_node.docker_data_dir must be an absolute path"))
+	}
+	if c.Quota.DefaultMB < 0 {
+		errs = append(errs, errors.New("quota.default_mb must be 0 (unlimited) or more"))
+	}
+	if c.Quota.WarnPercent < 1 || c.Quota.WarnPercent > 100 {
+		errs = append(errs, errors.New("quota.warn_percent must be 1 to 100"))
+	}
+	if c.Quota.CheckInterval.Duration < time.Minute || c.Quota.CheckInterval.Duration > 24*time.Hour {
+		errs = append(errs, errors.New("quota.check_interval must be 1m to 24h"))
 	}
 	if c.LocalNode.ImageRefreshDays < 0 || c.LocalNode.ImageRefreshDays > 3650 {
 		errs = append(errs, errors.New("local_node.image_refresh_days must be 0 (never) to 3650"))

@@ -29,6 +29,7 @@ func startSFTP(ctx context.Context, cfg config.Config, st *store.Store, srv *htt
 	if err != nil {
 		return fmt.Errorf("sftp: %w (set sftp.addr, or sftp.enabled = false)", err)
 	}
+	svc.Quota = srv.Quota()
 	srv.SetSFTP(svc)
 	log.Info("sftp listening", "addr", ln.Addr().String(), "host_key", svc.Fingerprint())
 	go func() {

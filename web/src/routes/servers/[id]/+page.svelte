@@ -33,6 +33,8 @@
   import PlayersTab from '#lib/components/PlayersTab.svelte';
   import DatabaseTab from '#lib/components/DatabaseTab.svelte';
   import AccessSettings from '#lib/components/AccessSettings.svelte';
+  import DiskQuota from '#lib/components/DiskQuota.svelte';
+  import { usageLabel } from '#lib/quota.ts';
   import { has } from '#lib/access.ts';
 
   const id = $derived(page.params.id!);
@@ -330,6 +332,7 @@
         {#if session.isAdmin}<RuntimeSettings {server} hasDocker={!!node?.info.docker?.available} cpus={node?.info.cpus} onsaved={(s) => (server = s)} />{/if}
         {#if session.isAdmin}<JavaFlags {server} onsaved={(s) => (server = s)} />{/if}
         {#if session.isAdmin}<ExtraPorts {server} onsaved={(s) => (server = s)} />{/if}
+        {#if server.install_state === 'installed'}<DiskQuota {server} onsaved={(s) => (server = s)} />{/if}
 
         {#if server.kind !== 'proxy'}
           <SleepSettings {server} onsaved={(s) => (server = s)} />
@@ -388,6 +391,12 @@
         <dd>
           {server.runtime === 'native' ? 'Native Java' : 'Docker'}{server.runtime === 'docker' && server.cpu_limit > 0 ? `, ${server.cpu_limit} CPUs` : ''}
         </dd>
+        {#if server.disk && (server.disk.used_bytes >= 0 || server.disk.quota_bytes > 0)}
+          <dt>Disk</dt>
+          <dd class:disk-warn={server.disk.state === 'warning'} class:disk-over={server.disk.state === 'over'}>
+            {usageLabel(server.disk)}{server.disk.state === 'over' ? ' (over the quota)' : ''}
+          </dd>
+        {/if}
         <dt>Internal port</dt>
         <dd>{server.port}</dd>
         {#if server.extra_ports?.length}
@@ -458,6 +467,12 @@
 {/if}
 
 <style>
+  .disk-warn {
+    color: var(--crt-status-warning);
+  }
+  .disk-over {
+    color: var(--crt-status-error);
+  }
   .crumb a {
     color: var(--crt-text-2);
   }

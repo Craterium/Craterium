@@ -7,10 +7,53 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/pkg/sftp"
 )
+
+func TestGrowHook(t *testing.T) {
+	_, dir := setup(t)
+	var mu sync.Mutex
+	var grown int64
+	const quota = 100
+	c := pipe(t, dir, Options{Grow: func(n int64) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if grown+n > quota {
+			return errors.New("this would exceed the server's disk quota")
+		}
+		grown += n
+		return nil
+	}})
+	f, err := c.Create("/a.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(make([]byte, 60)); err != nil {
+		t.Fatal(err)
+	}
+	// rewriting bytes that are already there takes nothing more
+	if _, err := f.WriteAt(make([]byte, 60), 0); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if grown != 60 {
+		t.Fatalf("grown %d, want 60", grown)
+	}
+	g, err := c.Create("/b.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Write(make([]byte, 50)); err == nil {
+		t.Fatal("wrote past the quota")
+	}
+	g.Close()
+	if grown != 60 {
+		t.Fatalf("a refused write was counted: %d", grown)
+	}
+}
 
 // pipe connects an SFTP client to Serve on dir.
 func pipe(t *testing.T, dir string, o Options) *sftp.Client {

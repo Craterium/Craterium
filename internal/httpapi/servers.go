@@ -20,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Craterium/Craterium/internal/nodes"
+	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/craterapi"
 	"github.com/Craterium/Craterium/pkg/serverrt"
@@ -71,6 +72,8 @@ type serverView struct {
 	DefaultServer bool `json:"default_server"`
 	// Rights of the signed-in user on this server (role plus grants, access.go)
 	Rights []string `json:"rights"`
+	// Disk is the folder's usage and quota as last measured (quota.go).
+	Disk quota.Status `json:"disk"`
 }
 
 // viewServerFor is viewServer with the signed-in user's rights.
@@ -92,7 +95,8 @@ func (s *Server) defaultServer() string {
 }
 
 func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView {
-	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID), DefaultServer: s.defaultServer() == v.ID}
+	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID), DefaultServer: s.defaultServer() == v.ID,
+		Disk: s.quota.Status(v)}
 	if s.proxy != nil {
 		sv.Players = s.players(v.ID)
 		if v.Hostname != "" {
@@ -310,6 +314,7 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		MCVersion: in.Version, Build: in.Build, MemoryMB: in.MemoryMB, Port: port, Hostname: in.Hostname,
 		InstallState: store.InstallPending,
 		CPULimit:     in.CPULimit, DockerImage: in.DockerImage, DockerRelaxed: in.DockerRelaxed,
+		DiskQuotaMB: s.cfg.Quota.DefaultMB,
 	}
 	eulaBy := ""
 	if in.AcceptEULA {
@@ -399,6 +404,10 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		// Java flags; admins only (a flag can load code into the JVM)
 		JavaPreset *string `json:"java_preset"`
 		JavaExtra  *string `json:"java_extra"`
+		// disk quota in MB (0 = unlimited) and the grace before a server over
+		// it is stopped (0 = never); admins only
+		DiskQuotaMB     *int `json:"disk_quota_mb"`
+		DiskStopMinutes *int `json:"disk_stop_minutes"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -427,8 +436,10 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		// extra ports open ports on the host to the internet
 		portsChanged := in.ExtraPorts != nil && !slices.Equal(*in.ExtraPorts, v.ExtraPorts)
 		javaChanged := in.JavaPreset != nil && *in.JavaPreset != v.JavaPreset || in.JavaExtra != nil && *in.JavaExtra != v.JavaExtra
-		if runtimeChanged || memChanged || defChanged || portsChanged || javaChanged {
-			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, Java flags, extra ports and the default server.")
+		// the quota is what a hosting admin sells; an operator raising it would defeat it
+		quotaChanged := in.DiskQuotaMB != nil && *in.DiskQuotaMB != v.DiskQuotaMB || in.DiskStopMinutes != nil && *in.DiskStopMinutes != v.DiskStopMinutes
+		if runtimeChanged || memChanged || defChanged || portsChanged || javaChanged || quotaChanged {
+			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, Java flags, extra ports, the disk quota and the default server.")
 			return
 		}
 	}
@@ -503,6 +514,21 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	quotaMB, stopMin := v.DiskQuotaMB, v.DiskStopMinutes
+	if in.DiskQuotaMB != nil {
+		quotaMB = *in.DiskQuotaMB
+		if quotaMB < 0 || quotaMB > maxDiskQuotaMB {
+			problem(w, http.StatusUnprocessableEntity, "The disk quota must be 0 (unlimited) to 64 TB.")
+			return
+		}
+	}
+	if in.DiskStopMinutes != nil {
+		stopMin = *in.DiskStopMinutes
+		if stopMin < 0 || stopMin > maxDiskStopMinutes {
+			problem(w, http.StatusUnprocessableEntity, "The time before a server over its quota is stopped must be 0 (never) to 7 days.")
+			return
+		}
+	}
 	if in.ExtraPorts != nil {
 		if msg := s.checkExtraPorts(r.Context(), v, *in.ExtraPorts); msg != "" {
 			problem(w, http.StatusUnprocessableEntity, msg)
@@ -571,6 +597,13 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if quotaMB != v.DiskQuotaMB || stopMin != v.DiskStopMinutes {
+		if err := s.store.SetDiskQuota(r.Context(), v.ID, quotaMB, stopMin); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		s.store.Audit(r.Context(), userFrom(r).ID, "server.disk_quota", v.ID, fmt.Sprintf("%d MB, stop after %d min", quotaMB, stopMin))
+	}
 	if in.ExtraPorts != nil {
 		if err := s.store.SetExtraPorts(r.Context(), v.ID, *in.ExtraPorts); err != nil {
 			s.internal(w, r, err)
@@ -624,6 +657,7 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	s.quota.Forget(v.ID)
 	s.proxyChanged()
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.deleted", v.ID, v.Name)
 	w.WriteHeader(http.StatusNoContent)
@@ -643,6 +677,11 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.Action == "start" || in.Action == "restart" {
+		if err := s.quota.CheckStart(r.Context(), v); quotaProblem(w, err) {
+			return
+		}
 	}
 	var err error
 	switch in.Action {
