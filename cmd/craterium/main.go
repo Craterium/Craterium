@@ -34,6 +34,7 @@ import (
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/servermetrics"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/internal/tickwatch"
 	"github.com/Craterium/Craterium/internal/updater"
 	"github.com/Craterium/Craterium/pkg/dockerapi"
 	"github.com/Craterium/Craterium/pkg/hostinfo"
@@ -136,7 +137,12 @@ func run() error {
 	srv.SetNotifier(notif, bus)
 	serverWatch := notify.NewServerWatch(bus)
 	nodeWatch := notify.NewNodeWatch(bus, time.Minute)
-	hub.SetListeners(nodeWatch.Changed, func(_, id string, state serverrt.State) { serverWatch.Observe(id, string(state)) })
+	ticks := tickwatch.New(bus) // live TPS and lag warnings; Runtime is set with the registry
+	hub.SetListeners(nodeWatch.Changed, func(_, id string, state serverrt.State) {
+		serverWatch.Observe(id, string(state))
+		ticks.State(id, state)
+	})
+	hub.SetLineListener(ticks.Line)
 	go notif.Run(ctx)
 	hub.SetAPIURL(srv.CrateriumAPIURL)
 	hub.SetBehindProxy(cfg.Proxy.Enabled)
@@ -157,8 +163,12 @@ func run() error {
 		rt = serverrt.New(st, srv.API(), log, cfg.Data.Dir, hello.Java, srv.CrateriumAPIURL)
 		rt.SetBehindProxy(cfg.Proxy.Enabled)
 		rt.SetListener(func(id string, ev serverrt.Event) {
-			if ev.Type == "state" {
+			switch ev.Type {
+			case "state":
 				serverWatch.Observe(id, string(ev.State))
+				ticks.State(id, ev.State)
+			case "line":
+				ticks.Line(id, ev.Line)
 			}
 		})
 		gs = geyser.New(st, log, cfg.Data.Dir, hello.Java, geyserAPI, func(ctx context.Context) string {
@@ -226,6 +236,8 @@ func run() error {
 	dq.Interval = cfg.Quota.CheckInterval.Duration
 	dq.WarnPercent = cfg.Quota.WarnPercent
 	srv.SetQuota(dq)
+	ticks.Runtime = reg.For
+	srv.SetTicks(ticks)
 	go dq.Run(ctx)
 	bk := backup.New(st, func(id string) backup.Node {
 		if rt := reg.For(id); rt != nil {

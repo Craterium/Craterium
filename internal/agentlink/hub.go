@@ -49,6 +49,7 @@ type Hub struct {
 	// notifications (see SetListeners); fixed before agents connect
 	onNode  func(nodeID string, online bool)
 	onState func(nodeID, serverID string, state serverrt.State)
+	onLine  func(serverID, line string) // SetLineListener
 }
 
 // SetListeners gets agent connects and disconnects, and every state change
@@ -57,6 +58,15 @@ type Hub struct {
 func (h *Hub) SetListeners(node func(nodeID string, online bool), state func(nodeID, serverID string, st serverrt.State)) {
 	h.mu.Lock()
 	h.onNode, h.onState = node, state
+	h.mu.Unlock()
+}
+
+// SetLineListener gets every new console line of remote servers (not the
+// history an agent sends on reconnect). It must not block. Set it before the
+// HTTP server starts.
+func (h *Hub) SetLineListener(f func(serverID, line string)) {
+	h.mu.Lock()
+	h.onLine = f
 	h.mu.Unlock()
 }
 

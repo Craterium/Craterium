@@ -1,12 +1,15 @@
 <script lang="ts">
-  // A server's CPU, RAM and players. compact: the live strip above the
-  // console (current values only); otherwise the Stats tab with charts.
+  // A server's CPU, RAM, players and tick rate. compact: the live strip above
+  // the console (current values only); otherwise the Stats tab with charts.
   import { onMount, untrack } from 'svelte';
   import { message } from '#lib/api.ts';
   import { bytes } from '#lib/format.ts';
   import {
     getLiveMetrics,
     getServerMetrics,
+    getTick,
+    tickLevel,
+    type TickResult,
     metricsRanges,
     withGaps,
     cpuText,
@@ -23,6 +26,17 @@
   let data = $state<ServerMetrics | null>(null);
   let live = $state<ServerSample | null>(null);
   let error = $state('');
+  let tick = $state<TickResult | null>(null);
+
+  // The tick probe sends a console command; only while the page is visible.
+  async function loadTick() {
+    if (!running || document.hidden) return;
+    try {
+      tick = await getTick(serverID);
+    } catch {
+      tick = null;
+    }
+  }
 
   async function load() {
     try {
@@ -49,14 +63,26 @@
 
   onMount(() => {
     // raw samples arrive every 10 s
-    const t = setInterval(load, 10_000);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      load();
+      loadTick();
+    }, 10_000);
+    const vis = () => {
+      if (!document.hidden) loadTick();
+    };
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', vis);
+    };
   });
 
   // load now, and again when the server starts or stops
   $effect(() => {
     void running;
     untrack(load);
+    if (running) untrack(loadTick);
+    else tick = null;
   });
 
   const points = $derived(data ? withGaps(data.points, data.step) : []);
@@ -68,11 +94,20 @@
   // RAM ticks in steps of 1 MB, 2 MB, ... 512 MB, 1 GB: round numbers in binary units
   const memIncrs = Array.from({ length: 24 }, (_, i) => 2 ** (i + 20));
   const players = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+  const hasTick = $derived(running && !!tick?.supported);
+  const tickOK = $derived(!!tick?.stats);
+  const level = $derived(tick?.stats ? tickLevel(tick.tps, tick.mspt) : 'good');
+  const lagRecent = $derived((tick?.lag ?? []).filter((l) => Date.now() - Date.parse(l.at) < 10 * 60_000).length);
+  const ms = (v: number) => (v >= 100 ? v.toFixed(0) : v.toFixed(1));
+  const ago = (at: string) => {
+    const s = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 1000));
+    return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+  };
   const memPct = $derived(live?.mem_used != null && live.mem_limit ? Math.min(100, (live.mem_used / live.mem_limit) * 100) : 0);
 </script>
 
 {#snippet now()}
-  <div class="live" class:off={!running}>
+  <div class="live" class:off={!running} class:five={hasTick}>
     <div class="cell">
       <Icon name="cpu" />
       <span class="lbl">CPU</span>
@@ -93,6 +128,70 @@
       <span class="lbl">Players</span>
       <span class="num">{running && live?.players != null ? live.players : '–'}</span>
     </div>
+    {#if hasTick}
+      <div class="cell {level}" title={tick?.error ?? ''}>
+        <Icon name="gauge" />
+        <span class="lbl">TPS</span>
+        <span class="num">{tickOK ? tick!.tps.toFixed(1) : '–'}</span>
+        {#if lagRecent > 0}<span class="sub">fell behind {lagRecent}× in 10 min</span>{/if}
+      </div>
+      <div class="cell {level}" title={tick?.error ?? ''}>
+        <Icon name="clock" />
+        <span class="lbl">MSPT</span>
+        <span class="num">{tickOK ? ms(tick!.mspt) : '–'}<span class="of">&nbsp;ms</span></span>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet tickDetail()}
+  <div class="tick">
+    {#if tick?.error && !tick.stats}
+      <p class="small muted"><Icon name="alert" size={12} /> {tick.error}</p>
+    {/if}
+    {#if tick?.stats?.tps?.length}
+      <table class="win">
+        <thead>
+          <tr><th></th>{#each tick.stats.tps as w (w.window)}<th>{w.window}</th>{/each}</tr>
+        </thead>
+        <tbody>
+          <tr><th>TPS</th>{#each tick.stats.tps as w (w.window)}<td>{w.tps.toFixed(1)}</td>{/each}</tr>
+        </tbody>
+      </table>
+    {/if}
+    {#if tick?.stats?.mspt?.length}
+      <table class="win">
+        <thead>
+          <tr><th>ms per tick</th><th>avg</th><th>min</th><th>max</th></tr>
+        </thead>
+        <tbody>
+          {#each tick.stats.mspt as w (w.window)}
+            <tr><th>{w.window}</th><td>{ms(w.avg)}</td><td>{ms(w.min)}</td><td>{ms(w.max)}</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+    {#if tick?.stats?.kind === 'tick' && tick.stats.p50_ms != null}
+      <p class="small">
+        Tick time percentiles (last 100 ticks): P50 {ms(tick.stats.p50_ms)} ms · P95 {ms(tick.stats.p95_ms ?? 0)} ms ·
+        P99 {ms(tick.stats.p99_ms ?? 0)} ms{#if tick.stats.status && tick.stats.status !== 'normal'}
+          · the game is <strong>{tick.stats.status}</strong>{/if}
+      </p>
+    {/if}
+    {#if tick?.lag.length}
+      <details>
+        <summary>{tick.lag.length} "Can't keep up!" warning{tick.lag.length === 1 ? '' : 's'} in the last hour</summary>
+        <ul class="lags">
+          {#each tick.lag.toReversed() as l (l.at)}
+            <li>{ago(l.at)}: {(l.behind_ms / 1000).toFixed(1)} s ({l.ticks} ticks) behind</li>
+          {/each}
+        </ul>
+      </details>
+    {/if}
+    <p class="small muted">
+      20 TPS is full speed; a tick must take 50 ms or less for that. The panel asks the server every 10 seconds
+      while this page is open; the answers stay out of the console.
+    </p>
   </div>
 {/snippet}
 
@@ -111,6 +210,14 @@
     </div>
     {@render now()}
     {#if error}<p class="error"><Icon name="alert" size={24} /> {error}</p>{/if}
+    {#if running && tick && !tick.supported}
+      <p class="small muted">
+        TPS is not available for this server: proxies, Folia (its tick rate is per region) and Minecraft before
+        1.20.3 have no command that reports it.
+      </p>
+    {:else if hasTick}
+      {@render tickDetail()}
+    {/if}
 
     {#if !data}
       <p class="muted">Loading…</p>
@@ -188,6 +295,44 @@
     border-radius: var(--crt-radius-md);
     background: var(--crt-surface-1);
   }
+  .live.five {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .cell.warn .num {
+    color: var(--crt-status-warning);
+  }
+  .cell.bad .num {
+    color: var(--crt-status-error);
+  }
+  .sub {
+    grid-column: 1 / -1;
+    font-size: var(--crt-type-label-size);
+    color: var(--crt-status-warning);
+  }
+  .tick {
+    display: grid;
+    gap: var(--crt-space-2);
+  }
+  .win {
+    border-collapse: collapse;
+    font-family: var(--crt-font-mono);
+    font-size: var(--crt-type-code-size);
+  }
+  .win th,
+  .win td {
+    padding: 2px 12px 2px 0;
+    text-align: right;
+  }
+  .win th:first-child {
+    text-align: left;
+    color: var(--crt-text-3);
+    font-weight: normal;
+  }
+  .lags {
+    margin: 4px 0 0;
+    padding-left: 20px;
+    font-size: var(--crt-type-label-size);
+  }
   .live.off {
     color: var(--crt-text-3);
   }
@@ -244,6 +389,17 @@
   .chart {
     padding-top: var(--crt-space-3);
     border-top: 2px solid var(--crt-border);
+  }
+  @media (max-width: 760px) {
+    .live.five {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .live.five .cell:nth-child(4) {
+      border-left: 0;
+    }
+    .live.five .cell:nth-child(n + 4) {
+      border-top: 2px solid var(--crt-border);
+    }
   }
   @media (max-width: 560px) {
     .cell {

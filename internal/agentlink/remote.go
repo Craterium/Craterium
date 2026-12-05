@@ -52,6 +52,7 @@ type mirror struct {
 	proxyProtocol bool
 	subs          map[chan serverrt.Event]struct{}
 	onState       func(serverrt.State) // Hub.SetListeners
+	onLine        func(string)         // Hub.SetLineListener
 }
 
 func (r *Remote) inst(id string) *mirror {
@@ -64,6 +65,9 @@ func (r *Remote) inst(id string) *mirror {
 		if f := r.hub.onState; f != nil {
 			node := r.nodeID
 			i.onState = func(st serverrt.State) { f(node, id, st) }
+		}
+		if f := r.hub.onLine; f != nil {
+			i.onLine = func(l string) { f(id, l) }
 		}
 		r.hub.mu.RUnlock()
 		if r.peer != nil {
@@ -81,6 +85,9 @@ func (i *mirror) emit(ev serverrt.Event) {
 		i.history = append(i.history, ev.Line)
 		if len(i.history) > historyLines {
 			i.history = i.history[len(i.history)-historyLines:]
+		}
+		if i.onLine != nil {
+			i.onLine(ev.Line)
 		}
 	case "state":
 		i.state = ev.State
@@ -332,6 +339,42 @@ func (r *Remote) Command(id, line string) error {
 
 func (r *Remote) CommandEcho(id, line, echo string) error {
 	return r.call(nodeapi.CallCommand, nodeapi.Command{ID: id, Line: line, Echo: echo})
+}
+
+var errProbeTooOld = errors.New("the agent on this node is too old to report TPS; update it in Settings, Updates")
+
+// Probe runs serverrt.Manager.Probe on the agent.
+func (r *Remote) Probe(ctx context.Context, id, kind string) (serverrt.TickStats, error) {
+	var st serverrt.TickStats
+	p, err := r.peerOrErr()
+	if err != nil {
+		return st, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	err = p.Call(cctx, nodeapi.CallProbe, nodeapi.Probe{ID: id, Kind: kind}, &st)
+	var re *protocol.RemoteError
+	switch {
+	case err == nil:
+		return st, nil
+	case errors.Is(err, protocol.ErrClosed):
+		return st, errOffline
+	case errors.As(err, &re):
+		switch re.Code {
+		case "unknown_call":
+			return st, errProbeTooOld
+		case nodeapi.CodeNotRunning:
+			return st, serverrt.ErrNotRunning
+		case nodeapi.CodeProbeUnsupported:
+			return st, serverrt.ErrProbeUnsupported
+		case nodeapi.CodeProbeBusy:
+			return st, serverrt.ErrProbeBusy
+		case nodeapi.CodeNoAnswer:
+			return st, serverrt.ErrNoAnswer
+		}
+		return st, errors.New(re.Message)
+	}
+	return st, err
 }
 
 func (r *Remote) Note(id, format string, a ...any) {

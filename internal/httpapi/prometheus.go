@@ -11,6 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/Craterium/Craterium/internal/tickwatch"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -32,12 +33,15 @@ var (
 	promLimit   = prometheus.NewDesc("craterium_server_memory_limit_bytes", "The container's memory limit (Docker servers).", serverLabel, nil)
 	promDisk    = prometheus.NewDesc("craterium_server_disk_used_bytes", "Bytes in the server's folder as last measured, plus what the panel wrote since.", serverLabel, nil)
 	promQuota   = prometheus.NewDesc("craterium_server_disk_quota_bytes", "The server's disk quota (only servers with one).", serverLabel, nil)
+	promTPS     = prometheus.NewDesc("craterium_server_tps", "Ticks per second, only while someone has the server's page open (the panel does not probe otherwise).", serverLabel, nil)
+	promMSPT    = prometheus.NewDesc("craterium_server_mspt", "Milliseconds per tick, like craterium_server_tps.", serverLabel, nil)
+	promLag     = prometheus.NewDesc("craterium_server_lag_warnings_total", "\"Can't keep up!\" warnings the server printed since the panel started.", serverLabel, nil)
 )
 
 type promCollector struct{ s *Server }
 
 func (c promCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{promBuild, promNode, promUp, promState, promHeap, promPlayers, promCPU, promMem, promLimit, promDisk, promQuota} {
+	for _, d := range []*prometheus.Desc{promBuild, promNode, promUp, promState, promHeap, promPlayers, promCPU, promMem, promLimit, promDisk, promQuota, promTPS, promMSPT, promLag} {
 		ch <- d
 	}
 }
@@ -73,7 +77,23 @@ func (c promCollector) Collect(ch chan<- prometheus.Metric) {
 	if p := s.liveMetrics.Load(); p != nil {
 		live = *p
 	}
+	tps := map[string]tickwatch.Sample{}
+	var lags map[string]int64
+	if s.ticks != nil {
+		var samples []tickwatch.Sample
+		samples, lags = s.ticks.Fresh(30 * time.Second)
+		for _, x := range samples {
+			tps[x.ServerID] = x
+		}
+	}
 	for _, v := range list {
+		if lags != nil {
+			ch <- prometheus.MustNewConstMetric(promLag, prometheus.CounterValue, float64(lags[v.ID]), v.Name, v.ID)
+		}
+		if x, ok := tps[v.ID]; ok {
+			gauge(promTPS, x.TPS, v.Name, v.ID)
+			gauge(promMSPT, x.MSPT, v.Name, v.ID)
+		}
 		state := serverrt.StateUnknown
 		if rt := s.nodes.For(v.NodeID); rt != nil {
 			state, _ = rt.Status(v.ID)

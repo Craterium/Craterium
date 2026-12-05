@@ -24,6 +24,7 @@
 //	backup.replace   BackupReplace       → BackupReplaced (the server must be stopped; held while files are swapped)
 //	backup.list      nothing             → BackupList (every archive in the backups folder, for the
 //	                                       orphan cleanup; agents before it answer unknown_call)
+//	server.probe     Probe               → serverrt.TickStats (agents before it answer unknown_call)
 //
 // Backups of a server are stored on its node (<data>/backups/<id>, see
 // pkg/backupfs). S3 settings travel with each call that needs them; the agent
@@ -59,6 +60,7 @@ const (
 	CallStream  = "stream.open"
 	CallFiles   = "files.op"
 	CallUpdate  = "agent.update"
+	CallProbe   = "server.probe"
 
 	CallBackupArchive = "backup.archive"
 	CallBackupUpload  = "backup.s3upload"
@@ -79,6 +81,10 @@ const (
 	CodeRunning    = "running"
 	CodeNotRunning = "not_running"
 	CodeBusy       = "busy"
+	// Probe failures (serverrt.ErrProbeUnsupported, ErrProbeBusy, ErrNoAnswer).
+	CodeProbeUnsupported = "probe_unsupported"
+	CodeProbeBusy        = "probe_busy"
+	CodeNoAnswer         = "no_answer"
 	// CodeBackupMissing: the archive is not on the node (backupfs.ErrMissing).
 	CodeBackupMissing = "backup_missing"
 )
@@ -111,6 +117,12 @@ type Command struct {
 	// Echo is shown in the console instead of the command (serverrt.Manager.CommandEcho);
 	// "" or an agent from before it shows "> line".
 	Echo string `json:"echo,omitempty"`
+}
+
+// Probe asks a running server for its tick stats (serverrt.Manager.Probe).
+type Probe struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
 }
 
 type Note struct {

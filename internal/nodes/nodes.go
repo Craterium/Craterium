@@ -39,6 +39,9 @@ type Runtime interface {
 	// command ("" = the command).
 	CommandEcho(id, line, echo string) error
 	Note(id, format string, a ...any)
+	// Probe asks a running server for its tick stats (serverrt.ProbeKindFor
+	// picks kind); the answer stays out of the console.
+	Probe(ctx context.Context, id, kind string) (serverrt.TickStats, error)
 	// WaitStopped blocks until the server stopped (true) or d passed (false).
 	WaitStopped(id string, d time.Duration) bool
 	// Hold makes Start, Restart, Install and file writes fail until release is

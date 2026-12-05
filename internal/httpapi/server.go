@@ -33,6 +33,7 @@ import (
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/sftpserver"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/internal/tickwatch"
 	"github.com/Craterium/Craterium/internal/updater"
 	"github.com/Craterium/Craterium/internal/webui"
 	"github.com/Craterium/Craterium/pkg/craterapi"
@@ -99,7 +100,8 @@ type Server struct {
 	notifyBus *notify.Bus
 	pma       *phpmyadmin.Service // nil without a local node (database.go)
 
-	quota *quota.Service // nil: disk quotas are not enforced (quota.go)
+	quota *quota.Service   // nil: disk quotas are not enforced (quota.go)
+	ticks *tickwatch.Watch // live TPS (tick.go)
 
 	uploads *uploadStore // chunked uploads (uploads.go)
 }
@@ -232,6 +234,7 @@ func (s *Server) Handler() http.Handler {
 			r.With(s.need(store.RightConsole)).Post("/servers/{id}/logs/share", s.shareLog)
 			r.Get("/servers/{id}/metrics", s.serverMetrics)
 			r.Get("/servers/{id}/disk", s.getDisk)
+			r.Get("/servers/{id}/tick", s.getTick)
 			r.Post("/servers/{id}/disk/refresh", s.refreshDisk)
 			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
 

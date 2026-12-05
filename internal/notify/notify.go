@@ -34,6 +34,7 @@ const (
 	ServerStopped             = "server.stopped"
 	ServerDiskWarning         = "server.disk_warning"
 	ServerDiskOver            = "server.disk_over"
+	ServerLagging             = "server.lagging"
 	BackupFailed              = "backup.failed"
 	BackupDone                = "backup.done"
 	ScheduleFailed            = "schedule.failed"

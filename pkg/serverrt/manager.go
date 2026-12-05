@@ -124,9 +124,10 @@ type instance struct {
 	heapMB    int            // the -Xmx of the running process, for Usage
 	done      chan struct{}  // closed when the process exits
 	stopping  bool
-	stopCmd   string // "stop" for game servers, "end" for proxies
-	adopted   bool   // started by an earlier panel process
-	held      string // why Start is refused for now (see Hold); "" = not held
+	stopCmd   string     // "stop" for game servers, "end" for proxies
+	adopted   bool       // started by an earlier panel process
+	held      string     // why Start is refused for now (see Hold); "" = not held
+	probe     *tickProbe // a Probe waiting for its answer (see tick.go)
 
 	proxyProtocol bool   // expects a PROXY v2 header (see ProxyProtocol)
 	containerIP   string // Docker: the container's address on the panel's network (see BackendAddr)
@@ -220,6 +221,16 @@ func (i *instance) emit(ev Event) {
 
 func (i *instance) line(s string) {
 	i.mu.Lock()
+	if p := i.probe; p != nil {
+		// a probe's answer stays out of the console
+		if mine, done := p.take(s); mine {
+			if done {
+				p.finish()
+			}
+			i.mu.Unlock()
+			return
+		}
+	}
 	i.emit(Event{Type: "line", Line: s})
 	i.mu.Unlock()
 }
