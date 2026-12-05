@@ -19,6 +19,9 @@
   let saved = $state(false);
   let error = $state('');
   let loadedFor = '';
+  // the uploaded structure: undefined while unknown, null when there is none
+  // (declared before the effect below, which resets it at start-up)
+  let structure = $state<LimboStructure | null | undefined>(undefined);
   $effect.pre(() => {
     if (loadedFor === server.id) return;
     loadedFor = server.id;
@@ -57,8 +60,6 @@
     { id: 'custom', label: 'Your structure', text: 'Upload a build of up to 48×48×48 blocks. Players stand in the middle of it.' },
   ];
 
-  // the uploaded structure: undefined while unknown, null when there is none
-  let structure = $state<LimboStructure | null | undefined>(undefined);
   let uploading = $state(false);
   let uploadError = $state('');
   let fileInput = $state<HTMLInputElement>();
