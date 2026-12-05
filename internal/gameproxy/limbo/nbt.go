@@ -16,6 +16,7 @@ type nbtTag interface {
 type (
 	nbtString string
 	nbtByte   int8
+	nbtInt    int32
 	nbtList   []nbtCompound
 	nbtEntry  struct {
 		name string
@@ -26,6 +27,8 @@ type (
 
 func (nbtByte) id() byte                { return 1 }
 func (v nbtByte) put(b []byte) []byte   { return append(b, byte(v)) }
+func (nbtInt) id() byte                 { return 3 }
+func (v nbtInt) put(b []byte) []byte    { return binary.BigEndian.AppendUint32(b, uint32(v)) }
 func (nbtString) id() byte              { return 8 }
 func (v nbtString) put(b []byte) []byte { return putMUTF8(b, string(v)) }
 func (nbtList) id() byte                { return 9 }

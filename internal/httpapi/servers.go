@@ -384,6 +384,7 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		WakeMode    *string `json:"wake_mode"`
 		IdleMinutes *int    `json:"idle_minutes"`
 		OfflineMOTD *string `json:"offline_motd"`
+		LimboOpLogs *bool   `json:"limbo_op_logs"`
 		Autostart   *bool   `json:"autostart"`
 		// DefaultServer makes this the proxy's default server (false: no default)
 		DefaultServer *bool `json:"default_server"`
@@ -449,7 +450,10 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sleep, wake, idle, motd := v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD
+	sleep, wake, idle, motd, opLogs := v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.LimboOpLogs
+	if in.LimboOpLogs != nil {
+		opLogs = *in.LimboOpLogs
+	}
 	if in.Sleep != nil {
 		sleep = *in.Sleep
 	}
@@ -515,8 +519,8 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if sleep != v.Sleep || wake != v.WakeMode || idle != v.IdleMinutes || motd != v.OfflineMOTD {
-		if err := s.store.UpdateServerSleep(r.Context(), v.ID, sleep, wake, idle, motd); err != nil {
+	if sleep != v.Sleep || wake != v.WakeMode || idle != v.IdleMinutes || motd != v.OfflineMOTD || opLogs != v.LimboOpLogs {
+		if err := s.store.UpdateServerSleep(r.Context(), v.ID, sleep, wake, idle, motd, opLogs); err != nil {
 			s.internal(w, r, err)
 			return
 		}

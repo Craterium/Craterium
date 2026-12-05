@@ -38,7 +38,7 @@ type IDs struct {
 	PlayLogin, PlayGameEvent, PlayPosition                 int32
 	PlayTitle, PlaySubtitle, PlayTitleTimes, PlayActionBar int32
 	PlayKeepAlive, PlayKeepAliveAck, PlayTransfer          int32
-	PlayDisconnect, PlayTeleportAck                        int32
+	PlayDisconnect, PlayTeleportAck, PlaySystemChat        int32
 }
 
 // maxClientPacket bounds what the limbo reads from a client (a plugin message
@@ -70,13 +70,25 @@ func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Hand
 		return
 	}
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	if err := login(conn, br, hs.Protocol, ids); err != nil {
+	conn, br, op, err := login(ctx, conn, br, hs.Protocol, ids, t.Console)
+	if err != nil {
 		return
 	}
 	_ = conn.SetDeadline(time.Time{})
 
 	w := &writer{conn: conn}
 	defer conn.Close()
+	var cons *console
+	if op {
+		recent, lines, stop := t.Console.Follow()
+		defer stop()
+		cons = &console{lines: lines}
+		for _, l := range recent {
+			if l = cleanLine(l); l != "" {
+				cons.remember(l)
+			}
+		}
+	}
 	world := hasWorld(hs.Protocol)
 	if world {
 		_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
@@ -100,14 +112,21 @@ func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Hand
 		}
 	}()
 	if world {
-		worldLoop(w, gone, ready, ctx.Done(), hs, t, ids)
+		worldLoop(w, gone, ready, ctx.Done(), hs, t, ids, cons)
 		return
 	}
 
 	start := time.Now()
 	dialog := func() {
 		if ids.ShowDialog >= 0 {
-			w.send(ids.ShowDialog, dialogPayload(t.Name, time.Since(start)))
+			var lines []string
+			if cons != nil {
+				lines = cons.recent
+				if len(lines) > dialogLines {
+					lines = lines[len(lines)-dialogLines:]
+				}
+			}
+			w.send(ids.ShowDialog, dialogPayload(t.Name, time.Since(start), lines))
 		}
 	}
 	dialog()
@@ -140,6 +159,12 @@ func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Hand
 			w.send(ids.KeepAlive, binary.BigEndian.AppendUint64(nil, uint64(time.Now().UnixMilli())))
 		case <-upd.C:
 			dialog()
+		case l, ok := <-consoleLines(cons):
+			if !ok {
+				cons.lines = nil
+			} else if l = cleanLine(l); l != "" {
+				cons.remember(l) // shown at the next redraw
+			}
 		case <-limit.C:
 			w.send(ids.Disconnect, nbtText(t.Name+" is taking too long to start.\nTry again in a minute."))
 			return
@@ -151,37 +176,71 @@ func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Hand
 	}
 }
 
-// login answers Login Start without encryption (the real server authenticates
-// the player after the transfer) and waits for Login Acknowledged.
-func login(conn net.Conn, br *bufio.Reader, protocol int32, ids IDs) error {
+// login answers Login Start and waits for Login Acknowledged. It skips
+// encryption (the real server authenticates the player after the transfer),
+// except for names in the ops list: their account is verified with Mojang, and
+// op reports whether the verified account is the op's. conn and br are the
+// encrypted connection then.
+func login(ctx context.Context, conn net.Conn, br *bufio.Reader, protocol int32, ids IDs, console gameproxy.OpConsole) (net.Conn, *bufio.Reader, bool, error) {
 	p, err := gameproxy.ReadPacket(br, 256)
 	if err != nil {
-		return err
+		return conn, br, false, err
 	}
 	if p.ID != 0x00 {
-		return fmt.Errorf("expected login start, got 0x%02X", p.ID)
+		return conn, br, false, fmt.Errorf("expected login start, got 0x%02X", p.ID)
 	}
 	name, uuid, err := parseLoginStart(p.Data)
 	if err != nil {
-		return err
+		return conn, br, false, err
+	}
+	var props []byte
+	nprops := 0
+	op := false
+	if console != nil {
+		octx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		opUUID, isOp := console.Op(octx, name)
+		cancel()
+		if isOp {
+			var prof *profile
+			conn, br, prof, err = authenticate(conn, br, name)
+			if err != nil {
+				return conn, br, false, err
+			}
+			if prof != nil {
+				id, _ := prof.uuid()
+				name, uuid = prof.Name, id
+				op = id == opUUID
+				for _, pr := range prof.Properties {
+					props = gameproxy.AppendString(props, pr.Name)
+					props = gameproxy.AppendString(props, pr.Value)
+					if pr.Signature != "" {
+						props = gameproxy.AppendString(append(props, 1), pr.Signature)
+					} else {
+						props = append(props, 0)
+					}
+					nprops++
+				}
+			}
+		}
 	}
 	out := append([]byte(nil), uuid[:]...)
 	out = gameproxy.AppendString(out, name)
-	out = gameproxy.AppendVarInt(out, 0) // no profile properties
+	out = gameproxy.AppendVarInt(out, int32(nprops))
+	out = append(out, props...)
 	if protocol <= 767 {
 		out = append(out, 1) // strictErrorHandling, 1.20.5 to 1.21.1
 	}
 	out = append(out, loginSessionID(protocol)...)
 	if _, err := conn.Write(gameproxy.Frame(ids.LoginOK, out)); err != nil {
-		return err
+		return conn, br, false, err
 	}
 	for {
 		p, err := gameproxy.ReadPacket(br, gameproxy.MaxPacket)
 		if err != nil {
-			return err
+			return conn, br, false, err
 		}
 		if p.ID == ids.LoginAck {
-			return nil
+			return conn, br, op, nil
 		}
 		// anything else (plugin responses, cookies) is not expected; ignore it
 	}
@@ -259,12 +318,25 @@ func transferPayload(host string, port uint16) []byte {
 
 // dialogPayload is a notice dialog. In the configuration phase the packet holds
 // the dialog NBT directly; only the play phase wraps it in a registry holder.
-func dialogPayload(name string, elapsed time.Duration) []byte {
+func dialogPayload(name string, elapsed time.Duration, console []string) []byte {
 	secs := int(elapsed.Seconds())
 	body := []nbtCompound{
 		{{"type", nbtString("minecraft:plain_message")}, {"contents", nbtCompound{{"text", nbtString(name + " is starting up.")}, {"color", nbtString("yellow")}}}},
 		{{"type", nbtString("minecraft:plain_message")}, {"contents", nbtCompound{{"text", nbtString(fmt.Sprintf("Waiting for %d s. Most servers take 10 to 60 s.", secs))}, {"color", nbtString("gray")}}}},
 		{{"type", nbtString("minecraft:plain_message")}, {"contents", nbtString("You join automatically once it is up. You can close this window.")}},
+	}
+	if len(console) > 0 {
+		var text nbtList
+		for i, l := range console {
+			if i > 0 {
+				l = "\n" + l
+			}
+			text = append(text, nbtCompound{{"text", nbtString(l)}, {"color", nbtString(lineColor(l))}})
+		}
+		body = append(body,
+			nbtCompound{{"type", nbtString("minecraft:plain_message")}, {"contents", nbtCompound{{"text", nbtString("Console (you are an op)")}, {"color", nbtString("gold")}}}},
+			nbtCompound{{"type", nbtString("minecraft:plain_message")}, {"width", nbtInt(400)}, {"contents", nbtCompound{{"text", nbtString("")}, {"extra", text}}}},
+		)
 	}
 	d := nbtCompound{
 		{"type", nbtString("minecraft:notice")},

@@ -184,6 +184,7 @@ export interface Server {
   wake_mode: WakeMode;
   idle_minutes: number;
   offline_motd: string;
+  limbo_op_logs: boolean;
   /** started when the panel starts */
   autostart: boolean;
   /** the proxy sends players who connect by IP or an unknown name here */

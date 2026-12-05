@@ -46,6 +46,7 @@ type ids struct {
 	PlayTransfer     int `p:"play/clientbound/transfer"`
 	PlayDisconnect   int `p:"play/clientbound/disconnect"`
 	PlayTeleportAck  int `p:"play/serverbound/accept_teleportation"`
+	PlaySystemChat   int `p:"play/clientbound/system_chat"`
 }
 
 // ids766 is 1.20.5/1.20.6, whose data generator has no packet report. From
@@ -56,7 +57,7 @@ var ids766 = ids{
 	Disconnect: 0x02, KeepAlive: 0x04, KeepAliveAck: 0x04, Ping: 0x05, Pong: 0x05, Transfer: 0x0B, ShowDialog: -1, ClearDialog: -1,
 	KnownPacks: 0x0E, KnownPacksSB: 0x07, RegistryData: 0x07, Tags: 0x0D, Features: 0x0C, Finish: 0x03, FinishAck: 0x03,
 	PlayLogin: 43, PlayGameEvent: 34, PlayPosition: 64, PlayTitle: 101, PlaySubtitle: 99, PlayTitleTimes: 102, PlayActionBar: 76,
-	PlayKeepAlive: 38, PlayKeepAliveAck: 24, PlayTransfer: 115, PlayDisconnect: 29, PlayTeleportAck: 0,
+	PlayKeepAlive: 38, PlayKeepAliveAck: 24, PlayTransfer: 115, PlayDisconnect: 29, PlayTeleportAck: 0, PlaySystemChat: 108,
 }
 
 func reportIDs(report string) (ids, error) {
@@ -97,6 +98,9 @@ func reportIDs(report string) (ids, error) {
 	// the limbo relies on these never moving
 	if pk["login"]["clientbound"]["minecraft:login_disconnect"].ID != 0 || pk["login"]["serverbound"]["minecraft:hello"].ID != 0 {
 		return x, errors.New("login hello/disconnect moved away from 0x00")
+	}
+	if pk["login"]["clientbound"]["minecraft:hello"].ID != 1 || pk["login"]["serverbound"]["minecraft:key"].ID != 1 {
+		return x, errors.New("login encryption packets moved away from 0x01")
 	}
 	return x, nil
 }

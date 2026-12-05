@@ -168,7 +168,7 @@ func positionPayload(protocol int32, x, y, z float64) []byte {
 
 // worldLoop shows the title and keeps the action bar current until the server
 // is ready, then transfers the player.
-func worldLoop(w *writer, gone <-chan struct{}, ready <-chan error, done <-chan struct{}, hs gameproxy.Handshake, t gameproxy.Target, ids IDs) {
+func worldLoop(w *writer, gone <-chan struct{}, ready <-chan error, done <-chan struct{}, hs gameproxy.Handshake, t gameproxy.Target, ids IDs, cons *console) {
 	start := time.Now()
 	w.send(ids.PlayTitleTimes, binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, 10), 20*60*10), 10))
 	w.send(ids.PlaySubtitle, nbtComponent("Hang on, this takes a moment", "gray"))
@@ -178,6 +178,15 @@ func worldLoop(w *writer, gone <-chan struct{}, ready <-chan error, done <-chan 
 		w.send(ids.PlayActionBar, nbtComponent(fmt.Sprintf("Server starting · %d s · you join automatically", s), "yellow"))
 	}
 	bar()
+	if cons != nil && ids.PlaySystemChat < 0 {
+		cons = nil
+	}
+	if cons != nil {
+		w.send(ids.PlaySystemChat, chat("Live console of "+t.Name+" (you are an op; turn this off in the panel under Sleep)", "gold"))
+		for _, l := range cons.recent {
+			w.send(ids.PlaySystemChat, chat(l, lineColor(l)))
+		}
+	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	keep := time.NewTicker(keepAliveEvery)
@@ -200,6 +209,17 @@ func worldLoop(w *writer, gone <-chan struct{}, ready <-chan error, done <-chan 
 			return
 		case <-tick.C:
 			bar()
+			if cons != nil {
+				if note := cons.tick(); note != "" {
+					w.send(ids.PlaySystemChat, chat(note, "dark_gray"))
+				}
+			}
+		case l, ok := <-consoleLines(cons):
+			if !ok {
+				cons.lines = nil
+			} else if l = cleanLine(l); l != "" && cons.take() {
+				w.send(ids.PlaySystemChat, chat(l, lineColor(l)))
+			}
 		case <-keep.C:
 			w.send(ids.PlayKeepAlive, binary.BigEndian.AppendUint64(nil, uint64(time.Now().UnixMilli())))
 		case <-limit.C:

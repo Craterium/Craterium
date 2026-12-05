@@ -153,6 +153,9 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 	t.ProxyProtocol = rt.ProxyProtocol(v.ID)
 	spec := v.Spec()
 	t.Dial = func(ctx context.Context) (net.Conn, error) { return rt.DialGame(ctx, spec) }
+	if v.LimboOpLogs {
+		t.Console = opConsole{rt: rt, id: v.ID}
+	}
 	return t
 }
 

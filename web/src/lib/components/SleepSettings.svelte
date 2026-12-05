@@ -11,6 +11,7 @@
   let wake = $state<WakeMode>('limbo');
   let idle = $state(30);
   let motd = $state('');
+  let opLogs = $state(true);
   let busy = $state(false);
   let saved = $state(false);
   let error = $state('');
@@ -22,10 +23,11 @@
     wake = server.wake_mode;
     idle = server.idle_minutes;
     motd = server.offline_motd;
+    opLogs = server.limbo_op_logs;
   });
 
   const proxyOff = $derived(server.players < 0);
-  const dirty = $derived(sleep !== server.sleep || wake !== server.wake_mode || idle !== server.idle_minutes || motd !== server.offline_motd);
+  const dirty = $derived(sleep !== server.sleep || wake !== server.wake_mode || idle !== server.idle_minutes || motd !== server.offline_motd || opLogs !== server.limbo_op_logs);
   const defaultMotd = $derived(sleep ? `&7${server.name} is sleeping.\n&aJoin to wake it up.` : `&c${server.name} is offline.`);
 
   const modes: { id: WakeMode; label: string; text: string }[] = [
@@ -43,7 +45,7 @@
     busy = true;
     error = '';
     try {
-      const s = await patch<Server>('/servers/' + server.id, { sleep, wake_mode: wake, idle_minutes: idle, offline_motd: motd });
+      const s = await patch<Server>('/servers/' + server.id, { sleep, wake_mode: wake, idle_minutes: idle, offline_motd: motd, limbo_op_logs: opLogs });
       onsaved(s);
       saved = true;
       setTimeout(() => (saved = false), 2000);
@@ -90,6 +92,17 @@
         </label>
       {/each}
     </div>
+
+    <label class="toggle" class:off={wake !== 'limbo'}>
+      <input type="checkbox" role="switch" bind:checked={opLogs} disabled={wake !== 'limbo'} />
+      <span>
+        <strong>Show ops the console while they wait</strong>
+        <span class="hint block"
+          >Operators (level 4 in <code>ops.json</code>) waiting in the limbo see the start-up log in chat. The limbo first checks their Minecraft account with
+          Mojang, so someone using an op's name sees nothing. Only for online-mode servers.</span
+        >
+      </span>
+    </label>
   </fieldset>
 
   <label class="field">
@@ -126,6 +139,9 @@
     min-width: 0;
   }
   fieldset:disabled {
+    opacity: 0.5;
+  }
+  .toggle.off {
     opacity: 0.5;
   }
   .mins {

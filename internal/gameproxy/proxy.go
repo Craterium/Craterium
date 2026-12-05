@@ -41,6 +41,20 @@ type Target struct {
 	// Bedrock: the server has Floodgate and takes players that come through
 	// the panel's Geyser (see ServeGeyser).
 	Bedrock bool
+	// Console shows ops waiting in the limbo the server's console while it
+	// starts; nil turns that off.
+	Console OpConsole
+}
+
+// OpConsole is a server's console for its operators, as the limbo uses it.
+type OpConsole interface {
+	// Op reports whether name is a full operator (level 4) in ops.json of an
+	// online-mode server, and the UUID the entry holds. The limbo shows the
+	// console only after Mojang confirmed the player owns that UUID.
+	Op(ctx context.Context, name string) (uuid [16]byte, ok bool)
+	// Follow returns the latest lines and then each new one until stop is
+	// called. The channel closes when the console ends.
+	Follow() (recent []string, lines <-chan string, stop func())
 }
 
 // Directory resolves hostnames and controls servers. The panel implements it

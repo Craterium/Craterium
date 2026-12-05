@@ -70,7 +70,7 @@ func TestSource(t *testing.T) {
 	}
 
 	// changes show up after Invalidate, without waiting for the cache
-	if err := st.UpdateServerSleep(ctx, a.ID, true, store.WakeKick, 5, "zzz"); err != nil {
+	if err := st.UpdateServerSleep(ctx, a.ID, true, store.WakeKick, 5, "zzz", true); err != nil {
 		t.Fatal(err)
 	}
 	past := time.Now().Add(-time.Hour)

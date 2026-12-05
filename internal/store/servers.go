@@ -39,6 +39,8 @@ type Server struct {
 	WakeMode    string `json:"wake_mode"` // limbo, hold, kick
 	IdleMinutes int    `json:"idle_minutes"`
 	OfflineMOTD string `json:"offline_motd"`
+	// LimboOpLogs shows ops waiting in the limbo the console while the server starts.
+	LimboOpLogs bool `json:"limbo_op_logs"`
 	// Docker runtime: CPU limit in cores (0 = unlimited), image override ("" =
 	// Craterium's image for JavaMajor), relaxed hardening.
 	CPULimit      float64 `json:"cpu_limit"`
@@ -61,14 +63,14 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	var extra string
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -169,9 +171,9 @@ func (s *Store) SetBedrock(ctx context.Context, id string, on bool) error {
 }
 
 // UpdateServerSleep saves the proxy settings of a server.
-func (s *Store) UpdateServerSleep(ctx context.Context, id string, sleep bool, wakeMode string, idleMinutes int, offlineMOTD string) error {
-	return s.execOne(ctx, `UPDATE servers SET sleep = ?, wake_mode = ?, idle_minutes = ?, offline_motd = ?, updated_at = ? WHERE id = ?`,
-		sleep, wakeMode, idleMinutes, offlineMOTD, now(), id)
+func (s *Store) UpdateServerSleep(ctx context.Context, id string, sleep bool, wakeMode string, idleMinutes int, offlineMOTD string, limboOpLogs bool) error {
+	return s.execOne(ctx, `UPDATE servers SET sleep = ?, wake_mode = ?, idle_minutes = ?, offline_motd = ?, limbo_op_logs = ?, updated_at = ? WHERE id = ?`,
+		sleep, wakeMode, idleMinutes, offlineMOTD, limboOpLogs, now(), id)
 }
 
 func (s *Store) DeleteServer(ctx context.Context, id string) error {

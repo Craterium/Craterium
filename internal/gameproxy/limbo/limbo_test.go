@@ -174,7 +174,7 @@ func TestNBT(t *testing.T) {
 
 func TestDialogIsBareNBT(t *testing.T) {
 	// configuration-phase show_dialog has no registry-holder prefix
-	if b := dialogPayload("S", 0); b[0] != 10 {
+	if b := dialogPayload("S", 0, []string{"[INFO] Done"}); b[0] != 10 {
 		t.Fatalf("dialog starts with %#x, want a compound tag (0x0a)", b[0])
 	}
 }
