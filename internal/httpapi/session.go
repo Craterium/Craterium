@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -21,8 +22,19 @@ func (s *Server) cookieName(r *http.Request) string {
 	return "crt_session"
 }
 
+// secure reports whether the browser reached this request over https. It
+// follows the request, not the configured public URL: the panel is often also
+// opened at http://<LAN IP>, where a Secure cookie would be dropped and every
+// request after sign-in would look signed out.
 func (s *Server) secure(r *http.Request) bool {
-	return strings.HasPrefix(s.publicURL(r), "https://")
+	// X-Forwarded-Proto survives realIP only from a trusted proxy
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		return true
+	}
+	// TLS ended at a proxy that is not in trusted_proxies: if the request came
+	// in under the https public host, the browser is on https
+	pub, err := url.Parse(s.publicURL(r))
+	return err == nil && pub.Scheme == "https" && strings.EqualFold(pub.Host, r.Host)
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID string, mfaPending bool) error {

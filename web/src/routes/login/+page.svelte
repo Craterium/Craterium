@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { post, message, type Me } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
-  import { loginWithPasskey, passkeysSupported } from '#lib/webauthn.ts';
+  import { loginWithPasskey, passkeyProblem } from '#lib/webauthn.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Mark from '#lib/components/Mark.svelte';
 
@@ -14,10 +14,13 @@
   let step = $state<'password' | 'totp'>('password');
   let busy = $state(false);
   let error = $state('');
-  let canPasskey = $state(false);
+  let mounted = $state(false);
+  // the session's instance info arrives after mount
+  const passkeyIssue = $derived(mounted ? passkeyProblem(session.instance?.public_url) : 'not yet');
+  const canPasskey = $derived(!passkeyIssue);
   let codeInput = $state<HTMLInputElement>();
 
-  onMount(() => (canPasskey = passkeysSupported()));
+  onMount(() => (mounted = true));
 
   function done(me: Me) {
     session.me = me;
@@ -110,6 +113,8 @@
       <button class="btn btn--secondary" onclick={passkey} disabled={busy}>
         <Icon name="key" /> Sign in with a passkey
       </button>
+    {:else if step === 'password' && mounted && session.instance?.public_url}
+      <p class="small muted hint">{passkeyIssue}</p>
     {:else if step === 'totp'}
       <button class="btn btn--ghost" onclick={() => ((step = 'password'), (error = ''))}>Back</button>
     {/if}
@@ -117,6 +122,10 @@
 </main>
 
 <style>
+  .hint {
+    text-align: center;
+    margin: 0;
+  }
   .auth {
     min-height: 100vh;
     display: grid;

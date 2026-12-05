@@ -77,10 +77,17 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.proxy(w, r)
 }
 
-func (s *Service) secure() bool {
+// secure follows the request: a Secure cookie on a plain http visit would be
+// dropped and the gate would ask for a new ticket forever.
+func (s *Service) secure(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return strings.HasPrefix(s.url, "https://")
+	pub := s.url
+	s.mu.Unlock()
+	u, err := url.Parse(pub)
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, r.Host)
 }
 
 // validSession checks the gate cookie; every recheckEvery the user's right
@@ -143,7 +150,7 @@ func (s *Service) signonHandler(w http.ResponseWriter, r *http.Request) {
 		s.page(w, http.StatusForbidden, "Not allowed", err.Error())
 		return
 	}
-	cookies, err := s.callSignon(r.Context(), login)
+	cookies, err := s.callSignon(r.Context(), login, s.secure(r))
 	if err != nil {
 		s.log.Warn("phpMyAdmin signon failed", "err", err)
 		s.page(w, http.StatusBadGateway, "phpMyAdmin did not answer", "Try again in a moment. If it keeps failing, check Settings, Database in the panel.")
@@ -168,13 +175,13 @@ func (s *Service) signonHandler(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cookies {
 		w.Header().Add("Set-Cookie", c)
 	}
-	http.SetCookie(w, &http.Cookie{Name: gateCookie, Value: id, Path: "/", HttpOnly: true, Secure: s.secure(), SameSite: http.SameSiteLaxMode, MaxAge: int(sessionMax / time.Second)})
+	http.SetCookie(w, &http.Cookie{Name: gateCookie, Value: id, Path: "/", HttpOnly: true, Secure: s.secure(r), SameSite: http.SameSiteLaxMode, MaxAge: int(sessionMax / time.Second)})
 	http.Redirect(w, r, "/index.php?route=/database/structure&server=1&db="+url.QueryEscape(login.Database), http.StatusSeeOther)
 }
 
 // callSignon asks the container's signon script to store login in a new
 // signon session and returns the session's Set-Cookie lines.
-func (s *Service) callSignon(ctx context.Context, login Login) ([]string, error) {
+func (s *Service) callSignon(ctx context.Context, login Login, secure bool) ([]string, error) {
 	s.mu.Lock()
 	target, secret := s.target, s.signon
 	s.mu.Unlock()
@@ -182,7 +189,7 @@ func (s *Service) callSignon(ctx context.Context, login Login) ([]string, error)
 		return nil, fmt.Errorf("phpMyAdmin is not running")
 	}
 	form := url.Values{"user": {login.User}, "password": {login.Password}, "host": {login.Host}, "port": {fmt.Sprint(login.Port)}}
-	if s.secure() {
+	if secure {
 		form.Set("secure", "1")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -218,7 +225,7 @@ func (s *Service) callSignon(ctx context.Context, login Login) ([]string, error)
 func (s *Service) expirePMA(w http.ResponseWriter, r *http.Request) {
 	for _, c := range r.Cookies() {
 		if c.Name != SignonSession && forwarded(c.Name) {
-			http.SetCookie(w, &http.Cookie{Name: c.Name, Value: "", Path: "/", MaxAge: -1, Secure: s.secure(), HttpOnly: true})
+			http.SetCookie(w, &http.Cookie{Name: c.Name, Value: "", Path: "/", MaxAge: -1, Secure: s.secure(r), HttpOnly: true})
 		}
 	}
 }
@@ -226,7 +233,7 @@ func (s *Service) expirePMA(w http.ResponseWriter, r *http.Request) {
 func (s *Service) clearCookies(w http.ResponseWriter, r *http.Request) {
 	s.expirePMA(w, r)
 	for _, name := range []string{gateCookie, SignonSession} {
-		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, Secure: s.secure(), HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, Secure: s.secure(r), HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 }
 

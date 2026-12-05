@@ -81,6 +81,33 @@
     applyTheme(theme);
   }
 
+  // opened at another address than the saved panel URL (e.g. http://<LAN IP>)
+  let elsewhereHidden = $state(true);
+  const otherAddress = $derived.by(() => {
+    const pub = session.instance?.public_url;
+    if (!pub || typeof location === 'undefined') return '';
+    try {
+      return new URL(pub).origin === location.origin ? '' : pub;
+    } catch {
+      return '';
+    }
+  });
+  onMount(() => {
+    try {
+      elsewhereHidden = localStorage.getItem('crt-elsewhere-hidden') === location.origin;
+    } catch {
+      elsewhereHidden = false;
+    }
+  });
+  function hideElsewhere() {
+    elsewhereHidden = true;
+    try {
+      localStorage.setItem('crt-elsewhere-hidden', location.origin);
+    } catch {
+      /* private mode: hidden until reload */
+    }
+  }
+
   async function dismissNotice() {
     try {
       await post('/account/notice/dismiss');
@@ -180,6 +207,16 @@
           <button class="btn btn--ghost btn--sm" onclick={dismissNotice}>Dismiss</button>
         </p>
       {/if}
+      {#if otherAddress && !elsewhereHidden}
+        <p class="note elsewhere">
+          <Icon name="alert" size={24} />
+          <span>
+            You're using the panel at {location.host}. Its address is <a href={otherAddress}>{otherAddress}</a>; passkeys and
+            agent links use that one.
+          </span>
+          <button class="btn btn--ghost btn--sm" onclick={hideElsewhere}>Hide</button>
+        </p>
+      {/if}
       {@render children()}
     </main>
   </div>
@@ -190,8 +227,12 @@
     margin-bottom: var(--crt-space-4);
     border: 2px solid var(--crt-status-starting);
   }
-  .security-notice span {
+  .security-notice span,
+  .elsewhere span {
     flex: 1;
+  }
+  .elsewhere {
+    margin-bottom: var(--crt-space-4);
   }
   .center {
     min-height: 100vh;

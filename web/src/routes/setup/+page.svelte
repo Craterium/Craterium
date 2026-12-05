@@ -13,6 +13,7 @@
   import Status from '#lib/components/Status.svelte';
   import PasswordMeter from '#lib/components/PasswordMeter.svelte';
   import PasskeyDialog from '#lib/components/PasskeyDialog.svelte';
+  import { passkeyProblem } from '#lib/webauthn.ts';
   import TotpDialog from '#lib/components/TotpDialog.svelte';
   import AddNodeDialog from '#lib/components/AddNodeDialog.svelte';
 
@@ -122,6 +123,14 @@
 
   // ---- 4: security ----
   let passkeyOpen = $state(false);
+  const urlElsewhere = $derived.by(() => {
+    try {
+      return typeof location !== 'undefined' && new URL(publicURL).host !== location.host;
+    } catch {
+      return false;
+    }
+  });
+  const passkeyBlocked = $derived(step === 'security' ? passkeyProblem(publicURL) : '');
   let totpOpen = $state(false);
   let passkeys = $state(0);
   let totpOn = $state(false);
@@ -168,7 +177,10 @@
   function finish() {
     run(async () => {
       await post('/onboarding/complete');
-      if (session.instance) session.instance.onboarding_done = true;
+      if (session.instance) {
+        session.instance.onboarding_done = true;
+        if (!urlLocked) session.instance.public_url = publicURL;
+      }
       goto('/');
     });
   }
@@ -233,6 +245,9 @@
                   The address you and your agents use to reach this panel. Passkeys are tied to it, so use the final domain if
                   you have one.
                 {/if}
+                {#if urlElsewhere}
+                  <br />You're on {location.host} now. That's fine for setup; passkeys only work at the address above.
+                {/if}
               </span>
             </label>
             <div class="actions">
@@ -293,8 +308,9 @@
               {#if passkeys > 0}
                 <Status state="running" label={passkeys === 1 ? 'Added' : `${passkeys} added`} />
               {:else}
-                <button class="btn btn--secondary btn--sm" onclick={() => (passkeyOpen = true)}>Add</button>
+                <button class="btn btn--secondary btn--sm" onclick={() => (passkeyOpen = true)} disabled={!!passkeyBlocked}>Add</button>
               {/if}
+              {#if passkeyBlocked && passkeys === 0}<p class="small muted wide">{passkeyBlocked}</p>{/if}
             </div>
             <div class="option" class:on={totpOn}>
               <Icon name="clock" size={36} duotone />
@@ -420,7 +436,7 @@
   </div>
 </main>
 
-<PasskeyDialog bind:open={passkeyOpen} onadded={() => passkeys++} />
+<PasskeyDialog bind:open={passkeyOpen} onadded={() => passkeys++} {publicURL} />
 <TotpDialog bind:open={totpOpen} onenabled={() => (totpOn = true)} />
 <AddNodeDialog bind:open={addOpen} oncreated={loadNodes} />
 
@@ -545,6 +561,10 @@
   }
   .option.on {
     border-color: var(--crt-status-running);
+  }
+  .option .wide {
+    grid-column: 1 / -1;
+    margin: 0;
   }
 
   .linkish {

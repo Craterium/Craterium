@@ -29,6 +29,7 @@ type testPanel struct {
 	url  string
 	code string
 	c    *http.Client
+	srv  *Server
 }
 
 func newPanel(t *testing.T) *testPanel {
@@ -52,7 +53,7 @@ func newPanel(t *testing.T) *testPanel {
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	jar, _ := cookiejar.New(nil)
-	return &testPanel{t: t, url: ts.URL, code: code, c: &http.Client{Jar: jar}}
+	return &testPanel{t: t, url: ts.URL, code: code, c: &http.Client{Jar: jar}, srv: srv}
 }
 
 func (p *testPanel) do(method, path string, body any, out any) int {

@@ -12,6 +12,29 @@ export function passkeysSupported(): boolean {
   );
 }
 
+/**
+ * Why passkeys can't be used on this page, or "" when they can. publicURL is
+ * the panel's saved address: passkeys are bound to its host.
+ */
+export function passkeyProblem(publicURL?: string): string {
+  if (typeof window === 'undefined') return '';
+  let host = '';
+  try {
+    host = publicURL ? new URL(publicURL).hostname : '';
+  } catch {
+    /* ignore a half-typed URL */
+  }
+  const here = location.hostname;
+  const elsewhere = !!host && here !== host && !here.endsWith('.' + host);
+  const where = publicURL && elsewhere ? ` Open the panel at ${publicURL} for passkeys.` : '';
+  // browsers hide PublicKeyCredential entirely outside a secure context
+  if (!window.isSecureContext)
+    return `Passkeys need https, and this page is plain http.${where || ' Set up https for the panel to use them.'} The authenticator app works here.`;
+  if (elsewhere) return `Passkeys belong to ${host}, and this page is ${here}.${where} The authenticator app works here.`;
+  if (!passkeysSupported()) return 'This browser does not support passkeys.';
+  return '';
+}
+
 function friendly(e: unknown): Error {
   if (e instanceof DOMException) {
     if (e.name === 'NotAllowedError') return new Error('Cancelled, or the request timed out.');

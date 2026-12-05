@@ -87,7 +87,10 @@
     error = saved = '';
     try {
       s = await put<Settings>('/settings', body);
-      if (session.instance) session.instance.name = s.instance_name;
+      if (session.instance) {
+        session.instance.name = s.instance_name;
+        session.instance.public_url = s.public_url;
+      }
       saved = section;
       setTimeout(() => saved === section && (saved = ''), 2000);
     } catch (e) {

@@ -453,9 +453,11 @@ func (s *Server) instance(w http.ResponseWriter, r *http.Request) {
 		"version":         s.version,
 		"setup_needed":    n == 0,
 		"onboarding_done": e.OnboardingDone,
-		"dev":             s.Dev,
-		"license":         "AGPL-3.0-only",
-		"source":          "https://github.com/Craterium/Craterium",
+		// the address passkeys are bound to; the UI warns when opened elsewhere
+		"public_url": e.PublicURL,
+		"dev":        s.Dev,
+		"license":    "AGPL-3.0-only",
+		"source":     "https://github.com/Craterium/Craterium",
 	})
 }
 

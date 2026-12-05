@@ -66,6 +66,8 @@ export interface Instance {
   version: string;
   setup_needed: boolean;
   onboarding_done: boolean;
+  /** the saved panel URL; "" before onboarding */
+  public_url: string;
   dev: boolean;
   license: string;
   source: string;

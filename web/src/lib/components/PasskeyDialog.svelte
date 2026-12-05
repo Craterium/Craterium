@@ -1,15 +1,21 @@
 <script lang="ts">
   import { message } from '#lib/api.ts';
-  import { registerPasskey, guessDeviceName, passkeysSupported } from '#lib/webauthn.ts';
+  import { registerPasskey, guessDeviceName, passkeyProblem } from '#lib/webauthn.ts';
+  import { session } from '#lib/session.svelte.ts';
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
 
-  let { open = $bindable(false), onadded }: { open?: boolean; onadded?: () => void } = $props();
+  let {
+    open = $bindable(false),
+    onadded,
+    publicURL,
+  }: { open?: boolean; onadded?: () => void; /** defaults to the saved panel URL */ publicURL?: string } = $props();
 
   let name = $state('');
   let busy = $state(false);
   let error = $state('');
-  const supported = passkeysSupported();
+  const problem = $derived(passkeyProblem(publicURL ?? session.instance?.public_url));
+  const supported = $derived(!problem);
 
   $effect(() => {
     if (open && !name) name = guessDeviceName();
@@ -44,7 +50,7 @@
       </label>
     </form>
   {:else}
-    <p class="error"><Icon name="alert" size={24} /> This browser does not support passkeys.</p>
+    <p class="error"><Icon name="alert" size={24} /> {problem}</p>
   {/if}
   {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
 
