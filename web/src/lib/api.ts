@@ -69,6 +69,8 @@ export interface Instance {
   /** the saved panel URL; "" before onboarding */
   public_url: string;
   dev: boolean;
+  /** the service "Share log" uploads to, e.g. mclo.gs; "" when off */
+  log_share: string;
   license: string;
   source: string;
 }

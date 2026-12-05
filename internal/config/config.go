@@ -37,6 +37,23 @@ type Config struct {
 	Proxy        Proxy        `toml:"proxy"`
 	SFTP         SFTP         `toml:"sftp"`
 	Log          Log          `toml:"log"`
+	LogShare     LogShare     `toml:"log_share"`
+	Metrics      Metrics      `toml:"metrics"`
+}
+
+// LogShare uploads server logs to an mclo.gs-compatible paste service (the
+// public one, or a self-hosted github.com/aternosorg/mclogs).
+type LogShare struct {
+	// URL is the service's API, e.g. "https://api.mclo.gs". "" turns sharing off.
+	URL string `toml:"url"`
+}
+
+// Metrics serves Prometheus metrics at /metrics on the panel's address.
+type Metrics struct {
+	Enabled bool `toml:"enabled"`
+	// Token must be sent as "Authorization: Bearer <token>". Required when
+	// enabled: metrics name servers and players.
+	Token string `toml:"token"`
 }
 
 // LocalNode makes the panel host a node too, without installing an agent.
@@ -116,6 +133,9 @@ func (d *Duration) UnmarshalText(b []byte) error {
 
 func (d Duration) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
 
+// DefaultLogShareURL is the public mclo.gs API.
+const DefaultLogShareURL = "https://api.mclo.gs"
+
 func Defaults() Config {
 	return Config{
 		Server:       Server{Addr: ":8420"},
@@ -126,6 +146,7 @@ func Defaults() Config {
 		Proxy:        Proxy{Enabled: true, Addr: ":25565"},
 		SFTP:         SFTP{Enabled: true, Addr: ":2022"},
 		Log:          Log{Level: "info", Format: "text"},
+		LogShare:     LogShare{URL: DefaultLogShareURL},
 	}
 }
 
@@ -189,6 +210,15 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("craterium_api.url: %w", err))
 		}
 		c.CrateriumAPI.URL = strings.TrimRight(c.CrateriumAPI.URL, "/")
+	}
+	if c.LogShare.URL != "" {
+		if err := checkHTTPURL(c.LogShare.URL); err != nil {
+			errs = append(errs, fmt.Errorf("log_share.url: %w", err))
+		}
+		c.LogShare.URL = strings.TrimRight(c.LogShare.URL, "/")
+	}
+	if c.Metrics.Enabled && len(c.Metrics.Token) < 16 {
+		errs = append(errs, errors.New("metrics.token must be at least 16 characters when metrics are enabled"))
 	}
 	if c.Auth.SessionTTL.Duration < time.Minute {
 		errs = append(errs, errors.New("auth.session_ttl must be at least 1m"))

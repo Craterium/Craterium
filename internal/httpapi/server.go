@@ -211,6 +211,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers", s.listServers)
 			r.Get("/servers/{id}", s.getServer)
 			r.Get("/servers/{id}/console", s.console)
+			r.With(s.need(store.RightConsole)).Post("/servers/{id}/logs/share", s.shareLog)
 			r.Get("/servers/{id}/metrics", s.serverMetrics)
 			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
 
@@ -463,8 +464,10 @@ func (s *Server) instance(w http.ResponseWriter, r *http.Request) {
 		// the address passkeys are bound to; the UI warns when opened elsewhere
 		"public_url": e.PublicURL,
 		"dev":        s.Dev,
-		"license":    "AGPL-3.0-only",
-		"source":     "https://github.com/Craterium/Craterium",
+		// where "Share log" uploads to ("" = off), shown before uploading
+		"log_share": logShareHost(s.cfg.LogShare.URL),
+		"license":   "AGPL-3.0-only",
+		"source":    "https://github.com/Craterium/Craterium",
 	})
 }
 
