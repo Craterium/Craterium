@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -391,6 +392,8 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		CPULimit      *float64 `json:"cpu_limit"`
 		DockerImage   *string  `json:"docker_image"`
 		DockerRelaxed *bool    `json:"docker_relaxed"`
+		// ExtraPorts replaces the list; applies at the next start
+		ExtraPorts *[]serverrt.Port `json:"extra_ports"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -416,8 +419,10 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 	if userFrom(r).Role != store.RoleAdmin {
 		memChanged := in.MemoryMB != nil && *in.MemoryMB != v.MemoryMB
 		defChanged := in.DefaultServer != nil && *in.DefaultServer != (s.defaultServer() == v.ID)
-		if runtimeChanged || memChanged || defChanged {
-			problem(w, http.StatusForbidden, "Only admins change memory, the runtime and the default server.")
+		// extra ports open ports on the host to the internet
+		portsChanged := in.ExtraPorts != nil && !slices.Equal(*in.ExtraPorts, v.ExtraPorts)
+		if runtimeChanged || memChanged || defChanged || portsChanged {
+			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, extra ports and the default server.")
 			return
 		}
 	}
@@ -466,6 +471,12 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		motd = strings.TrimRight(*in.OfflineMOTD, "\n ")
 		if utf8.RuneCountInString(motd) > 256 || strings.Count(motd, "\n") > 1 {
 			problem(w, http.StatusUnprocessableEntity, "The offline message is at most two lines and 256 characters.")
+			return
+		}
+	}
+	if in.ExtraPorts != nil {
+		if msg := s.checkExtraPorts(r.Context(), v, *in.ExtraPorts); msg != "" {
+			problem(w, http.StatusUnprocessableEntity, msg)
 			return
 		}
 	}
@@ -523,6 +534,12 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 				s.internal(w, r, err)
 				return
 			}
+		}
+	}
+	if in.ExtraPorts != nil {
+		if err := s.store.SetExtraPorts(r.Context(), v.ID, *in.ExtraPorts); err != nil {
+			s.internal(w, r, err)
+			return
 		}
 	}
 	if in.Autostart != nil && *in.Autostart != v.Autostart {

@@ -25,9 +25,19 @@ type Server struct {
 	// "container:<id>" to share another container's network namespace); no
 	// port is published then. Used by the panel's Geyser; "" for servers.
 	DockerNetwork string `json:"docker_network,omitempty"`
+	// ExtraPorts are opened besides Port (a plugin's web map, voice chat):
+	// Docker publishes each on the host under the same number.
+	ExtraPorts []Port `json:"extra_ports,omitempty"`
 	// AllowUnverified is set for one install: an admin confirmed downloading
 	// a server jar the Craterium API publishes no sha256 for. Never stored.
 	AllowUnverified bool `json:"allow_unverified,omitempty"`
+}
+
+// Port is one extra port of a server.
+type Port struct {
+	Port     int    `json:"port"`
+	Protocol string `json:"protocol"` // tcp, udp
+	Name     string `json:"name,omitempty"`
 }
 
 // KindGeyser is the panel's own Geyser standalone (Bedrock players): it runs

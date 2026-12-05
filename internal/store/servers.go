@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
-	"github.com/Craterium/Craterium/pkg/serverrt"
 	"time"
+
+	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
 // Install states, persisted so a restart knows whether files are ready.
@@ -46,8 +48,10 @@ type Server struct {
 	Autostart bool `json:"autostart"`
 	// Bedrock: Floodgate is installed and Bedrock players (through the
 	// panel's Geyser) may join.
-	Bedrock   bool      `json:"bedrock"`
-	CreatedAt time.Time `json:"created_at"`
+	Bedrock bool `json:"bedrock"`
+	// ExtraPorts are ports the server opens besides Port.
+	ExtraPorts []serverrt.Port `json:"extra_ports"`
+	CreatedAt  time.Time       `json:"created_at"`
 }
 
 // Wake modes: what the proxy does with a player who joins a sleeping server.
@@ -57,13 +61,14 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
+	var extra string
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -71,6 +76,8 @@ func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 		return nil, err
 	}
 	v.CreatedAt = time.Unix(created, 0).UTC()
+	v.ExtraPorts = []serverrt.Port{}
+	_ = json.Unmarshal([]byte(extra), &v.ExtraPorts) // a broken value counts as none
 	return &v, nil
 }
 
@@ -171,8 +178,38 @@ func (s *Store) DeleteServer(ctx context.Context, id string) error {
 	return s.execOne(ctx, `DELETE FROM servers WHERE id = ?`, id)
 }
 
-// UsedPorts returns the internal ports taken on a node.
+// SetExtraPorts saves the ports a server opens besides its game port.
+func (s *Store) SetExtraPorts(ctx context.Context, id string, ports []serverrt.Port) error {
+	if ports == nil {
+		ports = []serverrt.Port{}
+	}
+	b, err := json.Marshal(ports)
+	if err != nil {
+		return err
+	}
+	return s.execOne(ctx, `UPDATE servers SET extra_ports = ?, updated_at = ? WHERE id = ?`, string(b), now(), id)
+}
+
+// UsedPorts returns the ports taken on a node: game ports, databases and
+// every server's extra ports (either protocol).
 func (s *Store) UsedPorts(ctx context.Context, nodeID string) (map[int]bool, error) {
+	out, err := s.usedGamePorts(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.ServersOnNode(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range list {
+		for _, p := range v.ExtraPorts {
+			out[p.Port] = true
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) usedGamePorts(ctx context.Context, nodeID string) (map[int]bool, error) {
 	// a server's database takes a port of the same range (on 127.0.0.1)
 	rows, err := s.db.QueryContext(ctx, `SELECT port FROM servers WHERE node_id = ?
 		UNION SELECT d.host_port FROM server_databases d JOIN servers v ON v.id = d.server_id WHERE v.node_id = ?`, nodeID, nodeID)
@@ -197,7 +234,7 @@ func (v *Server) Spec() *serverrt.Server {
 		ID: v.ID, Name: v.Name, Runtime: v.Runtime, Software: v.Software, Kind: v.Kind,
 		MCVersion: v.MCVersion, Build: v.Build, MemoryMB: v.MemoryMB, Port: v.Port, JavaMajor: v.JavaMajor,
 		Launch: v.Launch, InstallState: v.InstallState, CPULimit: v.CPULimit, DockerImage: v.DockerImage,
-		DockerRelaxed: v.DockerRelaxed, Autostart: v.Autostart,
+		DockerRelaxed: v.DockerRelaxed, Autostart: v.Autostart, ExtraPorts: v.ExtraPorts,
 	}
 }
 

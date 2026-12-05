@@ -154,6 +154,12 @@ export type ServerState =
   /** the server's node is offline, so its state is not known */
   | 'unknown';
 
+export interface ExtraPort {
+  port: number;
+  protocol: 'tcp' | 'udp';
+  name?: string;
+}
+
 export interface Server {
   id: string;
   node_id: string;
@@ -195,6 +201,8 @@ export interface Server {
   docker_image: string;
   /** writable root filesystem and default capabilities */
   docker_relaxed: boolean;
+  /** ports opened besides the game port (a web map, voice chat); Docker publishes them */
+  extra_ports: ExtraPort[];
   /** the signed-in user's rights on this server: role plus grants (access.ts) */
   rights: Right[];
 }

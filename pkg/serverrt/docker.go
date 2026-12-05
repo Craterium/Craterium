@@ -197,6 +197,20 @@ func (m *Manager) containerConfig(s *Server, image string, ownImg bool, user str
 		cfg.ExposedPorts = map[string]struct{}{port: {}}
 		cfg.HostConfig.PortBindings = map[string][]dockerapi.PortBinding{port: {{HostIP: hostIP, HostPort: fmt.Sprint(s.Port)}}}
 	}
+	if publish {
+		// extra ports (a web map, voice chat) are for everyone, proxy or not
+		for _, p := range s.ExtraPorts {
+			key := fmt.Sprintf("%d/%s", p.Port, p.Protocol)
+			if cfg.ExposedPorts == nil {
+				cfg.ExposedPorts = map[string]struct{}{}
+			}
+			if cfg.HostConfig.PortBindings == nil {
+				cfg.HostConfig.PortBindings = map[string][]dockerapi.PortBinding{}
+			}
+			cfg.ExposedPorts[key] = struct{}{}
+			cfg.HostConfig.PortBindings[key] = []dockerapi.PortBinding{{HostIP: "0.0.0.0", HostPort: fmt.Sprint(p.Port)}}
+		}
+	}
 	return cfg
 }
 

@@ -20,6 +20,7 @@
   import SleepSettings from '#lib/components/SleepSettings.svelte';
   import BedrockSettings from '#lib/components/BedrockSettings.svelte';
   import RuntimeSettings from '#lib/components/RuntimeSettings.svelte';
+  import ExtraPorts from '#lib/components/ExtraPorts.svelte';
   import CopyText from '#lib/components/CopyText.svelte';
   import Players from '#lib/components/Players.svelte';
   import BackupsTab from '#lib/components/BackupsTab.svelte';
@@ -304,6 +305,7 @@
         </form>
 
         {#if session.isAdmin}<RuntimeSettings {server} hasDocker={!!node?.info.docker?.available} cpus={node?.info.cpus} onsaved={(s) => (server = s)} />{/if}
+        {#if session.isAdmin}<ExtraPorts {server} onsaved={(s) => (server = s)} />{/if}
 
         {#if server.kind !== 'proxy'}
           <SleepSettings {server} onsaved={(s) => (server = s)} />
@@ -364,6 +366,10 @@
         </dd>
         <dt>Internal port</dt>
         <dd>{server.port}</dd>
+        {#if server.extra_ports?.length}
+          <dt>Extra ports</dt>
+          <dd>{server.extra_ports.map((p) => `${p.port}/${p.protocol}${p.name ? ` (${p.name})` : ''}`).join(', ')}</dd>
+        {/if}
         <dt>Created</dt>
         <dd>{ago(server.created_at)}</dd>
       </dl>

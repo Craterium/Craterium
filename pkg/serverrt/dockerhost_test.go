@@ -49,7 +49,8 @@ func TestHostPath(t *testing.T) {
 }
 
 func TestContainerNetworking(t *testing.T) {
-	s := &Server{ID: "abc", Runtime: "docker", Port: 30001, MemoryMB: 1024}
+	s := &Server{ID: "abc", Runtime: "docker", Port: 30001, MemoryMB: 1024,
+		ExtraPorts: []Port{{Port: 8123, Protocol: "tcp", Name: "map"}, {Port: 24454, Protocol: "udp"}}}
 	isolated := DockerHost{Network: IsolatedNetwork}
 	shared := DockerHost{Network: SharedNetwork, Shared: true}
 	for _, c := range []struct {
@@ -80,6 +81,13 @@ func TestContainerNetworking(t *testing.T) {
 				t.Errorf("published %+v, want nothing", b)
 			case c.wantHostIP != "" && (len(b) != 1 || b[0].HostIP != c.wantHostIP || b[0].HostPort != "30001"):
 				t.Errorf("published %+v, want %s:30001", b, c.wantHostIP)
+			}
+			// extra ports are public in every setup
+			for _, k := range []string{"8123/tcp", "24454/udp"} {
+				b := cfg.HostConfig.PortBindings[k]
+				if _, exposed := cfg.ExposedPorts[k]; !exposed || len(b) != 1 || b[0].HostIP != "0.0.0.0" || b[0].HostPort != k[:strings.Index(k, "/")] {
+					t.Errorf("extra port %s: %+v", k, b)
+				}
 			}
 			if got := m.BackendAddr(s); got != c.wantBackend {
 				t.Errorf("backend %q, want %q", got, c.wantBackend)
