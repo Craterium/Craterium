@@ -114,6 +114,9 @@ export const files = (id: string) => {
     configSave: (path: string, values: Record<string, unknown>) =>
       put<{ doc: ConfigDoc; sha256: string }>(`${base}/config/doc`, { path, values }),
 
+    resourcePackUpload: (file: Blob, name: string, onprogress?: (loaded: number, total: number) => void) =>
+      upload(`/api/v1${base}/resource-pack?name=${q(name)}`, file, onprogress),
+
     coc: () => get<CoC>(`${base}/coc`),
     cocSave: (enabled: boolean, languages: Record<string, string>) => put<CoC>(`${base}/coc`, { enabled, languages }),
   };

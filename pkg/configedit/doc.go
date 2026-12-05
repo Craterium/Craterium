@@ -71,6 +71,8 @@ var previews = map[string]bool{
 	"server-list": true, // motd, max-players, hide-online-players, server icon
 	"chunks":      true, // view-distance, simulation-distance
 	"spawn":       true, // spawn-protection, max-world-size
+	// resource-pack: upload a zip the panel hosts (sets resource-pack, -sha1, -id)
+	"resource-pack": true,
 }
 
 type Section struct {
@@ -277,7 +279,11 @@ func Build(p string, b []byte) (*Doc, error) {
 				f.Value = coerce(format, f.Type, v.Value)
 				out.Fields = append(out.Fields, f)
 			}
-			if len(out.Fields) > 0 {
+			// the resource pack upload shows even before the file has its lines
+			if len(out.Fields) > 0 || sec.Preview == "resource-pack" {
+				if out.Fields == nil {
+					out.Fields = []Field{}
+				}
 				doc.Sections = append(doc.Sections, out)
 			}
 		}

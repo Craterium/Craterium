@@ -84,9 +84,11 @@
     },
     {
       "title": "Resource pack",
+      "preview": "resource-pack",
       "fields": [
-        { "key": "resource-pack", "label": "Resource pack URL", "type": "string", "wide": true },
+        { "key": "resource-pack", "label": "Resource pack URL", "type": "string", "wide": true, "help": "Set by the upload above, or a link to a pack hosted elsewhere." },
         { "key": "resource-pack-sha1", "label": "SHA-1 of the pack", "type": "string" },
+        { "key": "resource-pack-id", "label": "Pack ID", "type": "string", "help": "A UUID; clients keep one cached copy per ID (1.20.3+)." },
         { "key": "require-resource-pack", "label": "Require the pack", "type": "bool", "help": "Kick players who decline it." },
         { "key": "resource-pack-prompt", "label": "Prompt text", "type": "string", "wide": true }
       ]

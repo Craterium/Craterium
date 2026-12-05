@@ -160,6 +160,8 @@ func (s *Server) Handler() http.Handler {
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	r.Get("/readyz", s.readyz)
+	// resource packs for Minecraft clients (no sign-in; resourcepack.go)
+	r.Get("/rp/{id}/{file}", s.serveResourcePack)
 
 	// agents authenticate with their node token, not cookies
 	r.Handle(protocol.ConnectPath, s.hub)
@@ -246,6 +248,9 @@ func (s *Server) Handler() http.Handler {
 			})
 			r.With(s.need(store.RightConfig)).Put("/servers/{id}/config/doc", s.putConfigDoc)
 			r.With(s.need(store.RightConfig)).Put("/servers/{id}/coc", s.putCoC)
+			r.Get("/servers/{id}/resource-pack", s.getResourcePack)
+			r.With(s.need(store.RightConfig)).Post("/servers/{id}/resource-pack", s.uploadResourcePack)
+			r.With(s.need(store.RightConfig)).Delete("/servers/{id}/resource-pack", s.deleteResourcePack)
 			// SFTP login per server: the sftp right changes it; without it the
 			// answer says nothing about the login (sftp.go)
 			r.Get("/servers/{id}/sftp", s.getSFTP)

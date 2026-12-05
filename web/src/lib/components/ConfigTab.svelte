@@ -11,6 +11,7 @@
   import Segmented from '#lib/components/config/Segmented.svelte';
   import ServerIcon from '#lib/components/config/ServerIcon.svelte';
   import SpawnPreview from '#lib/components/config/SpawnPreview.svelte';
+  import ResourcePack from '#lib/components/config/ResourcePack.svelte';
   import Icon from './Icon.svelte';
   import Status from './Status.svelte';
 
@@ -263,6 +264,10 @@
     </div>
   {:else if kind === 'chunks' && has('view-distance', 'simulation-distance')}
     <div class="pv wide"><ChunkPreview view={num('view-distance')} sim={num('simulation-distance')} /></div>
+  {:else if kind === 'resource-pack'}
+    <div class="pv wide">
+      <ResourcePack serverID={sid} {canWrite} dirty={changed.length > 0} onchanged={() => pick(current)} />
+    </div>
   {:else if kind === 'spawn' && has('spawn-protection')}
     <div class="pv wide"><SpawnPreview protection={num('spawn-protection')} border={has('max-world-size') ? num('max-world-size') : 29999984} /></div>
   {/if}
@@ -326,7 +331,8 @@
 
         {#each doc.sections as sec}
           {@const fields = shown(sec)}
-          {#if fields.length}
+          <!-- the upload works even when the file has no resource-pack lines yet -->
+          {#if fields.length || (sec.preview === 'resource-pack' && !filtering)}
             <fieldset class="card sec">
               <legend>{sec.title}</legend>
               <div class="fields">
