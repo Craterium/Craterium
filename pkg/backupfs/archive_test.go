@@ -161,6 +161,48 @@ func TestExtractRejectsTraversal(t *testing.T) {
 	}
 }
 
+// A link whose target looks inside by its path alone, but resolves outside
+// through another link: a/b -> .. makes c -> a/b/.. the folder's parent.
+func TestExtractSkipsLinkChains(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks")
+	}
+	outer := t.TempDir()
+	write(t, outer, "secret", "s", 0o600)
+	dst := filepath.Join(outer, "srv")
+	os.Mkdir(dst, 0o750)
+	st, err := Extract(bytes.NewReader(tarZst(t,
+		&tar.Header{Name: "a/", Typeflag: tar.TypeDir},
+		&tar.Header{Name: "a/b", Typeflag: tar.TypeSymlink, Linkname: ".."},
+		&tar.Header{Name: "c", Typeflag: tar.TypeSymlink, Linkname: "a/b/.."},
+		&tar.Header{Name: "d", Typeflag: tar.TypeSymlink, Linkname: "a/./b/../b"},
+	)), dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(filepath.Join(dst, "c", "secret")); err == nil {
+		t.Fatal("a file outside the folder is reachable through the restored links")
+	}
+	for _, l := range []string{"c", "d"} {
+		if _, err := os.Lstat(filepath.Join(dst, l)); err == nil {
+			t.Errorf("%s was created", l)
+		}
+	}
+	if st.Symlinks != 1 || len(st.Warnings) != 2 {
+		t.Errorf("symlinks %d, warnings %q", st.Symlinks, st.Warnings)
+	}
+	// Write leaves such links out too
+	src := t.TempDir()
+	write(t, src, "server.properties", "x", 0o644)
+	os.Mkdir(filepath.Join(src, "a"), 0o750)
+	os.Symlink("..", filepath.Join(src, "a", "b"))
+	os.Symlink("a/b/..", filepath.Join(src, "c"))
+	var buf bytes.Buffer
+	if st, err := Write(src, nil, &buf); err != nil || st.Symlinks != 1 || len(st.Warnings) != 1 {
+		t.Errorf("write: %v, symlinks %d, warnings %q", err, st.Symlinks, st.Warnings)
+	}
+}
+
 func TestExtractSkipsDevicesAndHardLinks(t *testing.T) {
 	dst := t.TempDir()
 	st, err := Extract(bytes.NewReader(tarZst(t,

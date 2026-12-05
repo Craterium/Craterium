@@ -122,17 +122,25 @@ export const files = (id: string) => {
   };
 };
 
-// upload streams one file as the raw request body. fetch has no upload progress,
-// so this uses XMLHttpRequest.
-function upload(url: string, file: Blob, onprogress?: (loaded: number, total: number) => void, signal?: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
+// upload streams one file as the raw request body and resolves with the JSON
+// answer. fetch has no upload progress, so this uses XMLHttpRequest.
+export function upload<T = unknown>(url: string, file: Blob, onprogress?: (loaded: number, total: number) => void, signal?: AbortSignal) {
+  return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.setRequestHeader('Accept', 'application/json');
     xhr.upload.onprogress = (e) => onprogress?.(e.loaded, e.lengthComputable ? e.total : file.size);
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        let data: unknown;
+        try {
+          data = JSON.parse(xhr.responseText);
+        } catch {
+          // no body
+        }
+        return resolve(data as T);
+      }
       let detail = `Upload failed (${xhr.status}).`;
       try {
         detail = JSON.parse(xhr.responseText).detail ?? detail;

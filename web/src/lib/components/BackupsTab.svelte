@@ -4,6 +4,7 @@
   import { session } from '#lib/session.svelte.ts';
   import { has, type Right } from '#lib/access.ts';
   import { ago, bytes } from '#lib/format.ts';
+  import { upload } from '#lib/files.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import Modal from '#lib/components/Modal.svelte';
@@ -11,10 +12,14 @@
   // nodeName is set for servers on a remote node: their backups are stored on that node
   let { serverID, running, nodeName = '', rights = [] }: { serverID: string; running: boolean; nodeName?: string; rights?: readonly Right[] } = $props();
   const canBackup = $derived(has(rights, 'backups'));
+  // an uploaded backup brings files the server runs: it also needs files.write
+  const canUpload = $derived(canBackup && has(rights, 'files.write'));
   const diskLabel = $derived(nodeName ? 'Node' : 'Disk');
   const diskText = $derived(nodeName ? `the disk of the node ${nodeName}` : 'the node disk');
 
   let list = $state<BackupList | null>(null);
+  // agents cannot receive backup files yet: uploads for remote nodes go to S3
+  const uploadNeedsS3 = $derived(!!nodeName && !!list && !list.s3_enabled);
   let error = $state('');
   let busy = $state(false);
   let dialogError = $state('');
@@ -107,6 +112,59 @@
     }
   }
 
+  // ---- upload ----
+  let uploadOpen = $state(false);
+  let uploadFile = $state<File | null>(null);
+  let uploadNote = $state('');
+  let uploadError = $state('');
+  let uploading = $state(false);
+  let checking = $state(false); // sent; the panel checks and stores it
+  let sent = $state(0);
+  let total = $state(0);
+  let uploadAbort: AbortController | null = null;
+  const segments = 24;
+  const pct = $derived(total ? Math.min(1, sent / total) : 0);
+
+  function openUpload() {
+    uploadFile = null;
+    uploadNote = '';
+    uploadError = '';
+    uploadOpen = true;
+  }
+
+  async function startUpload(e: SubmitEvent) {
+    e.preventDefault();
+    if (!uploadFile) return;
+    uploadError = '';
+    uploading = true;
+    checking = false;
+    sent = 0;
+    total = uploadFile.size;
+    uploadAbort = new AbortController();
+    try {
+      const note = uploadNote.trim();
+      const q = `?name=${encodeURIComponent(uploadFile.name)}` + (note ? `&note=${encodeURIComponent(note)}` : '');
+      await upload<Backup>(
+        `/api/v1${base}/upload${q}`,
+        uploadFile,
+        (s, t) => {
+          sent = s;
+          total = t;
+          if (s >= t) checking = true;
+        },
+        uploadAbort.signal,
+      );
+      uploadOpen = false;
+      await load();
+    } catch (err) {
+      uploadError = message(err);
+    } finally {
+      uploading = false;
+      checking = false;
+      uploadAbort = null;
+    }
+  }
+
   // must match backup.SafetyNote in Go
   function safetyNote(b: Backup) {
     return `Before restoring the backup from ${b.created_at.slice(0, 16).replace('T', ' ')} UTC`;
@@ -119,6 +177,7 @@
     saving: 'Saving the world',
     archiving: 'Archiving',
     uploading: 'Uploading to S3',
+    storing: 'Checking and storing',
     stopping: 'Stopping the server',
     safety: 'Taking a safety backup',
     restoring: 'Restoring files',
@@ -126,8 +185,15 @@
     countdown: 'Counting down',
   };
 
+  const opLabel: Record<string, string> = {
+    restore: 'Restoring a backup',
+    restart: 'Scheduled restart',
+    backup: 'Backing up',
+    upload: 'Storing an uploaded backup',
+  };
+
   function opText(op: BackupOperation) {
-    const what = op.kind === 'restore' ? 'Restoring a backup' : op.kind === 'restart' ? 'Scheduled restart' : op.kind === 'backup' ? 'Backing up' : 'Working';
+    const what = opLabel[op.kind] ?? 'Working';
     return `${what}: ${stepLabel[op.step] ?? op.step}…`;
   }
 
@@ -149,9 +215,21 @@
   <header class="row head">
     <h2><Icon name="backup" /> Backups</h2>
     {#if canBackup}
-      <button class="btn btn--primary" disabled={active} onclick={() => ((note = ''), (dialogError = ''), (createOpen = true))}>
-        <Icon name="plus" /> Back up now
-      </button>
+      <div class="row actions">
+        {#if canUpload}
+          <button
+            class="btn btn--secondary"
+            disabled={active || uploadNeedsS3}
+            title={uploadNeedsS3 ? 'Uploads for servers on remote nodes are stored in S3: set it up in Settings, Backups.' : undefined}
+            onclick={openUpload}
+          >
+            <Icon name="upload" /> Upload backup
+          </button>
+        {/if}
+        <button class="btn btn--primary" disabled={active} onclick={() => ((note = ''), (dialogError = ''), (createOpen = true))}>
+          <Icon name="plus" /> Back up now
+        </button>
+      </div>
     {/if}
   </header>
   <p class="small muted">
@@ -182,7 +260,13 @@
                 <span class="nowrap">{new Date(b.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
                 <span class="muted small block">{ago(b.created_at)}</span>
               </td>
-              <td data-label="Kind"><span class="tag" class:safety={b.kind === 'safety'}>{kindLabel[b.kind]}</span></td>
+              <td data-label="Kind">
+                {#if b.upload_name}
+                  <span class="tag uploaded" title="Uploaded from {b.upload_name}">Uploaded</span>
+                {:else}
+                  <span class="tag" class:safety={b.kind === 'safety'}>{kindLabel[b.kind]}</span>
+                {/if}
+              </td>
               <td data-label="Note" class="note-cell">
                 {#if editing === b.id}
                   <form class="note-edit" onsubmit={(e) => (e.preventDefault(), saveNote(b))}>
@@ -292,6 +376,43 @@
   {#snippet actions()}
     <button class="btn btn--ghost" onclick={() => (createOpen = false)}>Cancel</button>
     <button form="backup-form" class="btn btn--primary" disabled={busy}>Back up</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={uploadOpen} title="Upload a backup" icon="upload" onclose={() => uploadAbort?.abort()}>
+  <form id="upload-form" class="upload" onsubmit={startUpload}>
+    <label class="drop" class:busy={uploading}>
+      <Icon name="file-zip" size={48} duotone />
+      <strong>{uploadFile ? uploadFile.name : 'Choose an archive'}</strong>
+      <span class="small muted">
+        {uploadFile ? bytes(uploadFile.size) : `A Craterium backup (.tar.zst), or a .zip, .tar.gz or .tar of a server folder. Up to ${bytes(list?.max_upload ?? 0)}.`}
+      </span>
+      <input
+        type="file"
+        accept=".zip,.tar,.gz,.tgz,.zst,.tzst,application/zip,application/gzip,application/zstd,application/x-tar"
+        disabled={uploading}
+        onchange={(e) => ((uploadFile = (e.currentTarget as HTMLInputElement).files?.[0] ?? null), (uploadError = ''))}
+      />
+    </label>
+    <label class="field">
+      <span>Note (optional)</span>
+      <input bind:value={uploadNote} maxlength="200" disabled={uploading} placeholder={uploadFile ? `Uploaded: ${uploadFile.name}` : 'Uploaded: <file name>'} />
+    </label>
+    {#if uploading}
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(pct * 100)}>
+        {#each Array(segments) as _, k (k)}<span class:on={k < Math.round(pct * segments)}></span>{/each}
+      </div>
+      <p class="small muted">{checking ? 'Checking the archive and storing it…' : `${bytes(sent)} of ${bytes(total)}`}</p>
+    {/if}
+  </form>
+  <p class="small muted">
+    The files may sit at the top of the archive or in one folder. The archive is checked (no paths outside the server folder, no unsafe links, size limits) and stored as a
+    manual backup{nodeName ? ' in S3; the node downloads it when you restore it' : ''}. The server's files only change when you restore it.
+  </p>
+  {#if uploadError}<p class="error" role="alert"><Icon name="alert" size={24} /> {uploadError}</p>{/if}
+  {#snippet actions()}
+    <button class="btn btn--ghost" onclick={() => (uploading ? uploadAbort?.abort() : (uploadOpen = false))}>Cancel</button>
+    <button form="upload-form" class="btn btn--primary" disabled={!uploadFile || uploading}><Icon name="upload" /> Upload</button>
   {/snippet}
 </Modal>
 
@@ -446,6 +567,59 @@
   }
   .tag.safety {
     border-color: var(--crt-status-starting);
+  }
+  .tag.uploaded {
+    border-color: var(--crt-accent);
+  }
+  .actions {
+    gap: var(--crt-space-2);
+    flex-wrap: wrap;
+  }
+  .upload {
+    display: grid;
+    gap: var(--crt-space-3);
+  }
+  .upload p {
+    margin: 0;
+  }
+  .drop {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: var(--crt-space-2);
+    padding: var(--crt-space-6) var(--crt-space-4);
+    border: 2px dashed var(--crt-border-strong);
+    border-radius: var(--crt-radius-md);
+    text-align: center;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  .drop:hover,
+  .drop:focus-within {
+    border-color: var(--crt-accent);
+  }
+  .drop.busy {
+    cursor: default;
+    opacity: 0.7;
+  }
+  .drop input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .bar {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    gap: 3px;
+  }
+  .bar span {
+    height: 12px;
+    background: var(--crt-surface-3);
+    border-radius: 1px;
+  }
+  .bar span.on {
+    background: var(--crt-accent);
   }
   .end {
     text-align: right;

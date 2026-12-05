@@ -147,6 +147,10 @@ func addEntry(root *os.Root, tw *tar.Writer, rel string, d fs.DirEntry, st *Stat
 			st.warn("%s: left out, the symlink points outside the server folder (%s)", rel, target)
 			return nil
 		}
+		if !linkPlain(target) {
+			st.warn("%s: left out, the symlink's target goes back up after going down (%s), so it could leave the server folder through another link", rel, target)
+			return nil
+		}
 		hdr.Typeflag, hdr.Linkname = tar.TypeSymlink, target
 		st.Symlinks++
 		return tw.WriteHeader(hdr)
@@ -245,6 +249,28 @@ func linkInside(name, target string) bool {
 	return first != MetaDir
 }
 
+// linkPlain reports whether a symlink target only goes up ("..") before it
+// goes down. linkInside judges the path alone, so "a/b/.." counts as "a";
+// but if a/b is itself a link (say to ".."), the real target is outside the
+// folder. A target whose ".." all come first starts from the link's own
+// folder, which Extract makes sure is a real folder (nothing lies below a
+// link), and every link it then passes through is checked the same way.
+func linkPlain(target string) bool {
+	down := false
+	for seg := range strings.SplitSeq(target, "/") {
+		switch seg {
+		case "", ".":
+		case "..":
+			if down {
+				return false
+			}
+		default:
+			down = true
+		}
+	}
+	return true
+}
+
 // ErrUnsafeArchive is returned for archives with entries that would land outside
 // the target folder or in .craterium.
 var ErrUnsafeArchive = errors.New("the backup contains unsafe paths")
@@ -279,7 +305,9 @@ type pendingDir struct {
 // Every write goes through os.Root. Entries with absolute paths, ".." or a
 // .craterium prefix make it fail with ErrUnsafeArchive; symlinks must point
 // inside dest and are created last, and no entry may lie below a symlink, so a
-// link cannot redirect a later entry. Hard links and devices are skipped.
+// link cannot redirect a later entry. Symlinks whose target goes up after
+// going down ("a/b/..") are skipped: through another link they could still
+// lead outside. Hard links and devices are skipped.
 func Extract(r io.Reader, dest string) (Stats, error) {
 	return ExtractWithDatabase(r, dest, nil)
 }
@@ -344,6 +372,12 @@ func ExtractWithDatabase(r io.Reader, dest string, dump func(io.Reader) error) (
 		case tar.TypeSymlink:
 			if !linkInside(name, hdr.Linkname) {
 				return st, fmt.Errorf("%w: the symlink %q points outside the server folder", ErrUnsafeArchive, name)
+			}
+			if !linkPlain(hdr.Linkname) {
+				// could resolve outside through another link; Write leaves
+				// such links out, older backups may still have them
+				st.warn("%s: skipped, the symlink's target goes back up after going down (%s)", name, hdr.Linkname)
+				continue
 			}
 			links = append(links, pendingLink{name, hdr.Linkname})
 			linkSet[name] = true

@@ -278,6 +278,7 @@ func (s *Server) Handler() http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(s.need(store.RightBackups))
 				r.Post("/servers/{id}/backups", s.createBackup)
+				r.Post("/servers/{id}/backups/upload", s.uploadBackup) // also needs files.write
 				r.Put("/servers/{id}/backups/options", s.putBackupOptions)
 				r.Get("/servers/{id}/backups/{backup}/download", s.downloadBackup)
 				r.Post("/servers/{id}/backups/{backup}/restore", s.restoreBackup)

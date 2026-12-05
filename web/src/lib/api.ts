@@ -271,6 +271,8 @@ export interface Backup {
   size: number;
   sha256: string;
   note: string;
+  /** the uploaded file's name; '' = taken by the panel */
+  upload_name: string;
   error: string;
   warnings: string[];
   created_by: string;
@@ -280,7 +282,7 @@ export interface Backup {
 
 /** the task running for a server: one at a time */
 export interface BackupOperation {
-  kind: 'backup' | 'restore' | 'restart' | 'delete';
+  kind: 'backup' | 'upload' | 'restore' | 'restart' | 'delete';
   backup_id?: string;
   step: string;
   started_at: string;
@@ -295,6 +297,8 @@ export interface BackupList {
   /** 0 = no limit */
   max_per_server: number;
   safety_keep: number;
+  /** the largest archive that can be uploaded, in bytes */
+  max_upload: number;
 }
 
 export type ScheduleKind = 'backup' | 'restart' | 'command';

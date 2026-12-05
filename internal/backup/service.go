@@ -372,19 +372,9 @@ func (s *Service) begin(ctx context.Context, n Node, req Request) (*store.Backup
 	case serverrt.StateUnknown:
 		return nil, Refusal("the node is offline: its agent is not connected")
 	}
-	if limit := s.MaxPerServer(ctx); limit > 0 && req.Kind == store.BackupManual {
-		list, err := s.st.Backups(ctx, req.Server.ID)
-		if err != nil {
+	if req.Kind == store.BackupManual {
+		if err := s.checkManualLimit(ctx, req.Server.ID); err != nil {
 			return nil, err
-		}
-		manual := 0
-		for _, b := range list {
-			if b.Kind == store.BackupManual && b.Status != store.BackupFailed {
-				manual++
-			}
-		}
-		if manual >= limit {
-			return nil, fmt.Errorf("%w (%d); delete an older manual backup first", ErrLimit, limit)
 		}
 	}
 	if err := s.checkBackupSpace(ctx, n, req.Server.ID); err != nil {
@@ -401,6 +391,29 @@ func (s *Service) begin(ctx context.Context, n Node, req Request) (*store.Backup
 	}
 	s.mu.Unlock()
 	return b, nil
+}
+
+// checkManualLimit refuses another manual backup when the manual ones alone
+// reach the per-server limit (retention never deletes them).
+func (s *Service) checkManualLimit(ctx context.Context, serverID string) error {
+	limit := s.MaxPerServer(ctx)
+	if limit <= 0 {
+		return nil
+	}
+	list, err := s.st.Backups(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	manual := 0
+	for _, b := range list {
+		if b.Kind == store.BackupManual && b.Status != store.BackupFailed {
+			manual++
+		}
+	}
+	if manual >= limit {
+		return fmt.Errorf("%w (%d); delete an older manual backup first", ErrLimit, limit)
+	}
+	return nil
 }
 
 // run archives, uploads and prunes; it records the outcome in b. The caller holds

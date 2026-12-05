@@ -163,6 +163,7 @@ const eventText: Record<string, string> = {
   'server.wake': 'woke up',
   'server.sleep': 'went to sleep',
   'backup.created': 'backup taken',
+  'backup.uploaded': 'backup uploaded',
   'backup.restore': 'backup restored',
   'schedule.run': 'schedule run',
 };
@@ -182,6 +183,7 @@ const eventIcons: Record<string, string> = {
   'server.wake': 'bolt',
   'server.sleep': 'moon',
   'backup.created': 'backup',
+  'backup.uploaded': 'upload',
   'backup.restore': 'restore',
   'schedule.run': 'calendar',
 };
