@@ -6,11 +6,10 @@
   import { fly, fade } from 'svelte/transition';
   import { get, post, message, isUnverified, type Software, type Version, type Node, type Server } from '#lib/api.ts';
   import { ramAdvice, mb } from '#lib/servers.ts';
-  import { bytes } from '#lib/format.ts';
   import UnverifiedConfirm from '#lib/components/UnverifiedConfirm.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
-  import UsageBar from '#lib/components/UsageBar.svelte';
+  import RamSlider from '#lib/components/RamSlider.svelte';
 
   type Step = 'software' | 'version' | 'resources' | 'network' | 'review';
   const steps: { id: Step; label: string; icon: string }[] = [
@@ -115,10 +114,12 @@
   const shownVersions = $derived(versions.filter((v) => (showUnstable || v.stable) && v.id !== latest?.id));
   const node = $derived(nodes.find((n) => n.id === nodeID));
   const nodeRAM = $derived(Math.floor((node?.info.memory_bytes ?? 0) / 1048576));
-  const assigned = $derived(servers.filter((s) => s.node_id === nodeID).reduce((a, s) => a + s.memory_mb, 0));
+  const neighbors = $derived(
+    servers
+      .filter((s) => s.node_id === nodeID)
+      .map((s) => ({ id: s.id, name: s.name, memory_mb: s.memory_mb, running: s.state === 'running' || s.state === 'starting' })),
+  );
   const advice = $derived(sw ? ramAdvice(sw.category, sw.id) : { min: 1024, rec: 4096, why: '' });
-  const maxRAM = $derived(Math.max(1024, Math.floor((nodeRAM || 16384) / 512) * 512));
-  const freeAfter = $derived(nodeRAM - assigned - memory);
   const needsEULA = $derived(sw?.category !== 'proxy');
   const hasDocker = $derived(!!node?.info.docker?.available);
   // mirrors serverrt.containerMemoryMB: heap plus max(512 MB, 25 %)
@@ -297,46 +298,15 @@
             </label>
           {/if}
 
-          <div class="ram">
-            <div class="ram-head">
-              <span class="label">Memory</span>
-              <strong class="ram-val">{mb(memory)}</strong>
-              {#if memory === advice.rec}<span class="tag good">Recommended</span>
-              {:else if memory < advice.min}<span class="tag warn">Low for {sw?.name}</span>{/if}
-            </div>
-            <input
-              type="range"
-              min="512"
-              max={maxRAM}
-              step="512"
-              bind:value={memory}
-              style:--pct="{((memory - 512) / (maxRAM - 512)) * 100}%"
-              aria-label="Memory in MB"
-            />
-            <div class="marks small muted">
-              <span>512 MB</span>
-              <button class="linkish" onclick={() => (memory = advice.rec)}>Use recommended: {mb(advice.rec)}</button>
-              <span>{mb(maxRAM)}</span>
-            </div>
-            <p class="small muted">{advice.why}</p>
-          </div>
-
-          {#if nodeRAM}
-            <div class="stack">
-              <span class="label">Memory on {node?.name}</span>
-              <UsageBar
-                total={nodeRAM * 1048576}
-                segments={[
-                  { label: 'Other servers', value: assigned * 1048576, color: 'var(--crt-status-info)' },
-                  { label: 'This server', value: memory * 1048576, color: 'var(--crt-accent)' },
-                ]}
-                format={(v) => bytes(v)}
-              />
-              {#if freeAfter < 1024}
-                <p class="error"><Icon name="alert" size={24} /> That leaves under 1 GB for the system and the panel. Servers may crash or swap.</p>
-              {/if}
-            </div>
-          {/if}
+          <RamSlider
+            bind:value={memory}
+            nodeMB={nodeRAM}
+            nodeName={node?.name}
+            neighbors={neighbors}
+            {advice}
+            proxy={sw?.category === 'proxy'}
+            modded={advice.min >= 4096}
+          />
           <div class="actions">
             <button class="btn btn--ghost" onclick={() => go('version')}>Back</button>
             <button class="btn btn--primary" onclick={() => go('network')}>Continue <Icon name="arrow-right" /></button>
@@ -675,10 +645,6 @@
     background: var(--crt-palette-moss);
     color: var(--crt-palette-moldavite);
   }
-  .tag.warn {
-    background: var(--crt-status-starting);
-    color: var(--crt-bg);
-  }
 
   .nodes {
     display: grid;
@@ -712,77 +678,6 @@
     border-style: dashed;
   }
 
-  .ram {
-    display: grid;
-    gap: var(--crt-space-2);
-  }
-  .ram-head {
-    display: flex;
-    align-items: baseline;
-    gap: var(--crt-space-3);
-  }
-  .ram-val {
-    font-family: var(--crt-font-mono);
-    font-size: 28px;
-    line-height: 36px;
-    font-weight: 400;
-  }
-  /* chunky pixel slider: hard color stop, no gradient blending */
-  input[type='range'] {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 24px;
-    background: transparent;
-    cursor: pointer;
-  }
-  input[type='range']::-webkit-slider-runnable-track {
-    height: 12px;
-    background: linear-gradient(to right, var(--crt-accent) var(--pct), var(--crt-surface-3) var(--pct));
-    border: 2px solid var(--crt-border-strong);
-    border-radius: var(--crt-radius-sm);
-  }
-  input[type='range']::-moz-range-track {
-    height: 8px;
-    background: var(--crt-surface-3);
-    border: 2px solid var(--crt-border-strong);
-  }
-  input[type='range']::-moz-range-progress {
-    height: 8px;
-    background: var(--crt-accent);
-  }
-  input[type='range']::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 24px;
-    height: 24px;
-    margin-top: -8px;
-    background: var(--crt-text);
-    border: 2px solid var(--crt-bg);
-    border-radius: var(--crt-radius-sm);
-    box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.5);
-  }
-  input[type='range']::-moz-range-thumb {
-    width: 20px;
-    height: 20px;
-    background: var(--crt-text);
-    border: 2px solid var(--crt-bg);
-    border-radius: var(--crt-radius-sm);
-  }
-  .marks {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .linkish {
-    background: none;
-    border: 0;
-    padding: 0;
-    color: var(--crt-accent);
-    text-decoration: underline;
-    text-decoration-thickness: 2px;
-    cursor: pointer;
-    font: inherit;
-  }
   input.bad {
     border-color: var(--crt-status-error);
   }

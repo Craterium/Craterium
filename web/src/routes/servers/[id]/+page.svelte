@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { get, patch, post, del, message, isUnverified, type Node, type Server, type ServerState } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
-  import { stateInfo, mb, isUp } from '#lib/servers.ts';
+  import { stateInfo, mb, isUp, ramAdvice } from '#lib/servers.ts';
   import { ago } from '#lib/format.ts';
   import UnverifiedConfirm from '#lib/components/UnverifiedConfirm.svelte';
   import Icon from '#lib/components/Icon.svelte';
@@ -21,6 +21,7 @@
   import BedrockSettings from '#lib/components/BedrockSettings.svelte';
   import RuntimeSettings from '#lib/components/RuntimeSettings.svelte';
   import ExtraPorts from '#lib/components/ExtraPorts.svelte';
+  import RamSlider from '#lib/components/RamSlider.svelte';
   import CopyText from '#lib/components/CopyText.svelte';
   import Players from '#lib/components/Players.svelte';
   import BackupsTab from '#lib/components/BackupsTab.svelte';
@@ -50,6 +51,19 @@
   let fName = $state('');
   let fHost = $state('');
   let fMem = $state(0);
+  // the other servers on the node, for the memory slider (admins only)
+  let others = $state<Server[]>([]);
+  $effect(() => {
+    if (tab !== 'settings' || !session.isAdmin) return;
+    get<Server[]>('/servers')
+      .then((l) => (others = l))
+      .catch(() => {});
+  });
+  const neighbors = $derived(
+    others
+      .filter((s) => s.node_id === server?.node_id && s.id !== server?.id)
+      .map((s) => ({ id: s.id, name: s.name, memory_mb: s.memory_mb, running: isUp(s.state) })),
+  );
   let fAuto = $state(false);
   let fDefault = $state(false);
   let saved = $state(false);
@@ -276,11 +290,19 @@
             <input bind:value={fHost} placeholder="survival.example.com" spellcheck="false" />
           </label>
           {#if session.isAdmin}
-          <label class="field">
-            <span>Memory (MB)</span>
-            <input type="number" bind:value={fMem} min="256" step="256" />
+          <div class="field">
+            <RamSlider
+              bind:value={fMem}
+              nodeMB={Math.floor((node?.info.memory_bytes ?? 0) / 1048576)}
+              nodeName={node?.name}
+              {neighbors}
+              advice={ramAdvice(server.kind, server.software)}
+              proxy={server.kind === 'proxy'}
+              modded={ramAdvice(server.kind, server.software).min >= 4096}
+              serverID={server.install_state === 'installed' ? server.id : undefined}
+            />
             <span class="hint">Takes effect on the next start.</span>
-          </label>
+          </div>
           {/if}
           <label class="toggle">
             <input type="checkbox" role="switch" bind:checked={fAuto} />

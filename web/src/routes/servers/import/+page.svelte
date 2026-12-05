@@ -6,11 +6,12 @@
   import { onMount } from 'svelte';
   import { get, post, del, message, isUnverified, type Node, type Server } from '#lib/api.ts';
   import { softwares, softwareName, uploadZip, type Candidate, type ImportOverview, type ScanResult } from '#lib/importer.ts';
-  import { ramAdvice, mb } from '#lib/servers.ts';
+  import { ramAdvice, mb, isUp } from '#lib/servers.ts';
   import { bytes } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
   import UnverifiedConfirm from '#lib/components/UnverifiedConfirm.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import RamSlider from '#lib/components/RamSlider.svelte';
   import Status from '#lib/components/Status.svelte';
 
   type Tab = 'crafty' | 'folder' | 'zip';
@@ -59,11 +60,16 @@
   let unverified = $state(false);
   let allowUnverified = $state(false);
   let busy = $state(false);
+  let allServers = $state<Server[]>([]);
+  const neighbors = $derived(
+    allServers.filter((s) => s.node_id === nodeID).map((s) => ({ id: s.id, name: s.name, memory_mb: s.memory_mb, running: isUp(s.state) })),
+  );
 
   onMount(async () => {
     try {
-      const [ov, list] = await Promise.all([get<ImportOverview>('/import'), get<Node[]>('/nodes')]);
+      const [ov, list, srv] = await Promise.all([get<ImportOverview>('/import'), get<Node[]>('/nodes'), get<Server[]>('/servers').catch(() => [])]);
       overview = ov;
+      allServers = srv;
       nodes = list;
       localNode = list.find((n) => n.local) ?? null;
       nodeID = localNode?.id ?? list.find((n) => n.online)?.id ?? '';
@@ -80,7 +86,6 @@
   const needsEULA = $derived(kind !== 'proxy');
   const advice = $derived(ramAdvice(kind, software));
   const nodeRAM = $derived(Math.floor((target?.info.memory_bytes ?? 0) / 1048576));
-  const maxRAM = $derived(Math.max(4096, Math.floor((nodeRAM || 16384) / 512) * 512, memory));
   const hostOK = $derived(!hostname || /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(hostname.toLowerCase()));
   const versionOK = $derived(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/.test(version));
   const launchOK = $derived(fresh || !!jar || !!picked?.args_file);
@@ -364,17 +369,14 @@
         </div>
 
         <div class="field">
-          <span>Memory: <strong class="mono">{mb(memory)}</strong>{#if c.memory_mb}&nbsp;· Crafty gave it {mb(c.memory_mb)}{/if}</span>
-          <input
-            type="range"
-            min="512"
-            max={maxRAM}
-            step="512"
+          <RamSlider
             bind:value={memory}
-            style:--pct="{((memory - 512) / (maxRAM - 512)) * 100}%"
-            aria-label="Memory in MB"
+            nodeMB={nodeRAM}
+            nodeName={target?.name}
+            {neighbors}
+            {advice}
+            label={c.memory_mb ? `Memory (Crafty gave it ${mb(c.memory_mb)})` : 'Memory'}
           />
-          <span class="hint">{advice.why}</span>
         </div>
 
         <label class="field">
@@ -839,10 +841,6 @@
       grid-template-columns: 1fr;
     }
   }
-  .mono {
-    font-family: var(--crt-font-mono);
-    color: var(--crt-text);
-  }
   .options {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -885,46 +883,6 @@
     border-style: dashed;
   }
   /* chunky pixel slider, as in the create wizard: hard color stop, no blending */
-  input[type='range'] {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 24px;
-    background: transparent;
-    cursor: pointer;
-  }
-  input[type='range']::-webkit-slider-runnable-track {
-    height: 12px;
-    background: linear-gradient(to right, var(--crt-accent) var(--pct), var(--crt-surface-3) var(--pct));
-    border: 2px solid var(--crt-border-strong);
-    border-radius: var(--crt-radius-sm);
-  }
-  input[type='range']::-moz-range-track {
-    height: 8px;
-    background: var(--crt-surface-3);
-    border: 2px solid var(--crt-border-strong);
-  }
-  input[type='range']::-moz-range-progress {
-    height: 8px;
-    background: var(--crt-accent);
-  }
-  input[type='range']::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 24px;
-    height: 24px;
-    margin-top: -8px;
-    background: var(--crt-text);
-    border: 2px solid var(--crt-bg);
-    border-radius: var(--crt-radius-sm);
-    box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.5);
-  }
-  input[type='range']::-moz-range-thumb {
-    width: 20px;
-    height: 20px;
-    background: var(--crt-text);
-    border: 2px solid var(--crt-bg);
-    border-radius: var(--crt-radius-sm);
-  }
   input.bad {
     border-color: var(--crt-status-error);
   }
