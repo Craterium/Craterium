@@ -21,6 +21,7 @@
   import BedrockSettings from '#lib/components/BedrockSettings.svelte';
   import RuntimeSettings from '#lib/components/RuntimeSettings.svelte';
   import ExtraPorts from '#lib/components/ExtraPorts.svelte';
+  import JavaFlags from '#lib/components/JavaFlags.svelte';
   import RamSlider from '#lib/components/RamSlider.svelte';
   import CopyText from '#lib/components/CopyText.svelte';
   import Players from '#lib/components/Players.svelte';
@@ -327,6 +328,7 @@
         </form>
 
         {#if session.isAdmin}<RuntimeSettings {server} hasDocker={!!node?.info.docker?.available} cpus={node?.info.cpus} onsaved={(s) => (server = s)} />{/if}
+        {#if session.isAdmin}<JavaFlags {server} onsaved={(s) => (server = s)} />{/if}
         {#if session.isAdmin}<ExtraPorts {server} onsaved={(s) => (server = s)} />{/if}
 
         {#if server.kind !== 'proxy'}

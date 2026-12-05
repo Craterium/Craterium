@@ -39,6 +39,9 @@ type Server struct {
 	WakeMode    string `json:"wake_mode"` // limbo, hold, kick
 	IdleMinutes int    `json:"idle_minutes"`
 	OfflineMOTD string `json:"offline_motd"`
+	// JavaPreset and JavaExtra become the JVM flags (serverrt.PresetFlags).
+	JavaPreset string `json:"java_preset"`
+	JavaExtra  string `json:"java_extra"`
 	// LimboOpLogs shows ops waiting in the limbo the console while the server starts.
 	LimboOpLogs bool `json:"limbo_op_logs"`
 	// Docker runtime: CPU limit in cores (0 = unlimited), image override ("" =
@@ -63,14 +66,14 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, java_preset, java_extra, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	var extra string
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.JavaPreset, &v.JavaExtra, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -237,7 +240,25 @@ func (v *Server) Spec() *serverrt.Server {
 		MCVersion: v.MCVersion, Build: v.Build, MemoryMB: v.MemoryMB, Port: v.Port, JavaMajor: v.JavaMajor,
 		Launch: v.Launch, InstallState: v.InstallState, CPULimit: v.CPULimit, DockerImage: v.DockerImage,
 		DockerRelaxed: v.DockerRelaxed, Autostart: v.Autostart, ExtraPorts: v.ExtraPorts,
+		JVMArgs: v.JVMArgs(),
 	}
+}
+
+// JVMArgs resolves the preset (for the current heap and Java) and the extra
+// flags. Both were checked on save; a preset that no longer fits (Java
+// changed) is left out.
+func (v *Server) JVMArgs() []string {
+	args, _ := serverrt.PresetFlags(v.JavaPreset, v.Kind, v.MemoryMB, v.JavaMajor)
+	extra, err := serverrt.ParseExtraJVM(v.JavaExtra)
+	if err == nil {
+		args = append(args, extra...)
+	}
+	return args
+}
+
+// SetJavaFlags saves a server's JVM flag preset and extra flags.
+func (s *Store) SetJavaFlags(ctx context.Context, id, preset, extra string) error {
+	return s.execOne(ctx, `UPDATE servers SET java_preset = ?, java_extra = ?, updated_at = ? WHERE id = ?`, preset, extra, now(), id)
 }
 
 // Specs converts a list of records.

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -152,7 +153,12 @@ func javaArgs(s *Server, inContainer bool) ([]string, error) {
 	var launch Launch
 	_ = json.Unmarshal([]byte(s.Launch), &launch)
 	mem := max(s.MemoryMB, 256)
-	args := []string{fmt.Sprintf("-Xms%dM", min(mem, 1024)), fmt.Sprintf("-Xmx%dM", mem)}
+	xms := min(mem, 1024)
+	if slices.Contains(s.JVMArgs, "-XX:+AlwaysPreTouch") {
+		xms = mem // pre-touching a small initial heap would be pointless
+	}
+	args := []string{fmt.Sprintf("-Xms%dM", xms), fmt.Sprintf("-Xmx%dM", mem)}
+	args = append(args, s.JVMArgs...)
 	if s.Kind != "proxy" {
 		// colored, line-based console without a TTY
 		args = append(args, "-Dterminal.jline=false", "-Dterminal.ansi=true")

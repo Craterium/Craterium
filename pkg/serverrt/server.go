@@ -28,6 +28,9 @@ type Server struct {
 	// ExtraPorts are opened besides Port (a plugin's web map, voice chat):
 	// Docker publishes each on the host under the same number.
 	ExtraPorts []Port `json:"extra_ports,omitempty"`
+	// JVMArgs go after -Xmx: a flag preset and an admin's extra flags (see
+	// jvmflags.go). With -XX:+AlwaysPreTouch the heap starts at full size.
+	JVMArgs []string `json:"jvm_args,omitempty"`
 	// AllowUnverified is set for one install: an admin confirmed downloading
 	// a server jar the Craterium API publishes no sha256 for. Never stored.
 	AllowUnverified bool `json:"allow_unverified,omitempty"`

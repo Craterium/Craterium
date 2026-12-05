@@ -395,6 +395,9 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		DockerRelaxed *bool    `json:"docker_relaxed"`
 		// ExtraPorts replaces the list; applies at the next start
 		ExtraPorts *[]serverrt.Port `json:"extra_ports"`
+		// Java flags; admins only (a flag can load code into the JVM)
+		JavaPreset *string `json:"java_preset"`
+		JavaExtra  *string `json:"java_extra"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -422,8 +425,9 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		defChanged := in.DefaultServer != nil && *in.DefaultServer != (s.defaultServer() == v.ID)
 		// extra ports open ports on the host to the internet
 		portsChanged := in.ExtraPorts != nil && !slices.Equal(*in.ExtraPorts, v.ExtraPorts)
-		if runtimeChanged || memChanged || defChanged || portsChanged {
-			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, extra ports and the default server.")
+		javaChanged := in.JavaPreset != nil && *in.JavaPreset != v.JavaPreset || in.JavaExtra != nil && *in.JavaExtra != v.JavaExtra
+		if runtimeChanged || memChanged || defChanged || portsChanged || javaChanged {
+			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, Java flags, extra ports and the default server.")
 			return
 		}
 	}
@@ -478,6 +482,23 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	preset, jextra := v.JavaPreset, v.JavaExtra
+	if in.JavaPreset != nil {
+		preset = *in.JavaPreset
+	}
+	if in.JavaExtra != nil {
+		jextra = strings.Join(strings.Fields(*in.JavaExtra), " ")
+	}
+	if preset != v.JavaPreset || jextra != v.JavaExtra {
+		if _, err := serverrt.PresetFlags(preset, v.Kind, v.MemoryMB, v.JavaMajor); err != nil {
+			problem(w, http.StatusUnprocessableEntity, "Java flags: "+err.Error()+".")
+			return
+		}
+		if _, err := serverrt.ParseExtraJVM(jextra); err != nil {
+			problem(w, http.StatusUnprocessableEntity, "Java flags: "+err.Error()+".")
+			return
+		}
+	}
 	if in.ExtraPorts != nil {
 		if msg := s.checkExtraPorts(r.Context(), v, *in.ExtraPorts); msg != "" {
 			problem(w, http.StatusUnprocessableEntity, msg)
@@ -512,6 +533,12 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		s.internal(w, r, err)
 		return
+	}
+	if preset != v.JavaPreset || jextra != v.JavaExtra {
+		if err := s.store.SetJavaFlags(r.Context(), v.ID, preset, jextra); err != nil {
+			s.internal(w, r, err)
+			return
+		}
 	}
 	if runtimeChanged {
 		if err := s.store.UpdateServerRuntime(r.Context(), v.ID, rtName, cpu, image, relaxed); err != nil {
