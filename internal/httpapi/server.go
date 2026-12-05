@@ -57,6 +57,7 @@ type Server struct {
 	hashSlots    chan struct{} // concurrent password checks during login
 	setupLimit   *auth.Limiter
 	chatLimit    *auth.Limiter // chat messages per user
+	tokenLimit   *auth.Limiter // failed API token checks per address
 
 	mu        sync.Mutex
 	setupCode string
@@ -104,6 +105,8 @@ type Server struct {
 	ticks *tickwatch.Watch // live TPS (tick.go)
 
 	uploads *uploadStore // chunked uploads (uploads.go)
+
+	router http.Handler // what Handler built; MCP tools call the API through it (mcp.go)
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -125,6 +128,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		hashSlots:    make(chan struct{}, 4),
 		setupLimit:   auth.NewLimiter(5, time.Minute),
 		chatLimit:    auth.NewLimiter(5, time.Second),
+		tokenLimit:   auth.NewLimiter(20, 30*time.Second),
 		ceremonies:   newCeremonyStore(),
 		totpSetup:    &pendingTOTP{m: map[string]pendingSecret{}},
 		netw:         newNetworkState(),
@@ -217,7 +221,13 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/totp/enable", s.totpEnable)
 				r.Post("/totp/disable", s.totpDisable)
 				r.Post("/notice/dismiss", s.dismissNotice)
+				// personal API tokens (tokens.go); tokens cannot reach /account
+				r.Get("/tokens", s.listMyTokens)
+				r.Post("/tokens", s.createToken)
+				r.Delete("/tokens/{id}", s.revokeMyToken)
 			})
+			// MCP for AI assistants, with an API token only (mcp.go)
+			r.With(requireToken).Handle("/mcp", s.mcpHandler())
 
 			// chunked uploads; the endpoint that uses one checks the rights (uploads.go)
 			r.Post("/uploads", s.startUpload)
@@ -237,6 +247,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/tick", s.getTick)
 			r.Post("/servers/{id}/disk/refresh", s.refreshDisk)
 			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
+			// the console without a WebSocket (consoleapi.go)
+			r.Get("/servers/{id}/logs", s.recentLogs)
+			r.With(s.need(store.RightConsole)).Post("/servers/{id}/command", s.postCommand)
 
 			// per-server routes check rights with s.need / s.can (access.go): the
 			// global role plus the server's grants
@@ -370,6 +383,8 @@ func (s *Server) Handler() http.Handler {
 				r.Patch("/users/{id}", s.updateUser)
 				r.Delete("/users/{id}", s.deleteUser)
 				r.Post("/users/{id}/totp/reset", s.resetUserTOTP)
+				r.Get("/tokens", s.listAllTokens)
+				r.Delete("/tokens/{id}", s.revokeAnyToken)
 			})
 		})
 
@@ -377,6 +392,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	r.Handle("/*", webui.Handler())
+	s.router = r
 	return r
 }
 

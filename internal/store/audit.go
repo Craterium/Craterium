@@ -16,6 +16,9 @@ type AuditEntry struct {
 	Action   string    `json:"action"`
 	Target   string    `json:"target"`
 	Detail   string    `json:"detail"`
+	// Via: how the user acted besides the panel UI, e.g. "token CI"; UserName
+	// already includes it ("Alice (token CI)").
+	Via string `json:"via,omitempty"`
 
 	// Cursor marks this entry's place in the log; pass it as AuditQuery.Before
 	// to get the entries after it.
@@ -81,7 +84,7 @@ func (s *Store) QueryAudit(ctx context.Context, q AuditQuery) ([]AuditEntry, err
 		args = append(args, at, at, row)
 	}
 	args = append(args, q.Limit)
-	rows, err := s.db.QueryContext(ctx, `SELECT a.rowid, a.at, COALESCE(a.user_id, ''), COALESCE(NULLIF(u.display_name, ''), u.username, ''), a.action, a.target, a.detail
+	rows, err := s.db.QueryContext(ctx, `SELECT a.rowid, a.at, COALESCE(a.user_id, ''), COALESCE(NULLIF(u.display_name, ''), u.username, ''), a.action, a.target, a.detail, a.via
 		FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
 		WHERE `+where+`
 		ORDER BY a.at DESC, a.rowid DESC LIMIT ?`, args...)
@@ -93,10 +96,11 @@ func (s *Store) QueryAudit(ctx context.Context, q AuditQuery) ([]AuditEntry, err
 	for rows.Next() {
 		var e AuditEntry
 		var at, row int64
-		if err := rows.Scan(&row, &at, &e.UserID, &e.UserName, &e.Action, &e.Target, &e.Detail); err != nil {
+		if err := rows.Scan(&row, &at, &e.UserID, &e.UserName, &e.Action, &e.Target, &e.Detail, &e.Via); err != nil {
 			return nil, err
 		}
 		e.At = time.Unix(at, 0).UTC()
+		e.UserName = actorName(e.UserName, e.Via)
 		e.Cursor = strconv.FormatInt(at, 10) + "." + strconv.FormatInt(row, 10)
 		out = append(out, e)
 	}

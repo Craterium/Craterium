@@ -134,7 +134,11 @@ func (s *Server) listServers(w http.ResponseWriter, r *http.Request) {
 	names := s.nodeNames(r.Context())
 	s.loadPlayerLimits(r.Context(), list)
 	out := make([]serverView, 0, len(list))
+	t := tokenFrom(r)
 	for _, v := range list {
+		if t != nil && !t.AllowsServer(v.ID) {
+			continue
+		}
 		out = append(out, s.viewServerFor(r, v, names))
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -801,9 +805,7 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 					ws.Close(websocket.StatusPolicyViolation, "signed out or rights changed")
 					return
 				}
-				if err := rt.Command(v.ID, msg.Line); err == nil {
-					s.store.Audit(context.WithoutCancel(ctx), u.ID, "server.command", v.ID, auditCommand(msg.Line))
-				} else if !errors.Is(err, serverrt.ErrNotRunning) {
+				if err := s.runCommand(ctx, u, rt, v, msg.Line); err != nil && !errors.Is(err, serverrt.ErrNotRunning) {
 					_ = wsjson.Write(ctx, ws, serverrt.Event{Type: "line", Line: "[31m" + err.Error() + "[0m"})
 				}
 			}

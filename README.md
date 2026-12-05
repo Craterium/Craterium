@@ -68,6 +68,18 @@ java -jar BedrockConnect.jar custom_servers=craterium-bedrockconnect.json
 
 The file lists every server with a hostname and Bedrock players on (name, hostname, Bedrock port, and the panel icon when the panel has a public https URL). Keep BedrockConnect's `fetch_ips` off (the default): it would transfer players to an IP, which lands on the Default server instead of the server they chose.
 
+## API tokens and MCP
+
+Create a personal API token under **Account, API tokens** (read-only or with your rights, optionally for some servers only, with an expiry) and send it as `Authorization: Bearer crt_…` to the API under `/api/v1`. A token never has more rights than its user, and cannot change passwords, passkeys, users, tokens or panel settings.
+
+The panel is also an MCP server for AI assistants at `https://panel.example.com/api/v1/mcp` (Streamable HTTP). Add it to an MCP client with a token:
+
+```json
+{ "mcpServers": { "craterium": { "type": "http", "url": "https://panel.example.com/api/v1/mcp", "headers": { "Authorization": "Bearer crt_…" } } } }
+```
+
+It offers tools to list servers and see their status, logs, players, backups and config files, and with a full token to start, stop and restart servers, send console commands, manage players, take backups and change config values, with the same rights as in the panel.
+
 ## Configuration
 
 On first start the panel writes a commented `config.toml` (see [internal/config/default.toml](internal/config/default.toml)). Every key can be set as an environment variable, `CRATERIUM_<SECTION>_<KEY>`, for example `CRATERIUM_SERVER_PUBLIC_URL`. Secrets can be read from files with the `_FILE` suffix. Most settings can also be changed in the panel; values from the config win.

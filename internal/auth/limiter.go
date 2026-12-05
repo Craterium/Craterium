@@ -25,6 +25,19 @@ func NewLimiter(burst int, every time.Duration) *Limiter {
 	return &Limiter{burst: float64(burst), perSec: 1 / every.Seconds(), buckets: map[string]*bucket{}}
 }
 
+// Exhausted reports whether Allow would refuse key now, without taking a
+// token. With it a limiter counts only failures: check Exhausted first, call
+// Allow when an attempt failed.
+func (l *Limiter) Exhausted(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.buckets[key]
+	if !ok {
+		return false
+	}
+	return min(l.burst, b.tokens+time.Since(b.last).Seconds()*l.perSec) < 1
+}
+
 // Allow takes one token for key and reports whether it was available.
 func (l *Limiter) Allow(key string) bool {
 	l.mu.Lock()

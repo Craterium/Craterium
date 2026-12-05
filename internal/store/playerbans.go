@@ -87,7 +87,7 @@ func (s *Store) queryBanExpiry(ctx context.Context, where string, args ...any) (
 
 // AuditFor returns the newest audit entries about target, newest first.
 func (s *Store) AuditFor(ctx context.Context, target string, limit int) ([]AuditEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT at, COALESCE(user_id, ''), action, target, detail FROM audit_log
+	rows, err := s.db.QueryContext(ctx, `SELECT at, COALESCE(user_id, ''), action, target, detail, via FROM audit_log
 		WHERE target = ? ORDER BY at DESC, rowid DESC LIMIT ?`, target, limit)
 	if err != nil {
 		return nil, err
@@ -97,7 +97,7 @@ func (s *Store) AuditFor(ctx context.Context, target string, limit int) ([]Audit
 	for rows.Next() {
 		var e AuditEntry
 		var at int64
-		if err := rows.Scan(&at, &e.UserID, &e.Action, &e.Target, &e.Detail); err != nil {
+		if err := rows.Scan(&at, &e.UserID, &e.Action, &e.Target, &e.Detail, &e.Via); err != nil {
 			return nil, err
 		}
 		e.At = time.Unix(at, 0).UTC()

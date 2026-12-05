@@ -68,8 +68,14 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 }
 
 // loadSession attaches the session and user (if any) to the request context.
+// A request with an Authorization header is authenticated by its API token
+// only, never by the cookie (tokens.go).
 func (s *Server) loadSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			s.tokenAuth(w, r, next)
+			return
+		}
 		c, err := r.Cookie(s.cookieName(r))
 		if err != nil || !strings.HasPrefix(c.Value, sessionTokenPrefix) {
 			next.ServeHTTP(w, r)
@@ -107,8 +113,13 @@ func sessionFrom(r *http.Request) *store.Session {
 	return ss
 }
 
-// userFrom returns the fully authenticated user, or nil.
+// userFrom returns the fully authenticated user, or nil. With an API token
+// that is the token's user (tokenFrom has the token).
 func userFrom(r *http.Request) *store.User {
+	if tokenFrom(r) != nil {
+		u, _ := r.Context().Value(ctxUser).(*store.User)
+		return u
+	}
 	ss := sessionFrom(r)
 	if ss == nil || ss.MFAPending {
 		return nil

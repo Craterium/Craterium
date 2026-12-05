@@ -9,6 +9,7 @@
   import PasskeyDialog from '#lib/components/PasskeyDialog.svelte';
   import TotpDialog from '#lib/components/TotpDialog.svelte';
   import PasswordMeter from '#lib/components/PasswordMeter.svelte';
+  import ApiTokens from '#lib/components/ApiTokens.svelte';
 
   let passkeys = $state<Passkey[]>([]);
   let error = $state('');
@@ -119,6 +120,8 @@
       <button class="btn btn--secondary btn--sm" onclick={() => ((current = next = ''), (pwOpen = true))}>Change</button>
     </header>
   </section>
+
+  <ApiTokens />
 </div>
 
 <PasskeyDialog bind:open={passkeyOpen} onadded={load} />

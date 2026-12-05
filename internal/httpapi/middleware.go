@@ -21,6 +21,7 @@ const (
 	ctxClientIP ctxKey = iota
 	ctxSession
 	ctxUser
+	ctxToken // *store.APIToken of a request authenticated with an API token (tokens.go)
 )
 
 // ---- JSON ----
@@ -109,10 +110,17 @@ func noStore(next http.Handler) http.Handler {
 
 // checkOrigin blocks cross-site writes (CSRF). Browsers always send Origin on
 // non-GET fetches; clients without it (curl, scripts) have no ambient cookies to abuse.
+// Requests with a bearer token are exempt: they are authenticated by the
+// token alone, never by a cookie (loadSession), and a cross-site page cannot
+// add the header without a CORS preflight the panel does not answer.
 func (s *Server) checkOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if isBearer(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

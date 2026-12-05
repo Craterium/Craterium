@@ -248,6 +248,24 @@ export interface Passkey {
   last_used_at: string | null;
 }
 
+/** A personal API token (the secret is only in the answer to creating it). */
+export interface ApiToken {
+  id: string;
+  user_id: string;
+  name: string;
+  /** the token's first characters, e.g. "crt_AbC123" */
+  prefix: string;
+  scope: 'read' | 'full';
+  /** limited to these server ids; empty = every server */
+  servers: string[];
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  expired: boolean;
+  /** the owner (admin list only) */
+  username?: string;
+}
+
 export interface ApiTest {
   ok: boolean;
   error?: string;

@@ -70,9 +70,13 @@ func effectiveRights(role string, v *store.Server, grant []string) []string {
 	return out
 }
 
-// userCan is the one permission check for actions on a server.
+// userCan is the one permission check for actions on a server. With ctx of
+// a request made with an API token, the token's scope narrows the rights.
 func (s *Server) userCan(ctx context.Context, u *store.User, v *store.Server, right string) bool {
 	if u == nil || v == nil {
+		return false
+	}
+	if t := tokenFromCtx(ctx); t != nil && t.UserID == u.ID && !t.Allows(v.ID, right) {
 		return false
 	}
 	if roleHas(u.Role, v, right) {
@@ -104,7 +108,11 @@ func (s *Server) rightsOn(r *http.Request, v *store.Server) []string {
 			s.log.Warn("read grant", "server", v.ID, "user", u.ID, "err", err)
 		}
 	}
-	return effectiveRights(u.Role, v, g)
+	out := effectiveRights(u.Role, v, g)
+	if t := tokenFrom(r); t != nil {
+		out = slices.DeleteFunc(out, func(x string) bool { return !t.Allows(v.ID, x) })
+	}
+	return out
 }
 
 // nativeLocked reports whether the user lacks right on v only because v runs

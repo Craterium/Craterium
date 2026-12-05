@@ -159,11 +159,13 @@ func setSettingsTx(ctx context.Context, tx *sql.Tx, kv map[string]string) error 
 
 // ---- audit ----
 
+// Audit writes an audit entry. A ctx from WithAuditVia records how the user
+// acted (an API token).
 func (s *Store) Audit(ctx context.Context, userID, action, target, detail string) {
 	var uid any
 	if userID != "" {
 		uid = userID
 	}
-	_, _ = s.db.ExecContext(ctx, `INSERT INTO audit_log (id, at, user_id, action, target, detail) VALUES (?, ?, ?, ?, ?, ?)`,
-		NewID(), now(), uid, action, target, detail)
+	_, _ = s.db.ExecContext(ctx, `INSERT INTO audit_log (id, at, user_id, action, target, detail, via) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		NewID(), now(), uid, action, target, detail, auditVia(ctx))
 }
