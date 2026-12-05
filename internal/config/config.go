@@ -37,6 +37,38 @@ type Config struct {
 	Proxy        Proxy        `toml:"proxy"`
 	SFTP         SFTP         `toml:"sftp"`
 	Log          Log          `toml:"log"`
+	LogShare     LogShare     `toml:"log_share"`
+	Metrics      Metrics      `toml:"metrics"`
+	Quota        Quota        `toml:"quota"`
+}
+
+// Quota is the per-server disk quota (internal/quota): the panel measures
+// every server folder in the background and refuses its own writes beyond a
+// server's quota. The quota itself is set per server (Settings, admins).
+type Quota struct {
+	// DefaultMB is the quota new servers get, in MB; 0 = unlimited.
+	DefaultMB int `toml:"default_mb"`
+	// WarnPercent: a server past this share of its quota triggers a
+	// notification.
+	WarnPercent int `toml:"warn_percent"`
+	// CheckInterval is how often the folder of a server with a quota is
+	// measured (servers near their quota more often, others less).
+	CheckInterval Duration `toml:"check_interval"`
+}
+
+// LogShare uploads server logs to an mclo.gs-compatible paste service (the
+// public one, or a self-hosted github.com/aternosorg/mclogs).
+type LogShare struct {
+	// URL is the service's API, e.g. "https://api.mclo.gs". "" turns sharing off.
+	URL string `toml:"url"`
+}
+
+// Metrics serves Prometheus metrics at /metrics on the panel's address.
+type Metrics struct {
+	Enabled bool `toml:"enabled"`
+	// Token must be sent as "Authorization: Bearer <token>". Required when
+	// enabled: metrics name servers and players.
+	Token string `toml:"token"`
 }
 
 // LocalNode makes the panel host a node too, without installing an agent.
@@ -116,6 +148,9 @@ func (d *Duration) UnmarshalText(b []byte) error {
 
 func (d Duration) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
 
+// DefaultLogShareURL is the public mclo.gs API.
+const DefaultLogShareURL = "https://api.mclo.gs"
+
 func Defaults() Config {
 	return Config{
 		Server:       Server{Addr: ":8420"},
@@ -126,6 +161,8 @@ func Defaults() Config {
 		Proxy:        Proxy{Enabled: true, Addr: ":25565"},
 		SFTP:         SFTP{Enabled: true, Addr: ":2022"},
 		Log:          Log{Level: "info", Format: "text"},
+		LogShare:     LogShare{URL: DefaultLogShareURL},
+		Quota:        Quota{WarnPercent: 90, CheckInterval: Duration{10 * time.Minute}},
 	}
 }
 
@@ -190,11 +227,29 @@ func (c *Config) Validate() error {
 		}
 		c.CrateriumAPI.URL = strings.TrimRight(c.CrateriumAPI.URL, "/")
 	}
+	if c.LogShare.URL != "" {
+		if err := checkHTTPURL(c.LogShare.URL); err != nil {
+			errs = append(errs, fmt.Errorf("log_share.url: %w", err))
+		}
+		c.LogShare.URL = strings.TrimRight(c.LogShare.URL, "/")
+	}
+	if c.Metrics.Enabled && len(c.Metrics.Token) < 16 {
+		errs = append(errs, errors.New("metrics.token must be at least 16 characters when metrics are enabled"))
+	}
 	if c.Auth.SessionTTL.Duration < time.Minute {
 		errs = append(errs, errors.New("auth.session_ttl must be at least 1m"))
 	}
 	if c.LocalNode.DockerDataDir != "" && !filepath.IsAbs(c.LocalNode.DockerDataDir) {
 		errs = append(errs, errors.New("local_node.docker_data_dir must be an absolute path"))
+	}
+	if c.Quota.DefaultMB < 0 {
+		errs = append(errs, errors.New("quota.default_mb must be 0 (unlimited) or more"))
+	}
+	if c.Quota.WarnPercent < 1 || c.Quota.WarnPercent > 100 {
+		errs = append(errs, errors.New("quota.warn_percent must be 1 to 100"))
+	}
+	if c.Quota.CheckInterval.Duration < time.Minute || c.Quota.CheckInterval.Duration > 24*time.Hour {
+		errs = append(errs, errors.New("quota.check_interval must be 1m to 24h"))
 	}
 	if c.LocalNode.ImageRefreshDays < 0 || c.LocalNode.ImageRefreshDays > 3650 {
 		errs = append(errs, errors.New("local_node.image_refresh_days must be 0 (never) to 3650"))

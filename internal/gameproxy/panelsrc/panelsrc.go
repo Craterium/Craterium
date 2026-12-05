@@ -30,6 +30,9 @@ type Source struct {
 	banKey []byte
 	log    *slog.Logger
 
+	// CanStart refuses to wake a server (its disk quota); nil allows all.
+	CanStart func(ctx context.Context, v *store.Server) error
+
 	mu        sync.Mutex
 	loaded    time.Time
 	servers   map[string]*store.Server // by id
@@ -143,6 +146,7 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 		IdleMinutes: v.IdleMinutes,
 		OfflineMOTD: v.OfflineMOTD,
 		Bedrock:     v.Bedrock,
+		Watermark:   v.LimboWatermark,
 	}
 	rt := s.nodes.For(v.NodeID)
 	if rt == nil {
@@ -153,6 +157,7 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 	t.ProxyProtocol = rt.ProxyProtocol(v.ID)
 	spec := v.Spec()
 	t.Dial = func(ctx context.Context) (net.Conn, error) { return rt.DialGame(ctx, spec) }
+	t.Access = access{rt: rt, id: v.ID}
 	if v.LimboOpLogs {
 		t.Console = opConsole{rt: rt, id: v.ID}
 	}
@@ -206,6 +211,11 @@ func (s *Source) Start(id string) error {
 	rt := s.nodes.For(v.NodeID)
 	if rt == nil {
 		return errors.New("the server's node has no runtime")
+	}
+	if s.CanStart != nil {
+		if err := s.CanStart(ctx, v); err != nil {
+			return err
+		}
 	}
 	if err := rt.Start(v.Spec()); err != nil && !errors.Is(err, serverrt.ErrRunning) {
 		return err

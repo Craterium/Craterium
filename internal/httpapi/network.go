@@ -554,7 +554,7 @@ var eventActions = []string{
 	"server.created", "server.deleted", "server.reinstall",
 	"server.start", "server.stop", "server.restart", "server.kill",
 	"server.wake", "server.sleep",
-	"backup.created", "backup.restore", "schedule.run",
+	"backup.created", "backup.uploaded", "backup.restore", "schedule.run",
 }
 
 // eventTypes are the filters of GET /events?type=: groups of eventActions.
@@ -562,7 +562,7 @@ var eventTypes = map[string][]string{
 	"power":     {"server.start", "server.stop", "server.restart", "server.kill"},
 	"sleep":     {"server.wake", "server.sleep"},
 	"lifecycle": {"server.created", "server.deleted", "server.reinstall"},
-	"backup":    {"backup.created", "backup.restore"},
+	"backup":    {"backup.created", "backup.uploaded", "backup.restore"},
 	"schedule":  {"schedule.run"},
 }
 

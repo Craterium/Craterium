@@ -60,6 +60,7 @@ export function message(e: unknown): string {
 // ---- types ----
 
 import type { Right, UserGrant } from './access.ts';
+import type { DiskStatus } from './quota.ts';
 
 export interface Instance {
   name: string;
@@ -69,6 +70,8 @@ export interface Instance {
   /** the saved panel URL; "" before onboarding */
   public_url: string;
   dev: boolean;
+  /** the service "Share log" uploads to, e.g. mclo.gs; "" when off */
+  log_share: string;
   license: string;
   source: string;
 }
@@ -185,6 +188,9 @@ export interface Server {
   idle_minutes: number;
   offline_motd: string;
   limbo_op_logs: boolean;
+  limbo_watermark: boolean;
+  java_preset: '' | 'aikar' | 'zgc' | 'velocity';
+  java_extra: string;
   /** started when the panel starts */
   autostart: boolean;
   /** the proxy sends players who connect by IP or an unknown name here */
@@ -208,6 +214,12 @@ export interface Server {
   extra_ports: ExtraPort[];
   /** the signed-in user's rights on this server: role plus grants (access.ts) */
   rights: Right[];
+  /** disk quota of the server folder in MB, 0 = unlimited (admins change it) */
+  disk_quota_mb: number;
+  /** minutes a running server may stay over the quota before it is stopped; 0 = never */
+  disk_stop_minutes: number;
+  /** the folder's usage as last measured (quota.ts) */
+  disk: DiskStatus;
 }
 
 export type WakeMode = 'limbo' | 'hold' | 'kick';
@@ -259,6 +271,8 @@ export interface Backup {
   size: number;
   sha256: string;
   note: string;
+  /** the uploaded file's name; '' = taken by the panel */
+  upload_name: string;
   error: string;
   warnings: string[];
   created_by: string;
@@ -268,7 +282,7 @@ export interface Backup {
 
 /** the task running for a server: one at a time */
 export interface BackupOperation {
-  kind: 'backup' | 'restore' | 'restart' | 'delete';
+  kind: 'backup' | 'upload' | 'restore' | 'restart' | 'delete';
   backup_id?: string;
   step: string;
   started_at: string;
@@ -283,6 +297,8 @@ export interface BackupList {
   /** 0 = no limit */
   max_per_server: number;
   safety_keep: number;
+  /** the largest archive that can be uploaded, in bytes */
+  max_upload: number;
 }
 
 export type ScheduleKind = 'backup' | 'restart' | 'command';

@@ -545,6 +545,7 @@ func (s *Server) importServer(w http.ResponseWriter, r *http.Request) {
 		NodeID: nodeID, Name: in.Name, Runtime: in.Runtime, Software: in.Software, Kind: kind,
 		MCVersion: in.Version, Build: build, MemoryMB: in.MemoryMB, Port: port, Hostname: in.Hostname,
 		JavaMajor: java, InstallState: store.InstallInstalling, CPULimit: in.CPULimit,
+		DiskQuotaMB: s.cfg.Quota.DefaultMB,
 	}
 	eulaBy := ""
 	if in.AcceptEULA {

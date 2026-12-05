@@ -1,0 +1,93 @@
+# ============================================================================
+#  Frameify configuration
+#
+#  Frameify creates multiblock (multi-item-frame) maps from images. The pixel
+#  data is baked directly into the vanilla map_<id>.dat files, so the maps keep
+#  working even if this plugin is removed or the world is moved to another
+#  server. Every value here is a DEFAULT and can be overridden per command.
+# ============================================================================
+
+[maps]
+# Maximum grid size, in item frames. An image may span up to
+# max-width x max-height frames (each frame is 128x128 pixels).
+max-width = 64
+max-height = 64
+
+# How an image is fitted to the grid when its aspect ratio doesn't match.
+#   "fit"     - preserve aspect ratio, letterbox the remainder (transparent)
+#   "stretch" - stretch to fill every frame exactly
+#   "crop"    - preserve aspect ratio, crop the overflow to fill every frame
+default-scale-mode = "fit"
+
+# Floyd-Steinberg dithering produces smoother gradients on the 256-colour map
+# palette. Turn off for flat / pixel-art images.
+default-dithering = true
+
+# Animate multi-frame GIFs and WebPs with a live renderer while the plugin is
+# installed. The map_<id>.dat keeps only the first frame, so an animation falls
+# back to a still image if the plugin is ever removed.
+animated-gifs = true
+
+# Maximum number of animation frames to load (protects memory and the database).
+max-gif-frames = 100
+
+# Cap the animation update rate. Fast GIFs/WebPs are downsampled to this many
+# frames per second. Lower this if many animated maps cause client lag.
+animation-max-fps = 12
+
+[download]
+# Maximum download size, in bytes. Default 20 MiB.
+max-file-size-bytes = 20971520
+
+# Connect / read timeout, in milliseconds.
+timeout-ms = 15000
+
+# Reject source images larger than this on either axis (sanity limit,
+# checked before scaling down to the grid).
+max-source-dimension = 12000
+
+# Sent as the User-Agent header. Discord and many CDNs reject the default
+# Java HttpClient agent, so a browser-like agent is used.
+user-agent = "Mozilla/5.0 (compatible; Frameify/1.0)"
+
+# Follow HTTP 3xx redirects.
+follow-redirects = true
+
+# Show a live download progress bar in the player's action bar while an image is
+# being fetched. Set to false to disable.
+progress-actionbar = true
+
+[download.security]
+# Block requests that resolve to loopback / private / link-local addresses.
+# Strongly recommended (guards against SSRF against internal services).
+block-private-addresses = true
+
+# Optional host allowlist. If empty, ANY public host is allowed.
+# If non-empty, only these hosts (and their subdomains) are permitted.
+# Example: allowed-hosts = ["cdn.discordapp.com", "media.discordapp.net", "i.imgur.com"]
+allowed-hosts = []
+
+[items]
+# Hide the tooltip on map items entirely, so placed maps show no name or lore
+# when you look at them. When true, the name-format and lore below are ignored.
+hide-tooltip = true
+
+# Display name of each map item handed to the player.
+# Placeholders: {name} {x} {y} {width} {height} {index} {total}
+# MiniMessage formatting is supported.
+name-format = "<red>{name}</red> <gray>({x},{y})</gray>"
+
+# Lore lines. Same placeholders and MiniMessage formatting.
+lore = [
+  "<gray>Frameify map tile</gray>",
+  "<dark_gray>Tile {index}/{total}  ·  grid {width}x{height}</dark_gray>",
+]
+
+[storage]
+# SQLite database filename, relative to the plugin data folder.
+database-file = "frameify.db"
+
+[commands]
+# Enable /frameify place, which auto-fills a wall of empty item frames the
+# player is looking at.
+enable-place = true

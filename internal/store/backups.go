@@ -47,6 +47,7 @@ type Backup struct {
 	Unpacked   int64      `json:"unpacked"` // bytes before compression; 0 = unknown
 	SHA256     string     `json:"sha256"`
 	Note       string     `json:"note"`
+	UploadName string     `json:"upload_name"` // the uploaded file's name; "" = taken by the panel
 	Error      string     `json:"error"`
 	Warnings   []string   `json:"warnings"`
 	CreatedBy  string     `json:"created_by"`
@@ -55,7 +56,7 @@ type Backup struct {
 }
 
 const backupCols = `id, server_id, COALESCE(schedule_id, ''), kind, status, file, remote_key, size, sha256, note, error, warnings,
-	COALESCE(created_by, ''), created_at, finished_at, unpacked`
+	COALESCE(created_by, ''), created_at, finished_at, unpacked, upload_name`
 
 func scanBackup(row interface{ Scan(...any) error }) (*Backup, error) {
 	var b Backup
@@ -63,7 +64,7 @@ func scanBackup(row interface{ Scan(...any) error }) (*Backup, error) {
 	var created int64
 	var finished sql.NullInt64
 	if err := row.Scan(&b.ID, &b.ServerID, &b.ScheduleID, &b.Kind, &b.Status, &b.File, &b.RemoteKey, &b.Size, &b.SHA256,
-		&b.Note, &b.Error, &warnings, &b.CreatedBy, &created, &finished, &b.Unpacked); err != nil {
+		&b.Note, &b.Error, &warnings, &b.CreatedBy, &created, &finished, &b.Unpacked, &b.UploadName); err != nil {
 		return nil, err
 	}
 	b.Warnings = splitLines(warnings)
@@ -97,9 +98,9 @@ func (s *Store) CreateBackup(ctx context.Context, b *Backup) error {
 		b.CreatedAt = time.Now().UTC()
 	}
 	b.Status = BackupRunning
-	_, err := s.db.ExecContext(ctx, `INSERT INTO backups (id, server_id, schedule_id, kind, status, file, note, created_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		b.ID, b.ServerID, nullString(b.ScheduleID), b.Kind, b.Status, b.File, b.Note, nullString(b.CreatedBy), b.CreatedAt.Unix())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO backups (id, server_id, schedule_id, kind, status, file, note, created_by, created_at, upload_name)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.ID, b.ServerID, nullString(b.ScheduleID), b.Kind, b.Status, b.File, b.Note, nullString(b.CreatedBy), b.CreatedAt.Unix(), b.UploadName)
 	return err
 }
 

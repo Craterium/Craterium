@@ -241,7 +241,9 @@ func TestGeyserWakeHoldsInsteadOfLimbo(t *testing.T) {
 	}
 	_, gaddr, p := startGeyserProxy(t, dir, fakeBans{})
 	limbo := make(chan struct{}, 1)
-	p.Limbo = func(context.Context, net.Conn, *bufio.Reader, Handshake, Target, <-chan error) { limbo <- struct{}{} }
+	p.Limbo = func(context.Context, net.Conn, *bufio.Reader, Handshake, Target, func() <-chan error, WakeCheck) {
+		limbo <- struct{}{}
+	}
 	c := dial(t, gaddr)
 	c.Write(ProxyHeaderV2(netip.MustParseAddrPort("198.51.100.23:40000"), netip.MustParseAddrPort("127.0.0.1:19132")))
 	c.Write(Handshake{Protocol: 775, Host: floodgateHost("a.example.com"), Port: 25565, Intent: IntentLogin}.Encode())

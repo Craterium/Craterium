@@ -20,6 +20,7 @@ import (
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/backupfs"
+	"github.com/Craterium/Craterium/pkg/fileops"
 	"github.com/Craterium/Craterium/pkg/s3"
 )
 
@@ -98,6 +99,7 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		"s3_enabled":     backup.LoadS3(kv).Enabled,
 		"max_per_server": s.bk.MaxPerServer(r.Context()),
 		"safety_keep":    backup.SafetyKeep,
+		"max_upload":     fileops.MaxUpload,
 	})
 }
 

@@ -1,0 +1,30 @@
+{
+  "id": "bluemap-core",
+  "file": "plugins/BlueMap/core.conf",
+  "also": ["config/bluemap/core.conf"],
+  "format": "hocon",
+  "title": "BlueMap",
+  "description": "BlueMap's main settings. The web server, the web app, players on the map and each map have their own files. Apply with /bluemap reload.",
+  "kinds": ["server", "hybrid", "loader"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Setup",
+      "fields": [
+        { "key": "accept-download", "label": "Accept the download", "type": "bool", "help": "BlueMap needs textures and models from the Minecraft client, which it downloads from Mojang. Turning this on means you accept Mojang's EULA, confirm you own Minecraft: Java Edition, and let BlueMap download that file. BlueMap does not render until this is on." },
+        { "key": "metrics", "label": "Send usage statistics", "type": "bool", "help": "Only the platform and BlueMap version." },
+        { "key": "data", "label": "Data folder", "type": "string" }
+      ]
+    },
+    {
+      "title": "Rendering",
+      "fields": [
+        { "key": "render-thread-count", "label": "Render threads", "type": "int", "min": -64, "max": 64, "help": "More renders faster but takes CPU from the game. Zero or a negative number means all cores minus that number, e.g. -2 on 6 cores gives 4." },
+        { "key": "update-cooldown", "label": "Re-render a region at most every", "type": "int", "widget": "duration", "unit": "s", "min": 0, "max": 86400 },
+        { "key": "full-update-interval", "label": "Full check every", "type": "int", "widget": "duration", "unit": "min", "options": [{ "value": "0", "label": "Off" }], "min": 0, "max": 525600, "help": "Looks for changes that were missed and renders only those, not the whole map." },
+        { "key": "region-file-check-interval", "label": "Check region files every", "type": "int", "widget": "duration", "unit": "min", "options": [{ "value": "0", "label": "Off" }], "min": 0, "max": 10080, "help": "A cheap backup to file change events. Raise it or turn it off for huge worlds." },
+        { "key": "scan-for-mod-resources", "label": "Use mod resources and datapacks", "type": "bool" }
+      ]
+    }
+  ]
+}

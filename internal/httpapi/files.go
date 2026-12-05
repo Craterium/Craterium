@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Craterium/Craterium/internal/nodes"
+	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/fileops"
 	"github.com/Craterium/Craterium/pkg/files"
@@ -117,6 +118,8 @@ func (s *Server) fileError(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusConflict
 	case fileops.CodeBadRequest:
 		status = http.StatusBadRequest
+	case fileops.CodeQuota:
+		status = http.StatusInsufficientStorage
 	}
 	if status == http.StatusUnprocessableEntity {
 		s.log.Warn("file operation failed", "path", r.URL.Path, "err", err)
@@ -175,7 +178,13 @@ func (s *Server) writeFile(w http.ResponseWriter, r *http.Request) {
 	if !decodeLimit(w, r, &in, files.MaxEditSize+64<<10) {
 		return
 	}
-	if s.op(w, r, rt, v, fileops.OpWrite, in, nil) {
+	res, ok := s.reserveWrite(w, r, rt, v, in.Path, int64(len(in.Content)))
+	if !ok {
+		return
+	}
+	if !s.op(w, r, rt, v, fileops.OpWrite, in, nil) {
+		res.Done(0)
+	} else {
 		s.store.Audit(r.Context(), userFrom(r).ID, "file.write", v.ID, in.Path)
 		s.netw.limits.forget(v.ID) // max-players may have changed
 	}
@@ -197,8 +206,20 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := r.URL.Query().Get("path")
+	// with a quota the size must be known up front: a remote node keeps
+	// whatever arrived when the stream ends, so it cannot be cut off half-way
+	if s.quota != nil && v.DiskQuotaBytes() > 0 && r.ContentLength < 0 {
+		problem(w, http.StatusLengthRequired, "This server has a disk quota: send the upload with a Content-Length.")
+		return
+	}
+	res, ok := s.reserveWrite(w, r, rt, v, p, r.ContentLength)
+	if !ok {
+		return
+	}
+	// the body cannot be longer than its Content-Length (net/http)
 	n, err := rt.Upload(r.Context(), v.ID, p, http.MaxBytesReader(w, r.Body, fileops.MaxUpload+1))
 	if err != nil {
+		res.Done(0)
 		s.fileError(w, r, err)
 		return
 	}
@@ -293,8 +314,27 @@ func (s *Server) fileAction(w http.ResponseWriter, r *http.Request) {
 	case "compress":
 		detail = strings.Join(in.Paths, ", ") + " -> " + in.To
 	}
+	if in.Action == "extract" || in.Action == "compress" {
+		// the size is only known while it runs: the node stops at what is left
+		if left, ok := s.quota.Left(r.Context(), v); ok {
+			if left <= 0 {
+				quotaProblem(w, &quota.Error{Used: v.DiskQuotaBytes() - left, Quota: v.DiskQuotaBytes(), Need: 1})
+				return
+			}
+			in.MaxBytes = left
+		}
+	}
 	var res fileops.ActionResult
-	if err := rt.FileOp(r.Context(), v.ID, fileops.OpAction, in, &res); err != nil {
+	err := rt.FileOp(r.Context(), v.ID, fileops.OpAction, in, &res)
+	switch {
+	case in.Action == "extract" && err == nil && res.Bytes > 0:
+		s.quota.Added(v.ID, res.Bytes)
+	case in.Action != "mkdir" && in.Action != "rename" && in.Action != "create":
+		// deleted, compressed, or extracted by an agent that does not say
+		// how much: measure again
+		s.quota.Changed(v.ID)
+	}
+	if err != nil {
 		s.fileError(w, r, err)
 		return
 	}

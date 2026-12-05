@@ -29,7 +29,7 @@ export interface TextFile {
 export interface ConfigListed {
   path: string;
   title: string;
-  format: 'properties' | 'yaml' | 'toml';
+  format: 'properties' | 'yaml' | 'toml' | 'hocon';
   curated: boolean;
   enhanced: boolean;
   plugin: boolean;
@@ -123,9 +123,10 @@ export const files = (id: string) => {
   };
 };
 
-// a file goes up in 10 MB parts (upload.ts)
-function upload(url: string, file: Blob, onprogress?: Progress, signal?: AbortSignal) {
-  return uploadFile(url, file, onprogress, signal).then(() => undefined);
+// upload sends one file in 10 MB parts (upload.ts) and resolves with the
+// endpoint's JSON answer.
+export function upload<T = unknown>(url: string, file: Blob, onprogress?: Progress, signal?: AbortSignal) {
+  return uploadFile<T>(url, file, onprogress, signal);
 }
 
 export const isArchive = (name: string) => /\.(zip|mrpack|tar|tar\.gz|tgz|tar\.zst|tzst)$/i.test(name);

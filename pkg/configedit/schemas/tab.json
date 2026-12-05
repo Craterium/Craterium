@@ -1,0 +1,79 @@
+{
+  "id": "tab",
+  "file": "plugins/TAB/config.yml",
+  "also": ["plugins/tab/config.yml", "config/tab/config.yml"],
+  "format": "yaml",
+  "title": "TAB",
+  "description": "Which TAB features are on. Header, footer, scoreboard lines and bars are lists, so edit them in the text editor; groups.yml holds prefixes. Apply with /tab reload.",
+  "kinds": ["server", "hybrid", "loader", "proxy"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Tab list",
+      "fields": [
+        { "key": "header-footer.enabled", "label": "Header and footer", "type": "bool" },
+        { "key": "tablist-name-formatting.enabled", "label": "Name formatting", "type": "bool", "help": "Prefixes and suffixes from groups.yml and users.yml in the tab list." },
+        { "key": "playerlist-objective.enabled", "label": "Number next to names", "type": "bool", "help": "A value like ping or health in the tab list." },
+        { "key": "playerlist-objective.value", "label": "Number shown", "type": "string", "help": "A placeholder that gives a whole number, e.g. %ping% or %health%." },
+        { "key": "playerlist-objective.fancy-value", "label": "Text shown (1.20.3+)", "type": "string", "help": "Newer clients can show formatted text instead of the number." },
+        { "key": "playerlist-objective.render-type", "label": "Shown as", "type": "enum", "widget": "segmented", "options": [{ "value": "INTEGER", "label": "Number" }, { "value": "HEARTS", "label": "Hearts" }] },
+        { "key": "per-world-playerlist.enabled", "label": "Per-world player list", "type": "bool", "help": "Players only see players in the same world." },
+        { "key": "global-playerlist.enabled", "label": "Global player list", "type": "bool", "help": "On a proxy: show players from every server." },
+        { "key": "layout.enabled", "label": "Custom layout", "type": "bool", "help": "Fixed slots with fake entries, like a dashboard. Configure the slots in the text editor." },
+        { "key": "ping-spoof.enabled", "label": "Fake ping", "type": "bool" },
+        { "key": "ping-spoof.value", "label": "Fake ping value", "type": "int", "unit": "ms", "min": 0, "max": 100000 }
+      ]
+    },
+    {
+      "title": "Name tags",
+      "fields": [
+        { "key": "scoreboard-teams.enabled", "label": "Name tags and sorting", "type": "bool", "help": "Prefixes above heads and sorting the tab list by group. Uses scoreboard teams, which can clash with other plugins that use them." },
+        { "key": "scoreboard-teams.enable-collision", "label": "Player collisions", "type": "bool" },
+        { "key": "scoreboard-teams.invisible-nametags", "label": "Hide name tags", "type": "bool" },
+        { "key": "scoreboard-teams.case-sensitive-sorting", "label": "Case-sensitive sorting", "type": "bool" },
+        { "key": "belowname-objective.enabled", "label": "Value below names", "type": "bool" },
+        { "key": "belowname-objective.value", "label": "Value below names", "type": "string", "help": "A placeholder that gives a whole number, e.g. %health%." },
+        { "key": "belowname-objective.title", "label": "Text below names", "type": "string" },
+        { "key": "prevent-spectator-effect.enabled", "label": "Hide spectator mode", "type": "bool", "help": "Spectators are not shown greyed out at the bottom of the tab list." }
+      ]
+    },
+    {
+      "title": "Scoreboard and boss bar",
+      "fields": [
+        { "key": "scoreboard.enabled", "label": "Sidebar scoreboard", "type": "bool" },
+        { "key": "scoreboard.toggle-command", "label": "Toggle command", "type": "string" },
+        { "key": "scoreboard.remember-toggle-choice", "label": "Remember the toggle", "type": "bool" },
+        { "key": "scoreboard.hidden-by-default", "label": "Hidden by default", "type": "bool" },
+        { "key": "bossbar.enabled", "label": "Boss bars", "type": "bool" },
+        { "key": "bossbar.toggle-command", "label": "Boss bar toggle command", "type": "string" },
+        { "key": "bossbar.hidden-by-default", "label": "Boss bars hidden by default", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Placeholders and groups",
+      "fields": [
+        { "key": "placeholders.date-format", "label": "Date format", "type": "string", "help": "Java date pattern for %date%, e.g. dd.MM.yyyy." },
+        { "key": "placeholders.time-format", "label": "Time format", "type": "string", "help": "Java time pattern for %time%." },
+        { "key": "placeholders.time-offset", "label": "Time offset", "type": "int", "unit": "h", "min": -24, "max": 24 },
+        { "key": "placeholders.register-tab-expansion", "label": "PlaceholderAPI expansion", "type": "bool", "help": "Make TAB's values available to other plugins as %tab_...% placeholders." },
+        { "key": "assign-groups-by-permissions", "label": "Groups by permission", "type": "bool", "help": "Take groups from tab.group.<name> permissions instead of the permission plugin's groups." },
+        { "key": "permission-refresh-interval", "label": "Permission refresh", "type": "int", "widget": "duration", "unit": "ms", "min": 50, "max": 600000 },
+        { "key": "components.minimessage-support", "label": "MiniMessage", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Storage and proxy",
+      "fields": [
+        { "key": "mysql.enabled", "label": "MySQL", "type": "bool", "help": "Store groups and users in a database instead of groups.yml and users.yml." },
+        { "key": "mysql.host", "label": "MySQL host", "type": "string", "help": "For the server's own Craterium database, use the address from its Database tab." },
+        { "key": "mysql.port", "label": "MySQL port", "type": "int", "widget": "port", "min": 1, "max": 65535 },
+        { "key": "mysql.database", "label": "Database", "type": "string" },
+        { "key": "mysql.username", "label": "User", "type": "string" },
+        { "key": "mysql.password", "label": "Password", "type": "string", "widget": "secret" },
+        { "key": "proxy-support.enabled", "label": "Proxy support", "type": "bool", "help": "Share players between TAB on several servers through a proxy, Redis or RabbitMQ." },
+        { "key": "proxy-support.type", "label": "Proxy support via", "type": "enum", "widget": "segmented", "options": [{ "value": "PLUGIN", "label": "Plugin" }, { "value": "REDIS", "label": "Redis" }, { "value": "RABBITMQ", "label": "RabbitMQ" }] },
+        { "key": "debug", "label": "Debug messages", "type": "bool" }
+      ]
+    }
+  ]
+}

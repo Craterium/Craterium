@@ -1,0 +1,50 @@
+{
+  "id": "floodgate",
+  "file": "plugins/floodgate/config.yml",
+  "also": ["config/floodgate/config.yml"],
+  "format": "yaml",
+  "title": "Floodgate",
+  "description": "Lets Bedrock players join without a Java account. Craterium installs Floodgate and its key when Bedrock players are turned on for this server (Settings, Bedrock players). Restart after changes.",
+  "kinds": ["server", "hybrid", "loader", "proxy"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Bedrock names",
+      "fields": [
+        { "key": "username-prefix", "label": "Name prefix", "type": "string", "help": "Put in front of Bedrock names so they never clash with Java names, e.g. .Steve. Craterium reads it to recognise Bedrock players in the Players tab. Use a character that is not a letter or digit." },
+        { "key": "replace-spaces", "label": "Replace spaces with _", "type": "bool", "help": "Gamertags can contain spaces, Java names cannot. Many plugins break on spaces." }
+      ]
+    },
+    {
+      "title": "Account linking",
+      "fields": [
+        { "key": "player-link.enabled", "label": "Linking", "type": "bool", "help": "Linked players use their Java account (skin, inventory, permissions) when joining from Bedrock." },
+        { "key": "player-link.enable-global-linking", "label": "Global linking", "type": "bool", "help": "Use GeyserMC's central link service, so players link once for every server." },
+        { "key": "player-link.require-link", "label": "Require a linked account", "type": "bool", "help": "Bedrock players without a linked Java account cannot join." },
+        { "key": "player-link.enable-own-linking", "label": "Own link database", "type": "bool", "help": "Needs a linking database extension in the Floodgate folder." },
+        { "key": "player-link.allowed", "label": "/linkaccount allowed", "type": "bool", "help": "With your own database." },
+        { "key": "player-link.link-code-timeout", "label": "Link codes expire after", "type": "int", "widget": "duration", "unit": "s", "min": 10, "max": 86400 },
+        { "key": "player-link.type", "label": "Database type", "type": "string", "help": "Only used when several database implementations are installed." }
+      ]
+    },
+    {
+      "title": "Messages",
+      "fields": [
+        { "key": "disconnect.invalid-key", "label": "Wrong key", "type": "string", "wide": true, "help": "Shown when a Geyser with a different key connects." },
+        { "key": "disconnect.invalid-arguments-length", "label": "Version mismatch", "type": "string", "wide": true }
+      ]
+    },
+    {
+      "title": "Other",
+      "fields": [
+        { "key": "metrics.enabled", "label": "Anonymous statistics", "type": "bool", "help": "bStats usage statistics." }
+      ]
+    },
+    {
+      "title": "Managed by Craterium",
+      "fields": [
+        { "key": "key-file-name", "label": "Key file", "type": "string", "managed": true, "help": "Craterium writes its shared key to key.pem in this folder, so its Geyser can log Bedrock players in. Another name would lock them out." }
+      ]
+    }
+  ]
+}

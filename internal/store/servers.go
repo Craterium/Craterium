@@ -39,8 +39,13 @@ type Server struct {
 	WakeMode    string `json:"wake_mode"` // limbo, hold, kick
 	IdleMinutes int    `json:"idle_minutes"`
 	OfflineMOTD string `json:"offline_motd"`
+	// JavaPreset and JavaExtra become the JVM flags (serverrt.PresetFlags).
+	JavaPreset string `json:"java_preset"`
+	JavaExtra  string `json:"java_extra"`
 	// LimboOpLogs shows ops waiting in the limbo the console while the server starts.
 	LimboOpLogs bool `json:"limbo_op_logs"`
+	// LimboWatermark shows "craterium.app" in the limbo.
+	LimboWatermark bool `json:"limbo_watermark"`
 	// Docker runtime: CPU limit in cores (0 = unlimited), image override ("" =
 	// Craterium's image for JavaMajor), relaxed hardening.
 	CPULimit      float64 `json:"cpu_limit"`
@@ -51,6 +56,11 @@ type Server struct {
 	// Bedrock: Floodgate is installed and Bedrock players (through the
 	// panel's Geyser) may join.
 	Bedrock bool `json:"bedrock"`
+	// DiskQuotaMB bounds the server's folder (0 = unlimited); DiskStopMinutes
+	// is how long a running server may stay over it before the panel stops
+	// it (0 = never). See internal/quota.
+	DiskQuotaMB     int `json:"disk_quota_mb"`
+	DiskStopMinutes int `json:"disk_stop_minutes"`
 	// ExtraPorts are ports the server opens besides Port.
 	ExtraPorts []serverrt.Port `json:"extra_ports"`
 	CreatedAt  time.Time       `json:"created_at"`
@@ -63,14 +73,14 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, limbo_watermark, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	var extra string
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.LimboWatermark, &v.JavaPreset, &v.JavaExtra, &v.DiskQuotaMB, &v.DiskStopMinutes, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -129,11 +139,11 @@ func (s *Store) CreateServer(ctx context.Context, v *Server, eulaBy string) erro
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO servers (id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port,
 		hostname, java_major, launch, install_state, install_error, eula_accepted_by, eula_accepted_at, created_at, updated_at,
-		sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, disk_quota_mb)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		v.ID, v.NodeID, v.Name, v.Runtime, v.Software, v.Kind, v.MCVersion, v.Build, v.MemoryMB, v.Port,
 		v.Hostname, v.JavaMajor, v.Launch, v.InstallState, by, at, t, t,
-		v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.CPULimit, v.DockerImage, v.DockerRelaxed)
+		v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.CPULimit, v.DockerImage, v.DockerRelaxed, v.DiskQuotaMB)
 	if isUnique(err) {
 		return ErrConflict
 	}
@@ -171,9 +181,9 @@ func (s *Store) SetBedrock(ctx context.Context, id string, on bool) error {
 }
 
 // UpdateServerSleep saves the proxy settings of a server.
-func (s *Store) UpdateServerSleep(ctx context.Context, id string, sleep bool, wakeMode string, idleMinutes int, offlineMOTD string, limboOpLogs bool) error {
-	return s.execOne(ctx, `UPDATE servers SET sleep = ?, wake_mode = ?, idle_minutes = ?, offline_motd = ?, limbo_op_logs = ?, updated_at = ? WHERE id = ?`,
-		sleep, wakeMode, idleMinutes, offlineMOTD, limboOpLogs, now(), id)
+func (s *Store) UpdateServerSleep(ctx context.Context, id string, sleep bool, wakeMode string, idleMinutes int, offlineMOTD string, limboOpLogs, limboWatermark bool) error {
+	return s.execOne(ctx, `UPDATE servers SET sleep = ?, wake_mode = ?, idle_minutes = ?, offline_motd = ?, limbo_op_logs = ?, limbo_watermark = ?, updated_at = ? WHERE id = ?`,
+		sleep, wakeMode, idleMinutes, offlineMOTD, limboOpLogs, limboWatermark, now(), id)
 }
 
 func (s *Store) DeleteServer(ctx context.Context, id string) error {
@@ -237,7 +247,39 @@ func (v *Server) Spec() *serverrt.Server {
 		MCVersion: v.MCVersion, Build: v.Build, MemoryMB: v.MemoryMB, Port: v.Port, JavaMajor: v.JavaMajor,
 		Launch: v.Launch, InstallState: v.InstallState, CPULimit: v.CPULimit, DockerImage: v.DockerImage,
 		DockerRelaxed: v.DockerRelaxed, Autostart: v.Autostart, ExtraPorts: v.ExtraPorts,
+		JVMArgs: v.JVMArgs(),
 	}
+}
+
+// JVMArgs resolves the preset (for the current heap and Java) and the extra
+// flags. Both were checked on save; a preset that no longer fits (Java
+// changed) is left out.
+func (v *Server) JVMArgs() []string {
+	args, _ := serverrt.PresetFlags(v.JavaPreset, v.Kind, v.MemoryMB, v.JavaMajor)
+	extra, err := serverrt.ParseExtraJVM(v.JavaExtra)
+	if err == nil {
+		args = append(args, extra...)
+	}
+	return args
+}
+
+// SetJavaFlags saves a server's JVM flag preset and extra flags.
+func (s *Store) SetJavaFlags(ctx context.Context, id, preset, extra string) error {
+	return s.execOne(ctx, `UPDATE servers SET java_preset = ?, java_extra = ?, updated_at = ? WHERE id = ?`, preset, extra, now(), id)
+}
+
+// SetDiskQuota saves a server's disk quota (MB, 0 = unlimited) and how many
+// minutes it may run over it before it is stopped (0 = never).
+func (s *Store) SetDiskQuota(ctx context.Context, id string, quotaMB, stopMinutes int) error {
+	return s.execOne(ctx, `UPDATE servers SET disk_quota_mb = ?, disk_stop_minutes = ?, updated_at = ? WHERE id = ?`, quotaMB, stopMinutes, now(), id)
+}
+
+// DiskQuotaBytes is the quota in bytes, 0 when unlimited.
+func (v *Server) DiskQuotaBytes() int64 {
+	if v.DiskQuotaMB <= 0 {
+		return 0
+	}
+	return int64(v.DiskQuotaMB) << 20
 }
 
 // Specs converts a list of records.

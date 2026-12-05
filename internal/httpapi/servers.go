@@ -7,7 +7,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Craterium/Craterium/internal/nodes"
+	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/craterapi"
 	"github.com/Craterium/Craterium/pkg/serverrt"
@@ -71,6 +71,8 @@ type serverView struct {
 	DefaultServer bool `json:"default_server"`
 	// Rights of the signed-in user on this server (role plus grants, access.go)
 	Rights []string `json:"rights"`
+	// Disk is the folder's usage and quota as last measured (quota.go).
+	Disk quota.Status `json:"disk"`
 }
 
 // viewServerFor is viewServer with the signed-in user's rights.
@@ -92,7 +94,8 @@ func (s *Server) defaultServer() string {
 }
 
 func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView {
-	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID), DefaultServer: s.defaultServer() == v.ID}
+	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID), DefaultServer: s.defaultServer() == v.ID,
+		Disk: s.quota.Status(v)}
 	if s.proxy != nil {
 		sv.Players = s.players(v.ID)
 		if v.Hostname != "" {
@@ -310,6 +313,7 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		MCVersion: in.Version, Build: in.Build, MemoryMB: in.MemoryMB, Port: port, Hostname: in.Hostname,
 		InstallState: store.InstallPending,
 		CPULimit:     in.CPULimit, DockerImage: in.DockerImage, DockerRelaxed: in.DockerRelaxed,
+		DiskQuotaMB: s.cfg.Quota.DefaultMB,
 	}
 	eulaBy := ""
 	if in.AcceptEULA {
@@ -377,15 +381,16 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name        *string `json:"name"`
-		Hostname    *string `json:"hostname"`
-		MemoryMB    *int    `json:"memory_mb"`
-		Sleep       *bool   `json:"sleep"`
-		WakeMode    *string `json:"wake_mode"`
-		IdleMinutes *int    `json:"idle_minutes"`
-		OfflineMOTD *string `json:"offline_motd"`
-		LimboOpLogs *bool   `json:"limbo_op_logs"`
-		Autostart   *bool   `json:"autostart"`
+		Name           *string `json:"name"`
+		Hostname       *string `json:"hostname"`
+		MemoryMB       *int    `json:"memory_mb"`
+		Sleep          *bool   `json:"sleep"`
+		WakeMode       *string `json:"wake_mode"`
+		IdleMinutes    *int    `json:"idle_minutes"`
+		OfflineMOTD    *string `json:"offline_motd"`
+		LimboOpLogs    *bool   `json:"limbo_op_logs"`
+		LimboWatermark *bool   `json:"limbo_watermark"`
+		Autostart      *bool   `json:"autostart"`
 		// DefaultServer makes this the proxy's default server (false: no default)
 		DefaultServer *bool `json:"default_server"`
 		// runtime; changing it needs a stopped server
@@ -395,6 +400,13 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		DockerRelaxed *bool    `json:"docker_relaxed"`
 		// ExtraPorts replaces the list; applies at the next start
 		ExtraPorts *[]serverrt.Port `json:"extra_ports"`
+		// Java flags; admins only (a flag can load code into the JVM)
+		JavaPreset *string `json:"java_preset"`
+		JavaExtra  *string `json:"java_extra"`
+		// disk quota in MB (0 = unlimited) and the grace before a server over
+		// it is stopped (0 = never); admins only
+		DiskQuotaMB     *int `json:"disk_quota_mb"`
+		DiskStopMinutes *int `json:"disk_stop_minutes"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -422,8 +434,11 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		defChanged := in.DefaultServer != nil && *in.DefaultServer != (s.defaultServer() == v.ID)
 		// extra ports open ports on the host to the internet
 		portsChanged := in.ExtraPorts != nil && !slices.Equal(*in.ExtraPorts, v.ExtraPorts)
-		if runtimeChanged || memChanged || defChanged || portsChanged {
-			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, extra ports and the default server.")
+		javaChanged := in.JavaPreset != nil && *in.JavaPreset != v.JavaPreset || in.JavaExtra != nil && *in.JavaExtra != v.JavaExtra
+		// the quota is what a hosting admin sells; an operator raising it would defeat it
+		quotaChanged := in.DiskQuotaMB != nil && *in.DiskQuotaMB != v.DiskQuotaMB || in.DiskStopMinutes != nil && *in.DiskStopMinutes != v.DiskStopMinutes
+		if runtimeChanged || memChanged || defChanged || portsChanged || javaChanged || quotaChanged {
+			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, Java flags, extra ports, the disk quota and the default server.")
 			return
 		}
 	}
@@ -450,7 +465,10 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sleep, wake, idle, motd, opLogs := v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.LimboOpLogs
+	sleep, wake, idle, motd, opLogs, mark := v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.LimboOpLogs, v.LimboWatermark
+	if in.LimboWatermark != nil {
+		mark = *in.LimboWatermark
+	}
 	if in.LimboOpLogs != nil {
 		opLogs = *in.LimboOpLogs
 	}
@@ -475,6 +493,38 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		motd = strings.TrimRight(*in.OfflineMOTD, "\n ")
 		if utf8.RuneCountInString(motd) > 256 || strings.Count(motd, "\n") > 1 {
 			problem(w, http.StatusUnprocessableEntity, "The offline message is at most two lines and 256 characters.")
+			return
+		}
+	}
+	preset, jextra := v.JavaPreset, v.JavaExtra
+	if in.JavaPreset != nil {
+		preset = *in.JavaPreset
+	}
+	if in.JavaExtra != nil {
+		jextra = strings.Join(strings.Fields(*in.JavaExtra), " ")
+	}
+	if preset != v.JavaPreset || jextra != v.JavaExtra {
+		if _, err := serverrt.PresetFlags(preset, v.Kind, v.MemoryMB, v.JavaMajor); err != nil {
+			problem(w, http.StatusUnprocessableEntity, "Java flags: "+err.Error()+".")
+			return
+		}
+		if _, err := serverrt.ParseExtraJVM(jextra); err != nil {
+			problem(w, http.StatusUnprocessableEntity, "Java flags: "+err.Error()+".")
+			return
+		}
+	}
+	quotaMB, stopMin := v.DiskQuotaMB, v.DiskStopMinutes
+	if in.DiskQuotaMB != nil {
+		quotaMB = *in.DiskQuotaMB
+		if quotaMB < 0 || quotaMB > maxDiskQuotaMB {
+			problem(w, http.StatusUnprocessableEntity, "The disk quota must be 0 (unlimited) to 64 TB.")
+			return
+		}
+	}
+	if in.DiskStopMinutes != nil {
+		stopMin = *in.DiskStopMinutes
+		if stopMin < 0 || stopMin > maxDiskStopMinutes {
+			problem(w, http.StatusUnprocessableEntity, "The time before a server over its quota is stopped must be 0 (never) to 7 days.")
 			return
 		}
 	}
@@ -513,14 +563,20 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	if preset != v.JavaPreset || jextra != v.JavaExtra {
+		if err := s.store.SetJavaFlags(r.Context(), v.ID, preset, jextra); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
 	if runtimeChanged {
 		if err := s.store.UpdateServerRuntime(r.Context(), v.ID, rtName, cpu, image, relaxed); err != nil {
 			s.internal(w, r, err)
 			return
 		}
 	}
-	if sleep != v.Sleep || wake != v.WakeMode || idle != v.IdleMinutes || motd != v.OfflineMOTD || opLogs != v.LimboOpLogs {
-		if err := s.store.UpdateServerSleep(r.Context(), v.ID, sleep, wake, idle, motd, opLogs); err != nil {
+	if sleep != v.Sleep || wake != v.WakeMode || idle != v.IdleMinutes || motd != v.OfflineMOTD || opLogs != v.LimboOpLogs || mark != v.LimboWatermark {
+		if err := s.store.UpdateServerSleep(r.Context(), v.ID, sleep, wake, idle, motd, opLogs, mark); err != nil {
 			s.internal(w, r, err)
 			return
 		}
@@ -539,6 +595,13 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if quotaMB != v.DiskQuotaMB || stopMin != v.DiskStopMinutes {
+		if err := s.store.SetDiskQuota(r.Context(), v.ID, quotaMB, stopMin); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		s.store.Audit(r.Context(), userFrom(r).ID, "server.disk_quota", v.ID, fmt.Sprintf("%d MB, stop after %d min", quotaMB, stopMin))
 	}
 	if in.ExtraPorts != nil {
 		if err := s.store.SetExtraPorts(r.Context(), v.ID, *in.ExtraPorts); err != nil {
@@ -593,6 +656,7 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	s.quota.Forget(v.ID)
 	s.proxyChanged()
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.deleted", v.ID, v.Name)
 	w.WriteHeader(http.StatusNoContent)
@@ -612,6 +676,11 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.Action == "start" || in.Action == "restart" {
+		if err := s.quota.CheckStart(r.Context(), v); quotaProblem(w, err) {
+			return
+		}
 	}
 	var err error
 	switch in.Action {
@@ -695,36 +764,14 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 	}
 	u := userFrom(r)
 	canWrite := s.can(r, v, store.RightConsole)
-	ss, _ := r.Context().Value(ctxSession).(*store.Session)
-	if ss == nil {
-		problem(w, http.StatusUnauthorized, "Sign in first.")
-		return
-	}
-	// a socket stays open for hours: logout, a password change, a demotion or a
-	// deleted user must end it (security review M2). Checked before every
-	// command and on every ping.
 	// a changed role or grant closes the socket; the console reconnects with
 	// the new rights
-	allowed := func() bool {
-		cur, err := s.store.SessionByHash(context.WithoutCancel(r.Context()), ss.TokenHash)
-		if err != nil || cur.MFAPending || cur.UserID != u.ID {
-			return false
-		}
-		now, err := s.store.UserByID(context.WithoutCancel(r.Context()), u.ID)
-		if err != nil {
-			return false
-		}
-		return s.userCan(context.WithoutCancel(r.Context()), now, v, store.RightConsole) == canWrite
+	allowed := s.socketCheck(w, r, v, store.RightConsole, canWrite)
+	if allowed == nil {
+		return
 	}
-
-	var patterns []string
-	for _, o := range append(s.allowedOrigins(r), requestOrigin(r)) {
-		if pu, err := url.Parse(o); err == nil {
-			patterns = append(patterns, pu.Host)
-		}
-	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: patterns})
-	if err != nil {
+	ws := s.acceptSocket(w, r)
+	if ws == nil {
 		return
 	}
 	defer ws.CloseNow()

@@ -31,6 +31,7 @@ import (
 
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/nodes"
+	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 	"github.com/Craterium/Craterium/pkg/sftpd"
@@ -80,6 +81,9 @@ type Service struct {
 	MaxPerServer int
 	MaxConns     int
 	IdleTimeout  time.Duration
+	// Quota bounds what a session writes by the server's disk quota (local
+	// node only: a remote node's agent serves the files). nil: none.
+	Quota *quota.Service
 
 	port  atomic.Int32
 	conns atomic.Int32
@@ -441,8 +445,11 @@ func (s *Service) serve(ctx context.Context, id string, rwc io.ReadWriteCloser) 
 	if !ok {
 		return errors.New("SFTP is not available on this server's node")
 	}
+	defer s.Quota.Changed(id) // deletes and overwrites are not counted: measure again
+	limit := v.DiskQuotaBytes()
 	return sf.ServeSFTP(ctx, id, rwc, sftpd.Options{
 		NoRead: s.NoRead,
+		Grow:   func(n int64) error { return s.Quota.Grow(id, limit, n) },
 		CanWrite: func() error {
 			if st, _ := rt.Status(id); st == serverrt.StateInstalling {
 				return errors.New("the server is installing; wait for it to finish")

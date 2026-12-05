@@ -69,7 +69,8 @@ func jsonOnly(next http.Handler) http.Handler {
 	json := middleware.AllowContentType("application/json")(next)
 	upload := middleware.AllowContentType("application/octet-stream")(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/files/upload") || strings.HasSuffix(r.URL.Path, "/resource-pack") || r.URL.Path == "/api/v1/import/upload")) ||
+		if (r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/files/upload") || strings.HasSuffix(r.URL.Path, "/resource-pack") ||
+			strings.HasSuffix(r.URL.Path, "/backups/upload") || r.URL.Path == "/api/v1/import/upload")) ||
 			(r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/v1/uploads/")) {
 			upload.ServeHTTP(w, r)
 			return

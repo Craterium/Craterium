@@ -3,46 +3,89 @@
   "file": "velocity.toml",
   "format": "toml",
   "title": "Velocity",
-  "description": "The proxy's settings. Start it once to generate the file.",
+  "description": "The proxy's settings. Start it once to generate the file. Backend servers are listed under [servers] in Other settings.",
   "kinds": ["proxy"],
+  "enhanced": true,
   "sections": [
     {
       "title": "General",
       "fields": [
         { "key": "motd", "label": "Message of the day", "type": "string", "wide": true, "help": "MiniMessage format, e.g. <#09add3>A Velocity Server" },
-        { "key": "show-max-players", "label": "Max players shown", "type": "int", "min": 0, "max": 100000 },
-        { "key": "online-mode", "label": "Online mode", "type": "bool" },
-        { "key": "force-key-authentication", "label": "Force key authentication", "type": "bool" },
-        { "key": "prevent-client-proxy-connections", "label": "Block VPN connections", "type": "bool" },
+        { "key": "show-max-players", "label": "Max players shown", "type": "int", "min": 0, "max": 100000, "help": "Only the number shown in the server list; Velocity itself has no player limit." },
+        { "key": "online-mode", "label": "Online mode", "type": "bool", "help": "Check accounts with Mojang. Turn off only for offline-mode networks." },
+        { "key": "force-key-authentication", "label": "Force key authentication", "type": "bool", "help": "Require chat signing keys from 1.19+ clients." },
+        { "key": "prevent-client-proxy-connections", "label": "Block VPN connections", "type": "bool", "help": "Send the player's IP to Mojang during login so accounts used from another address are refused." },
         { "key": "kick-existing-players", "label": "Kick existing players", "type": "bool", "help": "When the same account joins twice, kick the old session." },
-        { "key": "ping-passthrough", "label": "Ping passthrough", "type": "enum", "widget": "segmented", "wide": true, "options": [{ "value": "DISABLED", "label": "Off" }, { "value": "MODS", "label": "Mods" }, { "value": "DESCRIPTION", "label": "Description" }, { "value": "ALL", "label": "Everything" }] },
-        { "key": "enable-player-address-logging", "label": "Log player IPs", "type": "bool", "help": "Off is friendlier to privacy." }
+        { "key": "sample-players-in-ping", "label": "Show player names in the list", "type": "bool", "help": "Hovering the player count in the server list shows some online players." },
+        { "key": "enable-player-address-logging", "label": "Log player IPs", "type": "bool", "help": "Off writes <ip address withheld> instead; friendlier to privacy." },
+        { "key": "advanced.accepts-transfers", "label": "Accept transfers", "type": "bool", "help": "Let other servers send players here with the 1.20.5+ transfer packet." }
+      ]
+    },
+    {
+      "title": "Ping passthrough",
+      "fields": [
+        { "key": "ping-passthrough", "label": "Ping passthrough", "type": "enum", "widget": "segmented", "wide": true, "options": [{ "value": "DISABLED", "label": "Off" }, { "value": "MODS", "label": "Mods" }, { "value": "DESCRIPTION", "label": "Description" }, { "value": "ALL", "label": "Everything" }], "help": "Show the default server's answer in the server list instead of Velocity's own (Velocity 3)." },
+        { "key": "ping-passthrough.description", "label": "Pass the MOTD", "type": "bool", "help": "Show the backend server's MOTD instead of the one above." },
+        { "key": "ping-passthrough.players", "label": "Pass the player count", "type": "bool" },
+        { "key": "ping-passthrough.version", "label": "Pass the version", "type": "bool" },
+        { "key": "ping-passthrough.favicon", "label": "Pass the server icon", "type": "bool" },
+        { "key": "ping-passthrough.modinfo", "label": "Pass the mod list", "type": "bool", "help": "For modded networks that run one modpack." }
       ]
     },
     {
       "title": "Forwarding",
       "fields": [
-        { "key": "player-info-forwarding-mode", "label": "Forwarding mode", "type": "enum", "widget": "segmented", "wide": true, "options": [{ "value": "none", "label": "None" }, { "value": "legacy", "label": "Legacy (BungeeCord)" }, { "value": "bungeeguard", "label": "BungeeGuard" }, { "value": "modern", "label": "Modern (recommended)" }] },
-        { "key": "forwarding-secret-file", "label": "Secret file", "type": "string" },
-        { "key": "announce-forge", "label": "Announce Forge", "type": "bool" }
+        { "key": "player-info-forwarding-mode", "label": "Forwarding mode", "type": "enum", "widget": "segmented", "wide": true, "options": [{ "value": "NONE", "label": "None" }, { "value": "LEGACY", "label": "Legacy (BungeeCord)" }, { "value": "BUNGEEGUARD", "label": "BungeeGuard" }, { "value": "MODERN", "label": "Modern (recommended)" }], "help": "How player names, UUIDs and IPs reach the backend servers. Modern needs Paper's velocity settings with the same secret." },
+        { "key": "forwarding-secret-file", "label": "Secret file", "type": "string", "help": "File with the secret for modern and BungeeGuard forwarding." },
+        { "key": "announce-forge", "label": "Announce Forge", "type": "bool", "help": "Tell clients the network supports Forge. Turn on for modded servers." }
+      ]
+    },
+    {
+      "title": "Rate limits",
+      "fields": [
+        { "key": "packet-limiter.packets-per-second", "label": "Packets per second", "type": "int", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 1000000, "help": "Average a client may send over the window below." },
+        { "key": "packet-limiter.bytes-per-second", "label": "Bytes per second", "type": "int", "unit": "bytes", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 1000000000 },
+        { "key": "packet-limiter.decompressed-bytes-per-second", "label": "Decompressed bytes per second", "type": "int", "unit": "bytes", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 1000000000, "help": "Protects against compression bombs." },
+        { "key": "packet-limiter.interval", "label": "Averaged over", "type": "int", "widget": "duration", "unit": "s", "min": 1, "max": 600 },
+        { "key": "advanced.login-ratelimit", "label": "Login rate limit", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "0", "label": "Off" }], "min": 0, "max": 60000, "help": "Minimum time between logins from one IP." },
+        { "key": "advanced.command-rate-limit", "label": "Command rate limit", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "0", "label": "Off" }], "min": 0, "max": 60000, "help": "Minimum time between two commands of a player." },
+        { "key": "advanced.forward-commands-if-rate-limited", "label": "Forward rate-limited commands", "type": "bool", "help": "Pass commands over the limit to the backend server, which has its own limit." },
+        { "key": "advanced.kick-after-rate-limited-commands", "label": "Kick after limited commands", "type": "int", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 100000 },
+        { "key": "advanced.tab-complete-rate-limit", "label": "Tab completion rate limit", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "0", "label": "Off" }], "min": 0, "max": 60000 },
+        { "key": "advanced.kick-after-rate-limited-tab-completes", "label": "Kick after limited completions", "type": "int", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 100000 }
       ]
     },
     {
       "title": "Advanced",
       "fields": [
-        { "key": "advanced.compression-threshold", "label": "Compression threshold", "type": "int", "unit": "bytes", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 65535 },
+        { "key": "advanced.compression-threshold", "label": "Compression threshold", "type": "int", "unit": "bytes", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 65535, "help": "Packets larger than this are compressed. 0 compresses everything." },
         { "key": "advanced.compression-level", "label": "Compression level", "type": "int", "widget": "slider", "options": [{ "value": "-1", "label": "Default" }], "min": -1, "max": 9 },
-        { "key": "advanced.login-ratelimit", "label": "Login rate limit", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "0", "label": "Off" }], "min": 0, "max": 60000 },
-        { "key": "advanced.connection-timeout", "label": "Connection timeout", "type": "int", "widget": "duration", "unit": "ms", "min": 100, "max": 600000 },
+        { "key": "advanced.connection-timeout", "label": "Connection timeout", "type": "int", "widget": "duration", "unit": "ms", "min": 100, "max": 600000, "help": "How long to wait when connecting to a backend server." },
         { "key": "advanced.read-timeout", "label": "Read timeout", "type": "int", "widget": "duration", "unit": "ms", "min": 100, "max": 600000 },
-        { "key": "advanced.haproxy-protocol", "label": "PROXY protocol", "type": "bool" },
-        { "key": "advanced.tcp-fast-open", "label": "TCP fast open", "type": "bool" }
+        { "key": "advanced.failover-on-unexpected-server-disconnect", "label": "Fail over on server loss", "type": "bool", "help": "Move players to another server when theirs disconnects without a reason, instead of kicking them." },
+        { "key": "advanced.announce-proxy-commands", "label": "Announce proxy commands", "type": "bool" },
+        { "key": "advanced.log-command-executions", "label": "Log commands", "type": "bool" },
+        { "key": "advanced.log-player-connections", "label": "Log connections", "type": "bool", "help": "Log joins, server switches and disconnects." },
+        { "key": "advanced.show-ping-requests", "label": "Log server list pings", "type": "bool" },
+        { "key": "advanced.bungee-plugin-message-channel", "label": "BungeeCord plugin channel", "type": "bool", "help": "Support plugins that talk to the proxy over the BungeeCord channel." },
+        { "key": "advanced.tcp-fast-open", "label": "TCP fast open", "type": "bool", "help": "Linux only." },
+        { "key": "advanced.enable-reuse-port", "label": "SO_REUSEPORT", "type": "bool", "help": "Can spread incoming connections over several threads. Linux or macOS." }
+      ]
+    },
+    {
+      "title": "Query",
+      "fields": [
+        { "key": "query.enabled", "label": "Query protocol", "type": "bool", "help": "GameSpy 4 query, used by some server lists and status sites." },
+        { "key": "query.port", "label": "Query port", "type": "int", "widget": "port", "min": 1, "max": 65535, "help": "UDP. A different port than the proxy's must be added under Settings, Extra ports." },
+        { "key": "query.map", "label": "Map name", "type": "string" },
+        { "key": "query.show-plugins", "label": "Show plugins", "type": "bool" }
       ]
     },
     {
       "title": "Managed by Craterium",
       "fields": [
-        { "key": "bind", "label": "Bind address", "type": "string", "managed": true, "help": "Craterium starts Velocity with its assigned port." }
+        { "key": "bind", "label": "Bind address", "type": "string", "managed": true, "help": "Craterium starts Velocity with its assigned port." },
+        { "key": "advanced.haproxy-protocol", "label": "PROXY protocol", "type": "bool", "managed": true, "help": "Craterium sets this at every start: on while its built-in proxy fronts Velocity, so Velocity sees real player IPs." }
       ]
     }
   ]

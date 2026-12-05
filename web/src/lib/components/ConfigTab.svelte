@@ -50,7 +50,7 @@
   // only edited fields block saving; a file may already hold odd values
   const invalid = $derived(changed.filter((k) => byKey.has(k) && fieldError(byKey.get(k)!, values[k])));
   const filtering = $derived(query.trim() !== '' || onlyChanged);
-  const curated = $derived(list.filter((f) => f.curated));
+  const curated = $derived(list.filter((f) => f.curated && !f.plugin));
   const generic = $derived(list.filter((f) => !f.curated && !f.plugin));
   const plugins = $derived(list.filter((f) => f.plugin));
 

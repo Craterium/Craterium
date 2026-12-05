@@ -84,8 +84,11 @@ type Section struct {
 
 // Schema is a curated form for one config file (see schemas/).
 type Schema struct {
-	ID          string    `json:"id"`
-	File        string    `json:"file"`
+	ID   string `json:"id"`
+	File string `json:"file"`
+	// Also lists other paths with the same layout, e.g. a plugin's config on
+	// Paper and on Velocity (plugins/Geyser-Spigot, plugins/Geyser-Velocity).
+	Also        []string  `json:"also,omitempty"`
 	Format      string    `json:"format"`
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
@@ -106,14 +109,48 @@ var schemas = func() map[string]*Schema {
 		if err := checkSchema(&s); err != nil {
 			panic(fmt.Sprintf("schema %s: %v", e.Name(), err))
 		}
-		out[s.File] = &s
+		for _, p := range s.Paths() {
+			if prev, ok := out[p]; ok {
+				panic(fmt.Sprintf("schema %s: %s is already covered by %s", e.Name(), p, prev.ID))
+			}
+			out[p] = &s
+		}
 	}
 	return out
 }()
 
+// Paths lists every file the schema covers: File first, then Also.
+func (s *Schema) Paths() []string {
+	return append([]string{s.File}, s.Also...)
+}
+
+// titleFor names the file at p. When the schema covers several files in one
+// folder (BlueMap's maps), the file name tells them apart.
+func (s *Schema) titleFor(p string) string {
+	for _, q := range s.Paths() {
+		if q != p && path.Dir(q) == path.Dir(p) {
+			return fmt.Sprintf("%s (%s)", s.Title, strings.TrimSuffix(path.Base(p), path.Ext(p)))
+		}
+	}
+	return s.Title
+}
+
 // checkSchema catches mistakes in a curated schema when the package loads, so a
 // typo in a hint fails every test instead of showing a broken control.
 func checkSchema(s *Schema) error {
+	files := map[string]bool{}
+	for _, p := range s.Paths() {
+		if p == "" || path.Clean(p) != p || path.IsAbs(p) || p == "." || p == ".." || strings.HasPrefix(p, "../") {
+			return fmt.Errorf("bad path %q", p)
+		}
+		if f := FormatOf(p); f != s.Format {
+			return fmt.Errorf("%s reads as format %q, the schema says %q", p, f, s.Format)
+		}
+		if files[p] {
+			return fmt.Errorf("%s is listed twice", p)
+		}
+		files[p] = true
+	}
 	seen := map[string]bool{}
 	for _, sec := range s.Sections {
 		if sec.Preview != "" && !previews[sec.Preview] {
@@ -208,6 +245,9 @@ func CuratedFiles() []string {
 
 // FormatOf derives the format from a file name; "" means not editable as a form.
 func FormatOf(p string) string {
+	if p == dynmapConfig {
+		return "yaml" // Dynmap's YAML config has a .txt name
+	}
 	switch strings.ToLower(path.Ext(p)) {
 	case ".properties":
 		return "properties"
@@ -215,9 +255,16 @@ func FormatOf(p string) string {
 		return "yaml"
 	case ".toml":
 		return "toml"
+	case ".conf":
+		// HOCON only where it is known to be: BlueMap (plugin and mod)
+		if lp := strings.ToLower(p); strings.HasPrefix(lp, "plugins/bluemap/") || strings.HasPrefix(lp, "config/bluemap/") {
+			return "hocon"
+		}
 	}
 	return ""
 }
+
+const dynmapConfig = "plugins/dynmap/configuration.txt"
 
 // Doc is what the config tab renders.
 type Doc struct {
@@ -244,6 +291,8 @@ func scalars(format string, b []byte) ([]Scalar, error) {
 		return YAMLScalars(b)
 	case "toml":
 		return TOMLScalars(b)
+	case "hocon":
+		return HOCONScalars(b)
 	}
 	return nil, errors.New("this file type has no form; use the editor")
 }
@@ -267,7 +316,7 @@ func Build(p string, b []byte) (*Doc, error) {
 	doc := &Doc{Path: p, Format: format, Title: title, Sections: []Section{}, Other: []Section{}}
 	used := map[string]bool{}
 	if s := SchemaFor(p); s != nil {
-		doc.Title, doc.Description, doc.Curated, doc.Enhanced = s.Title, s.Description, true, s.Enhanced
+		doc.Title, doc.Description, doc.Curated, doc.Enhanced = s.titleFor(p), s.Description, true, s.Enhanced
 		for _, sec := range s.Sections {
 			out := Section{Title: sec.Title, Preview: sec.Preview}
 			for _, f := range sec.Fields {
@@ -434,6 +483,8 @@ func Apply(p string, b []byte, values map[string]any) ([]byte, error) {
 		return SetProperties(b, set), nil
 	case "yaml":
 		return SetYAML(b, clean)
+	case "hocon":
+		return SetHOCON(b, clean)
 	default:
 		return SetTOML(b, clean)
 	}
@@ -486,18 +537,25 @@ func validate(f Field, v any) (any, error) {
 	}
 }
 
-// Discover lists config files worth showing, curated ones first.
+// Discover lists config files worth showing: curated server files first, then
+// other files in the server folder and config/, then plugin configs (curated or
+// not) by path.
 func Discover(exists func(string) bool, glob func(dir string) []string) []Listed {
-	var out []Listed
+	var out, rest, plugins []Listed
 	seen := map[string]bool{}
 	for _, f := range CuratedFiles() {
-		if exists(f) {
-			s := schemas[f]
-			out = append(out, Listed{Path: f, Title: s.Title, Curated: true, Enhanced: s.Enhanced, Format: s.Format})
-			seen[f] = true
+		if !exists(f) {
+			continue
 		}
+		s := schemas[f]
+		l := Listed{Path: f, Title: s.titleFor(f), Curated: true, Enhanced: s.Enhanced, Format: s.Format, Plugin: isPluginFile(f)}
+		if l.Plugin {
+			plugins = append(plugins, l)
+		} else {
+			out = append(out, l)
+		}
+		seen[f] = true
 	}
-	var rest []Listed
 	for _, dir := range []string{".", "config"} {
 		for _, f := range glob(dir) {
 			if !seen[f] && FormatOf(f) != "" {
@@ -506,19 +564,29 @@ func Discover(exists func(string) bool, glob func(dir string) []string) []Listed
 			}
 		}
 	}
+	pluginConfigs := map[string]bool{"config.yml": true, "config.yaml": true, "config.toml": true}
 	for _, f := range glob("plugins/*") {
-		if !seen[f] && FormatOf(f) == "yaml" && path.Base(f) == "config.yml" {
-			rest = append(rest, Listed{Path: f, Title: path.Base(path.Dir(f)), Format: "yaml", Plugin: true})
+		if !seen[f] && FormatOf(f) != "" && pluginConfigs[path.Base(f)] {
+			plugins = append(plugins, Listed{Path: f, Title: path.Base(path.Dir(f)), Format: FormatOf(f), Plugin: true})
 			seen[f] = true
 		}
 	}
-	sort.SliceStable(rest, func(a, b int) bool {
-		if rest[a].Plugin != rest[b].Plugin {
-			return !rest[a].Plugin
+	// BlueMap has one file per map; the default worlds' are curated above
+	for _, f := range append(glob("plugins/BlueMap/maps"), glob("config/bluemap/maps")...) {
+		if !seen[f] && FormatOf(f) == "hocon" {
+			plugins = append(plugins, Listed{Path: f, Title: "BlueMap map (" + strings.TrimSuffix(path.Base(f), ".conf") + ")", Format: "hocon", Plugin: true})
+			seen[f] = true
 		}
-		return rest[a].Path < rest[b].Path
-	})
-	return append(out, rest...)
+	}
+	sort.SliceStable(rest, func(a, b int) bool { return rest[a].Path < rest[b].Path })
+	sort.SliceStable(plugins, func(a, b int) bool { return plugins[a].Path < plugins[b].Path })
+	return append(append(out, rest...), plugins...)
+}
+
+// isPluginFile: plugins/<name>/... and a mod's own folder, config/<mod>/...
+// (config/paper-global.yml is the server's).
+func isPluginFile(p string) bool {
+	return strings.HasPrefix(p, "plugins/") || strings.HasPrefix(p, "config/") && strings.Count(p, "/") >= 2
 }
 
 // Listed is one entry in the config file list.

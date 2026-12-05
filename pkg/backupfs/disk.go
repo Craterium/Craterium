@@ -169,6 +169,56 @@ func (d Disk) BackupArchive(ctx context.Context, serverID string, req ArchiveReq
 	return res, nil
 }
 
+// BackupStore writes a backup archive the panel already has (an uploaded
+// backup, converted by ImportPlan.Write) to <Root>/<serverID>/<file>, through
+// a .partial file that is renamed when complete. It returns the archive's
+// size and SHA-256.
+func (d Disk) BackupStore(ctx context.Context, serverID, file string, r io.Reader) (int64, string, error) {
+	final, err := d.path(serverID, file)
+	if err != nil {
+		return 0, "", err
+	}
+	if err := os.MkdirAll(d.Root, 0o700); err != nil {
+		return 0, "", err
+	}
+	_ = os.Chmod(d.Root, 0o700)
+	if err := os.MkdirAll(filepath.Dir(final), 0o700); err != nil {
+		return 0, "", err
+	}
+	partial := final + ".partial"
+	f, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return 0, "", err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			f.Close()
+			os.Remove(partial)
+		}
+	}()
+	h := sha256.New()
+	cw := &countWriter{}
+	bw := bufio.NewWriterSize(io.MultiWriter(f, h, cw), 1<<20)
+	if _, err := io.Copy(&ctxWriter{ctx: ctx, w: bw}, r); err != nil {
+		return 0, "", err
+	}
+	if err := bw.Flush(); err != nil {
+		return 0, "", err
+	}
+	if err := f.Sync(); err != nil {
+		return 0, "", err
+	}
+	if err := f.Close(); err != nil {
+		return 0, "", err
+	}
+	if err := os.Rename(partial, final); err != nil {
+		return 0, "", err
+	}
+	ok = true
+	return cw.n, hex.EncodeToString(h.Sum(nil)), nil
+}
+
 // dumpDatabase writes the server's database dump to p (0600, in the backups
 // folder). A failed dump is a warning: the files are still worth a backup.
 func (d Disk) dumpDatabase(ctx context.Context, serverID, p string) (string, string) {

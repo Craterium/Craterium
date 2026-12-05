@@ -231,3 +231,14 @@ See "Notifications" in docs/decisions.md. Tested with Go tests (bus, watchers, c
 - **Not persisted:** coalescing windows, failed-sign-in counts and the disk-low flag live in memory; a panel restart can repeat a disk alert.
 - Player joined/left count forwarded logins at the proxy, not confirmed in-game joins (a refused login still shows as joined and left).
 - Secrets are stored in plain text like the S3 key (panel-wide encryption at rest is a separate task).
+
+## Disk quotas: done (2026-12-05)
+
+See "Disk quotas" in docs/decisions.md. Tested with Go tests (`internal/quota`: reservations, concurrent checks sharing a walk, unknown usage, start re-measure, restore sizes, warning/over/stop-after-grace with a fake clock, sweep scheduling and one walk per node, mountinfo parsing; `pkg/files`: extract/compress limits refused before writing, a zip lying about its size; `pkg/sftpd`: the Grow hook; `internal/httpapi`: admin-only quota, uploads, saves, extract, start refused, list view; `internal/backup`: the restore hook) and by hand on a dev panel with a real Paper server (quota 120 MB, world generation took it to 222 MB: `server.disk_over`, saves/uploads/restart refused with 507, stopped gracefully after the 1-minute grace; raised to 240 MB: `server.disk_warning` at 93 %; an archive of 30 MB refused with 17.6 MB left).
+
+**Still open here:**
+
+- **Agents** must be rebuilt against this `pkg/fileops` for extract/compress limits (`ActionParams.MaxBytes`, `ActionResult.Bytes`). Usage on remote nodes needs `disk.usage`, which agents built since the backup space checks have. SFTP on remote nodes and agent-side autostart are not quota-checked.
+- **No hard limit:** a running server can write past its quota until it is measured (and stopped, if set). Project quotas are only reported, never configured.
+- Usage and notification state live in memory: after a panel restart every folder is walked once (one per node at a time) and a server already over its quota is notified again.
+- Walks measure apparent sizes; sparse files and hard links count fully, file system overhead (blocks) not at all.

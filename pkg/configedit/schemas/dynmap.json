@@ -1,0 +1,61 @@
+{
+  "id": "dynmap",
+  "file": "plugins/dynmap/configuration.txt",
+  "format": "yaml",
+  "title": "Dynmap",
+  "description": "The web map. Components such as chat and markers are a list, so edit them in the text editor. Restart the server or run /dynmap reload after changes.",
+  "kinds": ["server", "hybrid"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Web server",
+      "fields": [
+        { "key": "webserver-port", "label": "Port", "type": "int", "widget": "port", "min": 1, "max": 65535, "help": "Players can only reach the map once this port is added to this server under Settings, Extra ports (TCP). Then open http://<server address>:<port>." },
+        { "key": "disable-webserver", "label": "Turn off the web server", "type": "bool", "help": "Only when another web server serves the map files." },
+        { "key": "max-sessions", "label": "Max web sessions", "type": "int", "min": 1, "max": 10000 },
+        { "key": "login-enabled", "label": "Web login", "type": "bool", "help": "Players register on the website with /dynmap webregister." },
+        { "key": "login-required", "label": "Require login", "type": "bool", "help": "Needs web login on." },
+        { "key": "check-banned-ips", "label": "Block banned IPs", "type": "bool", "help": "Uses banned-ips.txt." },
+        { "key": "display-whitelist", "label": "hiddenplayers.txt is a whitelist", "type": "bool", "help": "Only the players listed there are shown on the map." }
+      ]
+    },
+    {
+      "title": "Map page",
+      "fields": [
+        { "key": "defaultworld", "label": "Default world", "type": "string" },
+        { "key": "defaultmap", "label": "Default map", "type": "string", "help": "e.g. flat, surface or cave." },
+        { "key": "defaultzoom", "label": "Default zoom", "type": "int", "min": 0, "max": 20 },
+        { "key": "showplayerfacesinmenu", "label": "Player faces in the menu", "type": "bool" },
+        { "key": "showlayercontrol", "label": "Layer control", "type": "bool" },
+        { "key": "joinmessage", "label": "Join message", "type": "string", "help": "Shown in web chat. Empty turns it off." },
+        { "key": "quitmessage", "label": "Quit message", "type": "string" }
+      ]
+    },
+    {
+      "title": "Look",
+      "fields": [
+        { "key": "deftemplatesuffix", "label": "Map detail", "type": "enum", "options": [{ "value": "vlowres", "label": "Very low (2 px per block)" }, { "value": "lowres", "label": "Low (4 px per block)" }, { "value": "hires", "label": "High (16 px per block)" }, { "value": "low_boost_hi", "label": "Low, boost to high" }, { "value": "hi_boost_vhi", "label": "High, boost to very high" }, { "value": "hi_boost_xhi", "label": "High, boost to extra high" }], "help": "The templates for new worlds. High detail takes a very long first render." },
+        { "key": "image-format", "label": "Image format", "type": "string", "help": "png, jpg, jpg-q75 to jpg-q100, or webp variants (webp needs the cwebp tools installed)." },
+        { "key": "smooth-lighting", "label": "Smooth lighting", "type": "bool" },
+        { "key": "use-generated-textures", "label": "Animated water and lava textures", "type": "bool", "help": "Like the client. Off uses static textures." },
+        { "key": "correct-water-lighting", "label": "Correct water lighting", "type": "bool", "help": "Off uses the older, darker water." },
+        { "key": "transparent-leaves", "label": "Light passes through leaves", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Rendering and load",
+      "fields": [
+        { "key": "tiles-rendered-at-once", "label": "Tiles at once", "type": "int", "min": 1, "max": 64, "help": "Render threads for updates." },
+        { "key": "maxchunkspertick", "label": "Chunk loads per tick", "type": "int", "min": 1, "max": 10000, "help": "Below 90 slows rendering but lightens the main thread." },
+        { "key": "per-tick-time-limit", "label": "Main thread time per tick", "type": "int", "unit": "ms", "min": 1, "max": 1000 },
+        { "key": "update-min-tps", "label": "Pause updates below", "type": "float", "unit": "TPS", "widget": "slider", "min": 0, "max": 20, "step": 0.5 },
+        { "key": "fullrender-min-tps", "label": "Pause full renders below", "type": "float", "unit": "TPS", "widget": "slider", "min": 0, "max": 20, "step": 0.5 },
+        { "key": "updateplayerlimit", "label": "Pause updates at", "type": "int", "unit": "players", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 10000 },
+        { "key": "fullrenderplayerlimit", "label": "Pause full renders at", "type": "int", "unit": "players", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 10000 },
+        { "key": "timesliceinterval", "label": "Full render pacing", "type": "float", "unit": "s", "min": 0, "max": 60, "help": "Pause between tiles in full renders. Above 0 lowers CPU load." },
+        { "key": "enabletilehash", "label": "Skip unchanged tiles", "type": "bool" },
+        { "key": "storage.type", "label": "Storage", "type": "string", "help": "filetree (default), sqlite, mysql, mariadb or postgres. Database settings go next to it in the text editor; the server's own database is on its Database tab." }
+      ]
+    }
+  ]
+}

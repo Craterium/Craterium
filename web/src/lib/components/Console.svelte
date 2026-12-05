@@ -4,9 +4,12 @@
   import { Terminal } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
   import '@xterm/xterm/css/xterm.css';
-  import type { ServerState } from '#lib/api.ts';
+  import { post, message, type ServerState } from '#lib/api.ts';
+  import { session } from '#lib/session.svelte.ts';
   import type { InstallStep } from './InstallProgress.svelte';
   import Icon from './Icon.svelte';
+  import Modal from './Modal.svelte';
+  import CopyText from './CopyText.svelte';
 
   let {
     serverID,
@@ -20,6 +23,24 @@
   let canWrite = $state(false);
   let canCommand = $state(true);
   let history: string[] = [];
+
+  // "Share log": uploads the log to mclo.gs (or the configured service)
+  const shareHost = $derived(session.instance?.log_share ?? '');
+  let shareOpen = $state(false);
+  let sharing = $state(false);
+  let shareError = $state('');
+  let shared = $state<{ url: string; source: string; truncated: boolean } | null>(null);
+  async function share() {
+    sharing = true;
+    shareError = '';
+    try {
+      shared = await post<{ url: string; source: string; truncated: boolean }>(`/servers/${serverID}/logs/share`, {});
+    } catch (e) {
+      shareError = message(e);
+    } finally {
+      sharing = false;
+    }
+  }
   let hpos = -1;
   let ws: WebSocket | undefined;
 
@@ -146,8 +167,44 @@
     <button class="btn btn--secondary btn--sm" disabled={!connected || !canWrite || !canCommand || !input.trim()}>
       <Icon name="arrow-right" /> Send
     </button>
+    {#if shareHost && canWrite}
+      <button
+        type="button"
+        class="btn btn--ghost btn--sm"
+        title="Upload the log to {shareHost} and get a link"
+        onclick={() => ((shared = null), (shareError = ''), (shareOpen = true))}><Icon name="share" /> Share log</button
+      >
+    {/if}
   </form>
 </div>
+
+<Modal bind:open={shareOpen} title="Share the log" icon="share">
+  {#if shared}
+    <p>The log is online:</p>
+    <p class="link"><CopyText text={shared.url} /> <a class="btn btn--ghost btn--sm" href={shared.url} target="_blank" rel="noopener noreferrer"><Icon name="external-link" /> Open</a></p>
+    <p class="small muted">
+      From {shared.source === 'console' ? 'the console history' : shared.source}.{#if shared.truncated} It was too long, so only the end was uploaded.{/if}
+    </p>
+  {:else}
+    <p>
+      This uploads the server's log (<code>logs/latest.log</code>, or the console history) to <strong>{shareHost}</strong> and gives you a link to paste in a support
+      chat.
+    </p>
+    <p class="small muted">
+      Anyone with the link can read it{shareHost === 'mclo.gs' ? ' for 90 days' : ''}. IP addresses are removed before the upload, but check what else your log
+      shows (player names, plugin output, file paths).
+    </p>
+    {#if shareError}<p class="error" role="alert"><Icon name="alert" /> {shareError}</p>{/if}
+  {/if}
+  {#snippet actions()}
+    {#if shared}
+      <button type="button" class="btn btn--primary" onclick={() => (shareOpen = false)}>Done</button>
+    {:else}
+      <button type="button" class="btn btn--ghost" onclick={() => (shareOpen = false)}>Cancel</button>
+      <button type="button" class="btn btn--primary" onclick={share} disabled={sharing}><Icon name="upload" /> {sharing ? 'Uploading…' : 'Upload'}</button>
+    {/if}
+  {/snippet}
+</Modal>
 
 <style>
   .console {
@@ -195,6 +252,12 @@
   .cmd input:focus {
     border-color: var(--crt-accent);
     background: var(--crt-surface-1);
+  }
+  .link {
+    display: flex;
+    align-items: center;
+    gap: var(--crt-space-2);
+    flex-wrap: wrap;
   }
   .offline .term {
     opacity: 0.6;

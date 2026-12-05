@@ -12,6 +12,7 @@
   let idle = $state(30);
   let motd = $state('');
   let opLogs = $state(true);
+  let mark = $state(true);
   let busy = $state(false);
   let saved = $state(false);
   let error = $state('');
@@ -24,10 +25,11 @@
     idle = server.idle_minutes;
     motd = server.offline_motd;
     opLogs = server.limbo_op_logs;
+    mark = server.limbo_watermark;
   });
 
   const proxyOff = $derived(server.players < 0);
-  const dirty = $derived(sleep !== server.sleep || wake !== server.wake_mode || idle !== server.idle_minutes || motd !== server.offline_motd || opLogs !== server.limbo_op_logs);
+  const dirty = $derived(sleep !== server.sleep || wake !== server.wake_mode || idle !== server.idle_minutes || motd !== server.offline_motd || opLogs !== server.limbo_op_logs || mark !== server.limbo_watermark);
   const defaultMotd = $derived(sleep ? `&7${server.name} is sleeping.\n&aJoin to wake it up.` : `&c${server.name} is offline.`);
 
   const modes: { id: WakeMode; label: string; text: string }[] = [
@@ -45,7 +47,7 @@
     busy = true;
     error = '';
     try {
-      const s = await patch<Server>('/servers/' + server.id, { sleep, wake_mode: wake, idle_minutes: idle, offline_motd: motd, limbo_op_logs: opLogs });
+      const s = await patch<Server>('/servers/' + server.id, { sleep, wake_mode: wake, idle_minutes: idle, offline_motd: motd, limbo_op_logs: opLogs, limbo_watermark: mark });
       onsaved(s);
       saved = true;
       setTimeout(() => (saved = false), 2000);
@@ -67,7 +69,7 @@
     <input type="checkbox" role="switch" bind:checked={sleep} />
     <span>
       <strong>Stop when nobody plays, start when someone joins</strong>
-      <span class="hint block">Saves memory and CPU for servers that are empty most of the time.</span>
+      <span class="hint block">Saves memory and CPU for servers that are empty most of the time. With the whitelist on, only whitelisted players and operators can wake the server.</span>
     </span>
   </label>
 
@@ -101,6 +103,13 @@
           >Operators (level 4 in <code>ops.json</code>) waiting in the limbo see the start-up log in chat. The limbo first checks their Minecraft account with
           Mojang, so someone using an op's name sees nothing. Only for online-mode servers.</span
         >
+      </span>
+    </label>
+    <label class="toggle" class:off={wake !== 'limbo'}>
+      <input type="checkbox" role="switch" bind:checked={mark} disabled={wake !== 'limbo'} />
+      <span>
+        <strong>Show "craterium.app" in the limbo</strong>
+        <span class="hint block">A small line in the tab list and the waiting dialog.</span>
       </span>
     </label>
   </fieldset>

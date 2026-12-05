@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -363,6 +364,7 @@ func TestWakeKickAndLimboFallback(t *testing.T) {
 	addr, _ := startProxy(t, dir, fakeBans{})
 	c := dial(t, addr)
 	c.Write(Handshake{Protocol: 773, Host: "k.example.com", Port: 25565, Intent: IntentLogin}.Encode())
+	c.Write(loginStart("Alex"))
 	if msg := readLoginDisconnect(t, c); !strings.Contains(msg, "starting up") {
 		t.Errorf("kick: %q", msg)
 	}
@@ -376,9 +378,12 @@ func TestWakeKickAndLimboFallback(t *testing.T) {
 	}}
 	addr2, p2 := startProxy(t, dir2, fakeBans{})
 	called := make(chan struct{}, 1)
-	p2.Limbo = func(context.Context, net.Conn, *bufio.Reader, Handshake, Target, <-chan error) { called <- struct{}{} }
+	p2.Limbo = func(context.Context, net.Conn, *bufio.Reader, Handshake, Target, func() <-chan error, WakeCheck) {
+		called <- struct{}{}
+	}
 	c2 := dial(t, addr2)
 	c2.Write(Handshake{Protocol: 765, Host: "l.example.com", Port: 25565, Intent: IntentLogin}.Encode())
+	c2.Write(loginStart("Alex"))
 	select {
 	case <-called:
 		t.Fatal("limbo used for a 1.20.4 client")
@@ -386,10 +391,86 @@ func TestWakeKickAndLimboFallback(t *testing.T) {
 	}
 	c3 := dial(t, addr2)
 	c3.Write(Handshake{Protocol: 773, Host: "l.example.com", Port: 25565, Intent: IntentLogin}.Encode())
+	c3.Write(loginStart("Alex"))
 	select {
 	case <-called:
 	case <-time.After(2 * time.Second):
 		t.Fatal("limbo not used for a 1.21.10 client")
+	}
+}
+
+type fakeAccess struct {
+	on, online bool
+	names      []string
+}
+
+func (a fakeAccess) Whitelist(context.Context) (bool, bool, error) { return a.on, a.online, nil }
+
+func (a fakeAccess) Allowed(_ context.Context, name string, _ [16]byte, _ bool) (bool, error) {
+	return slices.Contains(a.names, name), nil
+}
+
+func TestWakeNeedsWhitelist(t *testing.T) {
+	be := newBackend(t)
+	acc := fakeAccess{on: true, online: true, names: []string{"Alex"}}
+	dir := &fakeDir{targets: map[string]*Target{
+		"a.example.com": {ServerID: "s1", Name: "A", Addr: be.ln.Addr().String(), State: "stopped", Installed: true, Sleep: true, WakeMode: "hold", Access: acc},
+	}}
+	dir.onStart = func(*Target) { dir.set("s1", func(t *Target) { t.State = StateRunning }) }
+	addr, p := startProxy(t, dir, fakeBans{})
+
+	// not on the whitelist: refused, the server stays asleep
+	c := dial(t, addr)
+	c.Write(Handshake{Protocol: 773, Host: "a.example.com", Port: 25565, Intent: IntentLogin}.Encode())
+	c.Write(loginStart("Mallory"))
+	if msg := readLoginDisconnect(t, c); !strings.Contains(msg, "whitelist") {
+		t.Errorf("refusal: %q", msg)
+	}
+	if len(dir.starts) != 0 {
+		t.Fatalf("server woken by a player not on the whitelist: %v", dir.starts)
+	}
+
+	// on it: woken and forwarded, Login Start passed on once
+	c = dial(t, addr)
+	c.Write(Handshake{Protocol: 773, Host: "a.example.com", Port: 25565, Intent: IntentLogin}.Encode())
+	c.Write(loginStart("Alex"))
+	c.Write([]byte("END"))
+	select {
+	case got := <-be.got:
+		if bytes.Count(got, []byte("Alex")) != 1 {
+			t.Fatalf("login not forwarded once: %q", got)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("whitelisted player was not forwarded")
+	}
+
+	// limbo on an online-mode server: the limbo verifies the account, the
+	// proxy neither refuses nor starts by name
+	dir.set("s1", func(t *Target) { t.State = "stopped"; t.WakeMode = "limbo" })
+	dir.starts = nil
+	got := make(chan WakeCheck, 1)
+	p.Limbo = func(_ context.Context, _ net.Conn, br *bufio.Reader, _ Handshake, _ Target, _ func() <-chan error, check WakeCheck) {
+		if pkt, err := ReadPacket(br, MaxLoginStart); err != nil || pkt.ID != 0 {
+			t.Errorf("limbo did not get Login Start: %v", err)
+		}
+		got <- check
+	}
+	c = dial(t, addr)
+	c.Write(Handshake{Protocol: 773, Host: "a.example.com", Port: 25565, Intent: IntentLogin}.Encode())
+	c.Write(loginStart("Mallory"))
+	select {
+	case check := <-got:
+		if check == nil {
+			t.Fatal("limbo got no wake check")
+		}
+		if ok, _ := check(context.Background(), "Mallory", [16]byte{1}); ok {
+			t.Error("check allowed Mallory")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("limbo not used")
+	}
+	if len(dir.starts) != 0 {
+		t.Fatalf("limbo mode started the server before the check: %v", dir.starts)
 	}
 }
 

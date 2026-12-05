@@ -10,12 +10,16 @@
     readonly = false,
     onsave,
     label = 'File contents',
+    fontSize = 13,
+    wrap = false,
   }: {
     value?: string;
     language?: string;
     readonly?: boolean;
     onsave?: () => void;
     label?: string;
+    fontSize?: number;
+    wrap?: boolean;
   } = $props();
 
   let host = $state<HTMLDivElement>();
@@ -37,15 +41,15 @@
           theme: 'craterium',
           automaticLayout: true,
           fontFamily: '"Fragment Mono", ui-monospace, monospace',
-          fontSize: 13,
-          lineHeight: 20,
+          fontSize,
+          lineHeight: Math.round(fontSize * 1.55),
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
           renderLineHighlight: 'line',
           tabSize: 2,
           insertSpaces: true,
           detectIndentation: true,
-          wordWrap: 'off',
+          wordWrap: wrap ? 'on' : 'off',
           ariaLabel: label,
           padding: { top: 8, bottom: 8 },
           fixedOverflowWidgets: true,
@@ -73,8 +77,11 @@
       applying = false;
     }
   });
+  // read the props before the editor check: `editor?.` would skip reading
+  // them while Monaco loads, and the effect would never run again
   $effect(() => {
-    editor?.updateOptions({ readOnly: readonly });
+    const opts = { readOnly: readonly, fontSize, lineHeight: Math.round(fontSize * 1.55), wordWrap: (wrap ? 'on' : 'off') as 'on' | 'off' };
+    if (ready) editor?.updateOptions(opts);
   });
 </script>
 

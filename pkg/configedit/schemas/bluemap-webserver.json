@@ -1,0 +1,21 @@
+{
+  "id": "bluemap-webserver",
+  "file": "plugins/BlueMap/webserver.conf",
+  "also": ["config/bluemap/webserver.conf"],
+  "format": "hocon",
+  "title": "BlueMap web server",
+  "description": "The built-in web server that serves the map. Restart the server after changing it.",
+  "kinds": ["server", "hybrid", "loader"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Web server",
+      "fields": [
+        { "key": "enabled", "label": "Web server", "type": "bool", "help": "Turn off only when another web server serves the map files." },
+        { "key": "port", "label": "Port", "type": "int", "widget": "port", "min": 1, "max": 65535, "help": "Players can only reach the map once this port is added to this server under Settings, Extra ports (TCP). Then open http://<server address>:<port>." },
+        { "key": "sse-enabled", "label": "Live updates", "type": "bool", "help": "Pushes player positions and map changes to open browsers." },
+        { "key": "webroot", "label": "Web folder", "type": "string" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "id": "viaversion",
+  "file": "plugins/ViaVersion/config.yml",
+  "also": ["plugins/viaversion/config.yml"],
+  "format": "yaml",
+  "title": "ViaVersion",
+  "description": "Lets newer clients join. Version blocking lists (block-versions) and the settings for very old server versions are under Other settings.",
+  "kinds": ["server", "hybrid", "proxy"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "General",
+      "fields": [
+        { "key": "block-disconnect-msg", "label": "Blocked version message", "type": "string", "wide": true, "help": "Shown to clients whose version is listed in block-versions." },
+        { "key": "reload-disconnect-msg", "label": "Reload message", "type": "string", "wide": true },
+        { "key": "send-supported-versions", "label": "Send supported versions in pings", "type": "bool" },
+        { "key": "check-for-updates", "label": "Check for updates", "type": "bool" },
+        { "key": "migrate-default-config-changes", "label": "Follow new defaults", "type": "bool", "help": "Options you never changed take ViaVersion's new defaults after an update." },
+        { "key": "logging.log-blocked-joins", "label": "Log blocked joins", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Packet limiter",
+      "fields": [
+        { "key": "packet-limiter.enabled", "label": "Packet limiter", "type": "bool", "help": "Kicks clients that flood the server. Normal clients send about 20 to 90 packets per second." },
+        { "key": "packet-limiter.max-per-second", "label": "Max packets per second", "type": "int", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 100000 },
+        { "key": "packet-limiter.sustained-max-per-second", "label": "Sustained max per second", "type": "int", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 100000, "help": "A client over this rate for the threshold's number of seconds within the period is kicked." },
+        { "key": "packet-limiter.sustained-period-seconds", "label": "Sustained period", "type": "int", "widget": "duration", "unit": "s", "min": 1, "max": 600 },
+        { "key": "packet-limiter.sustained-threshold", "label": "Seconds over the limit", "type": "int", "unit": "s", "min": 1, "max": 600 },
+        { "key": "packet-limiter.max-per-second-kick-message", "label": "Kick message", "type": "string", "wide": true },
+        { "key": "packet-size-limiter.enabled", "label": "Packet size limiter", "type": "bool" },
+        { "key": "packet-size-limiter.max-per-second", "label": "Max kilobytes per second", "type": "int", "unit": "KB", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 1000000 }
+      ]
+    },
+    {
+      "title": "Newer clients",
+      "fields": [
+        { "key": "forced-use-1_17-resource-pack", "label": "Force the resource pack", "type": "bool", "help": "1.17+ clients that decline the server resource pack are disconnected." },
+        { "key": "resource-pack-1_17-prompt", "label": "Resource pack prompt", "type": "string", "wide": true },
+        { "key": "hide-scoreboard-numbers", "label": "Hide sidebar numbers", "type": "bool", "help": "For 1.20.3+ clients on older servers." },
+        { "key": "enforce-secure-chat", "label": "Report secure chat", "type": "bool", "help": "Value sent to 1.19+ clients when ViaVersion cannot read it. Leave off on servers running 1.19 or newer." },
+        { "key": "use-1_15-instant-respawn", "label": "Instant respawn", "type": "bool", "help": "1.15+ clients skip the death screen." },
+        { "key": "serverside-blockconnections", "label": "Server-side block connections", "type": "bool", "help": "Fences, panes and walls connect correctly for 1.13+ clients on older servers." }
+      ]
+    },
+    {
+      "title": "1.9+ clients on 1.8 servers",
+      "fields": [
+        { "key": "prevent-collision", "label": "Prevent player collisions", "type": "bool" },
+        { "key": "auto-team", "label": "Put players in a team for that", "type": "bool" },
+        { "key": "shield-blocking", "label": "Shield blocking", "type": "bool", "help": "1.9+ players block with a shield, like sword blocking on 1.8." },
+        { "key": "use-new-deathmessages", "label": "New death screen messages", "type": "bool" },
+        { "key": "bossbar-anti-flicker", "label": "Boss bar anti-flicker", "type": "bool", "help": "Keeps boss bars at 100%." },
+        { "key": "left-handed-handling", "label": "Left-handed players", "type": "bool" }
+      ]
+    }
+  ]
+}

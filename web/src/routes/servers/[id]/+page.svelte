@@ -10,6 +10,8 @@
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import Console from '#lib/components/Console.svelte';
+  import Chat from '#lib/components/Chat.svelte';
+  import { hasChat } from '#lib/chat.ts';
   import PowerButtons from '#lib/components/PowerButtons.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import InstallProgress, { type InstallStep } from '#lib/components/InstallProgress.svelte';
@@ -21,6 +23,7 @@
   import BedrockSettings from '#lib/components/BedrockSettings.svelte';
   import RuntimeSettings from '#lib/components/RuntimeSettings.svelte';
   import ExtraPorts from '#lib/components/ExtraPorts.svelte';
+  import JavaFlags from '#lib/components/JavaFlags.svelte';
   import RamSlider from '#lib/components/RamSlider.svelte';
   import CopyText from '#lib/components/CopyText.svelte';
   import Players from '#lib/components/Players.svelte';
@@ -32,12 +35,14 @@
   import PlayersTab from '#lib/components/PlayersTab.svelte';
   import DatabaseTab from '#lib/components/DatabaseTab.svelte';
   import AccessSettings from '#lib/components/AccessSettings.svelte';
+  import DiskQuota from '#lib/components/DiskQuota.svelte';
+  import { usageLabel } from '#lib/quota.ts';
   import { has } from '#lib/access.ts';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'players' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
+  type Tab = 'console' | 'chat' | 'players' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
   let tab = $state<Tab>('console');
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
@@ -186,6 +191,9 @@
     <button role="tab" aria-selected={tab === 'console'} class:on={tab === 'console'} onclick={() => (tab = 'console')}>
       <Icon name="console" /> Console
     </button>
+    {#if hasChat(server)}
+      <button role="tab" aria-selected={tab === 'chat'} class:on={tab === 'chat'} onclick={() => (tab = 'chat')}><Icon name="chat" /> Chat</button>
+    {/if}
     {#if hasFiles}
       <button role="tab" aria-selected={tab === 'players'} class:on={tab === 'players'} onclick={() => (tab = 'players')}><Icon name="users" /> Players</button>
     {/if}
@@ -228,7 +236,7 @@
   </div>
 
   <div class="cols" class:wide>
-    <div class="main" class:fixed={tab === 'console'} class:fill={tab === 'files'}>
+    <div class="main" class:fixed={tab === 'console' || tab === 'chat'} class:fill={tab === 'files'}>
       {#if tab === 'console'}
         {#if installView}
           <InstallProgress
@@ -263,6 +271,8 @@
         <div class="console-wrap" class:hidden={installView && !showLog} class:short={installView}>
           <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
         </div>
+      {:else if tab === 'chat'}
+        <Chat serverID={server.id} />
       {:else if tab === 'players'}
         <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} rights={server.rights} bedrock={server.bedrock} />
       {:else if tab === 'files'}
@@ -327,7 +337,9 @@
         </form>
 
         {#if session.isAdmin}<RuntimeSettings {server} hasDocker={!!node?.info.docker?.available} cpus={node?.info.cpus} onsaved={(s) => (server = s)} />{/if}
+        {#if session.isAdmin}<JavaFlags {server} onsaved={(s) => (server = s)} />{/if}
         {#if session.isAdmin}<ExtraPorts {server} onsaved={(s) => (server = s)} />{/if}
+        {#if server.install_state === 'installed'}<DiskQuota {server} onsaved={(s) => (server = s)} />{/if}
 
         {#if server.kind !== 'proxy'}
           <SleepSettings {server} onsaved={(s) => (server = s)} />
@@ -386,6 +398,12 @@
         <dd>
           {server.runtime === 'native' ? 'Native Java' : 'Docker'}{server.runtime === 'docker' && server.cpu_limit > 0 ? `, ${server.cpu_limit} CPUs` : ''}
         </dd>
+        {#if server.disk && (server.disk.used_bytes >= 0 || server.disk.quota_bytes > 0)}
+          <dt>Disk</dt>
+          <dd class:disk-warn={server.disk.state === 'warning'} class:disk-over={server.disk.state === 'over'}>
+            {usageLabel(server.disk)}{server.disk.state === 'over' ? ' (over the quota)' : ''}
+          </dd>
+        {/if}
         <dt>Internal port</dt>
         <dd>{server.port}</dd>
         {#if server.extra_ports?.length}
@@ -456,6 +474,12 @@
 {/if}
 
 <style>
+  .disk-warn {
+    color: var(--crt-status-warning);
+  }
+  .disk-over {
+    color: var(--crt-status-error);
+  }
   .crumb a {
     color: var(--crt-text-2);
   }

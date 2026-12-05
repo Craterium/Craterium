@@ -1,0 +1,113 @@
+{
+  "id": "essentials",
+  "file": "plugins/Essentials/config.yml",
+  "format": "yaml",
+  "title": "EssentialsX",
+  "description": "Teleports, homes, spawn, AFK, economy and chat. Most changes apply after /essentials reload or a restart. Kits are in kits.yml.",
+  "kinds": ["server", "hybrid"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Teleporting",
+      "fields": [
+        { "key": "teleport-cooldown", "label": "Cooldown between teleports", "type": "int", "widget": "duration", "unit": "s", "options": [{ "value": "0", "label": "None" }], "min": 0, "max": 86400, "help": "Time players must wait between /home, /tp, /warp and the like." },
+        { "key": "teleport-delay", "label": "Warm-up before teleporting", "type": "int", "widget": "duration", "unit": "s", "options": [{ "value": "0", "label": "None" }], "min": 0, "max": 600, "help": "Moving or getting hit during the warm-up cancels the teleport. Stops players from escaping fights." },
+        { "key": "teleport-invulnerability", "label": "Protection after teleporting", "type": "int", "widget": "duration", "unit": "s", "options": [{ "value": "0", "label": "None" }], "min": 0, "max": 600, "help": "Players cannot be hurt by, or hurt, other players for this long after a command teleport." },
+        { "key": "tpa-accept-cancellation", "label": "/tpa requests expire after", "type": "int", "widget": "duration", "unit": "s", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 86400 },
+        { "key": "tpa-max-requests", "label": "Pending /tpa requests per player", "type": "int", "min": 1, "max": 100 },
+        { "key": "teleport-safety", "label": "Safe teleports", "type": "bool", "help": "Move players to the nearest safe spot when the destination is unsafe. Off cancels such teleports." },
+        { "key": "teleport-to-center", "label": "Teleport to block centers", "type": "bool" },
+        { "key": "teleport-passenger-dismount", "label": "Dismount passengers", "type": "bool", "help": "Drop anything riding the player before a teleport instead of cancelling it." },
+        { "key": "world-teleport-permissions", "label": "Per-world teleport permissions", "type": "bool", "help": "Teleporting into a world needs essentials.worlds.<world>." },
+        { "key": "per-warp-permission", "label": "Per-warp permissions", "type": "bool", "help": "Each warp needs essentials.warps.<name>." }
+      ]
+    },
+    {
+      "title": "Homes",
+      "fields": [
+        { "key": "sethome-multiple.default", "label": "Homes per player", "type": "int", "widget": "slider", "unit": "homes", "min": 1, "max": 1000, "slider_max": 50, "help": "For players with essentials.sethome.multiple. More ranks (vip, staff) are listed under Other settings and need essentials.sethome.multiple.<rank>." },
+        { "key": "spawn-if-no-home", "label": "/home without homes goes to spawn", "type": "bool" },
+        { "key": "confirm-home-overwrite", "label": "Confirm overwriting a home", "type": "bool" },
+        { "key": "world-home-permissions", "label": "Per-world home permissions", "type": "bool", "help": "Homes in a world need essentials.worlds.<world>." },
+        { "key": "compass-towards-home-perm", "label": "Compass home needs permission", "type": "bool", "help": "Off: every compass points to the player's first home. On: only for players with essentials.home.compass." }
+      ]
+    },
+    {
+      "title": "Spawn and respawn",
+      "fields": [
+        { "key": "spawn-on-join", "label": "Spawn on every join", "type": "bool", "help": "Teleport players to their spawnpoint each time they join, not only the first time." },
+        { "key": "respawn-at-home", "label": "Respawn at home", "type": "bool", "help": "After death, respawn at the first home or bed instead of the spawnpoint." },
+        { "key": "respawn-at-home-bed", "label": "Prefer the bed", "type": "bool", "help": "With respawn at home: use the bed before the first home." },
+        { "key": "respawn-at-anchor", "label": "Respect respawn anchors", "type": "bool" },
+        { "key": "random-spawn-location", "label": "Random first spawn", "type": "string", "help": "A /settpr location name (see tpr.yml), or none." },
+        { "key": "random-respawn-location", "label": "Random respawn", "type": "string", "help": "A /settpr location name, or none." }
+      ]
+    },
+    {
+      "title": "New players",
+      "fields": [
+        { "key": "newbies.announce-format", "label": "First join announcement", "type": "string", "wide": true, "help": "& color codes, {DISPLAYNAME} is the player. Empty turns it off." },
+        { "key": "newbies.spawnpoint", "label": "First spawn", "type": "string", "help": "A spawn set with /setspawn <name>, or none for the world spawn." },
+        { "key": "newbies.kit", "label": "Starter kit", "type": "string", "help": "Kit from kits.yml given on the first join, ignoring cost and cooldown. Empty for none." },
+        { "key": "custom-join-message", "label": "Join message", "type": "string", "wide": true, "help": "Replaces the vanilla message: {PLAYER}, {USERNAME}, {ONLINE}, {UNIQUE} and more. none keeps vanilla, an empty text hides it." },
+        { "key": "custom-quit-message", "label": "Quit message", "type": "string", "wide": true, "help": "none keeps vanilla, an empty text hides it." },
+        { "key": "hide-join-quit-messages-above", "label": "Hide join messages above", "type": "int", "unit": "players", "options": [{ "value": "-1", "label": "Never" }], "min": -1, "max": 10000, "help": "On busy servers, no join and quit messages once this many players are online." }
+      ]
+    },
+    {
+      "title": "AFK",
+      "fields": [
+        { "key": "auto-afk", "label": "Mark AFK after", "type": "int", "widget": "duration", "unit": "s", "options": [{ "value": "-1", "label": "Never" }], "min": -1, "max": 86400, "help": "Needs the essentials.afk.auto permission." },
+        { "key": "auto-afk-timeout", "label": "Kick AFK players after", "type": "int", "widget": "duration", "unit": "s", "options": [{ "value": "-1", "label": "Never" }], "min": -1, "max": 86400, "help": "Or run the afk-timeout-commands instead. essentials.afk.kickexempt is exempt." },
+        { "key": "broadcast-afk-message", "label": "Announce AFK to everyone", "type": "bool" },
+        { "key": "freeze-afk-players", "label": "Freeze AFK players", "type": "bool", "help": "AFK players cannot be pushed or hurt and must use /afk to come back." },
+        { "key": "disable-item-pickup-while-afk", "label": "No item pickup while AFK", "type": "bool" },
+        { "key": "sleep-ignores-afk-players", "label": "Night skips without AFK players", "type": "bool" },
+        { "key": "cancel-afk-on-move", "label": "Moving ends AFK", "type": "bool" },
+        { "key": "cancel-afk-on-chat", "label": "Chatting ends AFK", "type": "bool" },
+        { "key": "cancel-afk-on-interact", "label": "Interacting ends AFK", "type": "bool" },
+        { "key": "afk-list-name", "label": "Tab list name while AFK", "type": "string", "help": "e.g. &7[AFK] {USERNAME}; none keeps the normal name." }
+      ]
+    },
+    {
+      "title": "Economy",
+      "fields": [
+        { "key": "starting-balance", "label": "Starting balance", "type": "int", "min": 0, "max": 1000000000000, "help": "Money new players start with." },
+        { "key": "currency-symbol", "label": "Currency symbol", "type": "string" },
+        { "key": "currency-symbol-suffix", "label": "Symbol after the amount", "type": "bool", "help": "10€ instead of €10." },
+        { "key": "max-money", "label": "Max balance", "type": "int", "min": 0, "max": 9000000000000000, "help": "Very large numbers can cause rounding problems." },
+        { "key": "min-money", "label": "Min balance", "type": "int", "max": 0, "help": "Below 0 allows loans for players with essentials.eco.loan. 0 turns loans off." },
+        { "key": "minimum-pay-amount", "label": "Smallest /pay amount", "type": "float", "min": 0, "max": 1000000 },
+        { "key": "pay-excludes-ignore-list", "label": "No /pay from ignored players", "type": "bool" },
+        { "key": "show-zero-baltop", "label": "Show empty balances in /baltop", "type": "bool" },
+        { "key": "economy-log-enabled", "label": "Log transactions", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Chat and names",
+      "fields": [
+        { "key": "chat.format", "label": "Chat format", "type": "string", "wide": true, "help": "Needs EssentialsX Chat. {DISPLAYNAME}, {MESSAGE}, {GROUP}, {WORLD}, {PREFIX}, {SUFFIX} and & colors." },
+        { "key": "chat.radius", "label": "Local chat radius", "type": "int", "unit": "blocks", "options": [{ "value": "0", "label": "Global" }], "min": 0, "max": 100000, "help": "Needs EssentialsX Chat. Players with essentials.chat.shout reach everyone by starting the message with !." },
+        { "key": "ops-name-color", "label": "Operator name color", "type": "string", "help": "A color code 0-9 or a-f, a hex color like #613e1d, or none." },
+        { "key": "nickname-prefix", "label": "Nickname prefix", "type": "string", "help": "Put in front of nicknames so they cannot pass for real names." },
+        { "key": "max-nick-length", "label": "Max nickname length", "type": "int", "min": 1, "max": 100 },
+        { "key": "change-displayname", "label": "Nicknames change the display name", "type": "bool" },
+        { "key": "death-messages", "label": "Death messages", "type": "bool" },
+        { "key": "socialspy-messages", "label": "Social spy sees /msg", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Kits and commands",
+      "fields": [
+        { "key": "kit-auto-equip", "label": "Equip kit armor", "type": "bool", "help": "Put kit armor on instead of into the inventory." },
+        { "key": "skip-used-one-time-kits-from-kit-list", "label": "Hide used one-time kits", "type": "bool" },
+        { "key": "heal-cooldown", "label": "/heal and /feed cooldown", "type": "int", "widget": "duration", "unit": "s", "options": [{ "value": "0", "label": "None" }], "min": 0, "max": 86400 },
+        { "key": "near-radius", "label": "/near radius", "type": "int", "unit": "blocks", "min": 1, "max": 100000 },
+        { "key": "spawnmob-limit", "label": "/spawnmob limit", "type": "int", "unit": "mobs", "min": 1, "max": 1000 },
+        { "key": "max-walk-speed", "label": "Max /speed walking", "type": "float", "widget": "slider", "min": 0, "max": 1, "step": 0.1 },
+        { "key": "max-fly-speed", "label": "Max /speed flying", "type": "float", "widget": "slider", "min": 0, "max": 1, "step": 0.1 },
+        { "key": "update-check", "label": "Check for updates", "type": "bool", "help": "Uses GitHub's public API." }
+      ]
+    }
+  ]
+}

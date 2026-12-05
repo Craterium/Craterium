@@ -1,0 +1,81 @@
+{
+  "id": "luckperms",
+  "file": "plugins/LuckPerms/config.yml",
+  "also": ["plugins/luckperms/config.yml"],
+  "format": "yaml",
+  "title": "LuckPerms",
+  "description": "Storage, syncing between servers and how permissions are calculated. Groups and users are managed with /lp or the web editor, not here. Restart after changing storage.",
+  "kinds": ["server", "hybrid", "proxy"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "General",
+      "fields": [
+        { "key": "server", "label": "Server name", "type": "string", "help": "Adds a server context for server-specific permissions. global ignores it. Give each server on a network its own name." },
+        { "key": "log-notify", "label": "Notify about changes", "type": "bool", "help": "Tell players with luckperms.log.notify when permissions change." },
+        { "key": "temporary-add-behaviour", "label": "Re-adding a temporary permission", "type": "enum", "options": [{ "value": "deny", "label": "Fail" }, { "value": "accumulate", "label": "Add the durations" }, { "value": "replace", "label": "Use the later expiry" }] },
+        { "key": "primary-group-calculation", "label": "Primary group", "type": "enum", "options": [{ "value": "parents-by-weight", "label": "Heaviest parent group" }, { "value": "all-parents-by-weight", "label": "Heaviest group, inherited ones too" }, { "value": "stored", "label": "As stored" }] },
+        { "key": "auto-install-translations", "label": "Download translations", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Storage",
+      "fields": [
+        { "key": "storage-method", "label": "Storage method", "type": "string", "help": "h2 (default) or sqlite for one server; mariadb, mysql, postgresql or mongodb to share permissions across a network; yaml, json, hocon or toml for hand-editable files (add -combined for one file)." },
+        { "key": "data.address", "label": "Database address", "type": "string", "help": "host or host:port. For the server's own Craterium database, use the address and credentials from its Database tab." },
+        { "key": "data.database", "label": "Database name", "type": "string" },
+        { "key": "data.username", "label": "Database user", "type": "string" },
+        { "key": "data.password", "label": "Database password", "type": "string", "widget": "secret" },
+        { "key": "data.table-prefix", "label": "Table prefix", "type": "string", "help": "Different prefixes keep several servers apart in one database." },
+        { "key": "data.pool-settings.maximum-pool-size", "label": "Max connections", "type": "int", "min": 1, "max": 100 },
+        { "key": "data.pool-settings.minimum-idle", "label": "Idle connections", "type": "int", "min": 0, "max": 100 },
+        { "key": "data.pool-settings.connection-timeout", "label": "Connection timeout", "type": "int", "widget": "duration", "unit": "ms", "min": 250, "max": 600000 }
+      ]
+    },
+    {
+      "title": "Syncing between servers",
+      "fields": [
+        { "key": "messaging-service", "label": "Messaging service", "type": "string", "help": "auto, sql, pluginmsg (through the proxy, LuckPerms on every server and the proxy), redis, rabbitmq, nats or notsql. Pushes changes to the other servers at once." },
+        { "key": "sync-minutes", "label": "Reload data every", "type": "int", "widget": "duration", "unit": "min", "options": [{ "value": "-1", "label": "Never" }], "min": -1, "max": 10080, "help": "For shared storage without a messaging service, e.g. 3." },
+        { "key": "auto-push-updates", "label": "Push changes automatically", "type": "bool" },
+        { "key": "push-log-entries", "label": "Push log entries", "type": "bool" },
+        { "key": "watch-files", "label": "Watch storage files", "type": "bool", "help": "Reload when the YAML or JSON storage files are edited by hand." },
+        { "key": "redis.enabled", "label": "Redis", "type": "bool" },
+        { "key": "redis.address", "label": "Redis address", "type": "string" },
+        { "key": "redis.password", "label": "Redis password", "type": "string", "widget": "secret" }
+      ]
+    },
+    {
+      "title": "Permission calculation",
+      "fields": [
+        { "key": "include-global", "label": "Include global permissions", "type": "bool", "help": "Off: only permissions set for this server's name apply here." },
+        { "key": "apply-wildcards", "label": "Wildcards", "type": "bool", "help": "plugin.* grants every permission of a plugin." },
+        { "key": "apply-regex", "label": "Regex permissions", "type": "bool" },
+        { "key": "apply-shorthand", "label": "Shorthand permissions", "type": "bool", "help": "e.g. plugin.(a|b).use" },
+        { "key": "apply-bukkit-child-permissions", "label": "Bukkit child permissions", "type": "bool" },
+        { "key": "apply-bukkit-default-permissions", "label": "Bukkit default permissions", "type": "bool", "help": "Permissions that plugins give everyone (or operators) by default." },
+        { "key": "argument-based-command-permissions", "label": "Per-argument /lp permissions", "type": "bool" },
+        { "key": "require-sender-group-membership-to-modify", "label": "Edit only own groups", "type": "bool", "help": "Staff can edit a group, or add people to it, only if they are in it. The web editor ignores this." }
+      ]
+    },
+    {
+      "title": "Operators",
+      "fields": [
+        { "key": "enable-ops", "label": "Server operators", "type": "bool", "help": "Off de-ops everyone and disables /op. Spawn protection needs at least one operator." },
+        { "key": "auto-op", "label": "Op by permission", "type": "bool", "help": "Players with luckperms.autoop become operators, everyone else is de-opped." },
+        { "key": "commands-allow-op", "label": "Operators may use /lp", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Commands",
+      "fields": [
+        { "key": "commands-read-only-mode.players", "label": "Read-only /lp for players", "type": "bool" },
+        { "key": "commands-read-only-mode.console", "label": "Read-only /lp for the console", "type": "bool" },
+        { "key": "disable-luckperms-commands.players", "label": "Disable /lp for players", "type": "bool" },
+        { "key": "resolve-command-selectors", "label": "Resolve @p and @a", "type": "bool" },
+        { "key": "allow-invalid-usernames", "label": "Allow invalid usernames", "type": "bool", "help": "Allow names with characters other than letters, digits and _ (still 16 at most)." },
+        { "key": "vault-group-use-displaynames", "label": "Vault uses group display names", "type": "bool" }
+      ]
+    }
+  ]
+}

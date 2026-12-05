@@ -6,17 +6,18 @@ import { CODE_RIGHTS, PRESETS, RIGHTS, has, normalize, presetOf } from '../src/l
 test('the rights list matches the server (internal/store/access.go)', () => {
   assert.deepEqual(
     RIGHTS.map((r) => r.id),
-    ['view', 'console', 'power', 'files.read', 'files.write', 'config', 'players', 'plugins', 'backups', 'schedules', 'settings', 'sftp', 'database'],
+    ['view', 'console', 'chat', 'power', 'files.read', 'files.write', 'config', 'players', 'plugins', 'backups', 'schedules', 'settings', 'sftp', 'database'],
   );
   assert.deepEqual(CODE_RIGHTS, ['files.write', 'plugins', 'sftp']);
 });
 
 test('presets build on each other', () => {
   const [mod, op, man] = PRESETS;
-  assert.deepEqual(normalize(mod.rights), ['view', 'console', 'players']);
-  assert.deepEqual(normalize(op.rights), ['view', 'console', 'power', 'files.read', 'config', 'players', 'backups', 'schedules']);
+  assert.deepEqual(normalize(mod.rights), ['view', 'console', 'chat', 'players']);
+  assert.deepEqual(normalize(op.rights), ['view', 'console', 'chat', 'power', 'files.read', 'config', 'players', 'backups', 'schedules']);
   assert.deepEqual(normalize(man.rights), normalize(RIGHTS.map((r) => r.id)));
-  assert.equal(presetOf(['players', 'console', 'view']), 'Moderator');
+  assert.equal(presetOf(['players', 'chat', 'console', 'view']), 'Moderator');
+  assert.equal(presetOf(['players', 'console', 'view']), '');
   assert.equal(presetOf(['console', 'view']), '');
 });
 

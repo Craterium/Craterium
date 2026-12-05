@@ -41,39 +41,74 @@ func archiveKind(name string) string {
 // Extract unpacks an archive into dest (a folder). Entries are written through
 // os.Root, so "zip slip" paths cannot escape; symlinks and devices are skipped.
 func Extract(root *os.Root, archive, dest string) (int, error) {
+	n, _, err := ExtractLimit(root, archive, dest, 0)
+	return n, err
+}
+
+// LimitError: a write would add more bytes than allowed (a server's disk
+// quota). Extract and Compress return it before anything stays on disk.
+type LimitError struct {
+	What  string // "the archive unpacks to", "the zip would be more than"
+	Size  int64  // at least this many bytes
+	Limit int64
+}
+
+func (e *LimitError) Error() string {
+	return fmt.Sprintf("%s %s, more than the %s left in this server's disk quota", e.What, humanSize(e.Size), humanSize(max(e.Limit, 0)))
+}
+
+// ExtractLimit is Extract writing at most limit bytes of file content (0:
+// only the built-in 64 GB bound). The archive is measured first (a zip's
+// directory, or one pass over a tar's headers), so an archive that does not
+// fit is refused with a *LimitError before anything is written. It returns
+// the files and the bytes written.
+func ExtractLimit(root *os.Root, archive, dest string, limit int64) (int, int64, error) {
 	archive, err := cleanNonRoot(archive)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	dest, err = Clean(dest)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	kind := archiveKind(archive)
 	if kind == "" {
-		return 0, errors.New("unsupported archive; use .zip, .tar, .tar.gz or .tar.zst")
+		return 0, 0, errors.New("unsupported archive; use .zip, .tar, .tar.gz or .tar.zst")
 	}
 	f, err := root.Open(archive)
 	if err != nil {
-		return 0, mapErr(err)
+		return 0, 0, mapErr(err)
 	}
 	defer f.Close()
 
-	w := &extractor{root: root, dest: dest}
-	switch kind {
-	case "zip":
+	w := &extractor{root: root, dest: dest, max: maxExtractBytes}
+	if limit > 0 && limit < w.max {
+		w.max = limit
+	}
+	if kind == "zip" {
 		fi, err := f.Stat()
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		zr, err := zip.NewReader(f, fi.Size())
 		if err != nil {
-			return 0, fmt.Errorf("read zip: %w", err)
+			return 0, 0, fmt.Errorf("read zip: %w", err)
+		}
+		if limit > 0 {
+			var total uint64
+			for _, zf := range zr.File {
+				if zf.Mode().IsRegular() {
+					total += zf.UncompressedSize64
+				}
+			}
+			if total > uint64(limit) {
+				return 0, 0, &LimitError{What: "the archive unpacks to", Size: int64(min(total, 1<<62)), Limit: limit}
+			}
 		}
 		for _, zf := range zr.File {
 			if zf.FileInfo().IsDir() {
 				if err := w.dir(zf.Name); err != nil {
-					return w.n, err
+					return w.n, w.bytes, err
 				}
 				continue
 			}
@@ -82,32 +117,94 @@ func Extract(root *os.Root, archive, dest string) (int, error) {
 			}
 			rc, err := zf.Open()
 			if err != nil {
-				return w.n, err
+				return w.n, w.bytes, err
 			}
 			err = w.file(zf.Name, rc, zf.Mode())
 			rc.Close()
 			if err != nil {
-				return w.n, err
+				return w.n, w.bytes, err
 			}
 		}
-		return w.n, nil
+		return w.n, w.bytes, nil
+	}
+	if limit > 0 {
+		// a tar has no directory: read its headers once (decompressing it)
+		total, err := tarSize(f, kind)
+		if err != nil {
+			return 0, 0, err
+		}
+		if total > limit {
+			return 0, 0, &LimitError{What: "the archive unpacks to", Size: total, Limit: limit}
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return 0, 0, err
+		}
+	}
+	r, closeR, err := tarReader(f, kind)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer closeR()
+	n, err := w.tar(r)
+	return n, w.bytes, err
+}
+
+// tarReader decompresses a tar archive of the given kind.
+func tarReader(f io.Reader, kind string) (io.Reader, func(), error) {
+	switch kind {
 	case "tgz":
 		gz, err := gzip.NewReader(f)
 		if err != nil {
-			return 0, err
+			return nil, nil, err
 		}
-		defer gz.Close()
-		return w.tar(gz)
+		return gz, func() { gz.Close() }, nil
 	case "tzst":
 		zd, err := zstd.NewReader(f)
 		if err != nil {
+			return nil, nil, err
+		}
+		return zd, zd.Close, nil
+	}
+	return f, func() {}, nil
+}
+
+// tarSize adds up the sizes of a tar's regular files.
+func tarSize(f io.Reader, kind string) (int64, error) {
+	r, closeR, err := tarReader(f, kind)
+	if err != nil {
+		return 0, err
+	}
+	defer closeR()
+	tr := tar.NewReader(r)
+	var total int64
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return total, nil
+		}
+		if err != nil {
 			return 0, err
 		}
-		defer zd.Close()
-		return w.tar(zd)
-	default:
-		return w.tar(f)
+		if h.Typeflag == tar.TypeReg && h.Size > 0 {
+			total += h.Size
+			if total > maxExtractBytes {
+				return total, nil
+			}
+		}
 	}
+}
+
+func humanSize(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 type extractor struct {
@@ -115,6 +212,7 @@ type extractor struct {
 	dest  string
 	n     int
 	bytes int64
+	max   int64 // bytes of file content at most
 }
 
 func (w *extractor) target(name string) (string, error) {
@@ -160,13 +258,18 @@ func (w *extractor) file(name string, r io.Reader, mode fs.FileMode) error {
 	if err != nil {
 		return mapErr(err)
 	}
-	n, err := io.Copy(out, io.LimitReader(r, maxExtractBytes-w.bytes+1))
+	n, err := io.Copy(out, io.LimitReader(r, w.max-w.bytes+1))
 	w.bytes += n
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
-	if err == nil && w.bytes > maxExtractBytes {
-		err = errors.New("archive unpacks to more than 64 GB")
+	if err == nil && w.bytes > w.max {
+		if w.max < maxExtractBytes {
+			// the sizes measured before were wrong (a zip's directory can lie)
+			err = &LimitError{What: "the archive unpacks to more than", Size: w.max, Limit: w.max}
+		} else {
+			err = errors.New("archive unpacks to more than 64 GB")
+		}
 	}
 	keepOwner(w.root, t)
 	return err
@@ -255,6 +358,12 @@ func Zip(root *os.Root, paths []string, out io.Writer) error {
 
 // Compress writes a zip of paths to dest inside the root.
 func Compress(root *os.Root, paths []string, dest string) error {
+	return CompressLimit(root, paths, dest, 0)
+}
+
+// CompressLimit is Compress with the zip bounded to limit bytes (0: no
+// bound); a larger zip is removed and a *LimitError returned.
+func CompressLimit(root *os.Root, paths []string, dest string, limit int64) error {
 	dest, err := cleanNonRoot(dest)
 	if err != nil {
 		return err
@@ -270,7 +379,14 @@ func Compress(root *os.Root, paths []string, dest string) error {
 	if err != nil {
 		return mapErr(err)
 	}
-	err = Zip(root, paths, f)
+	var out io.Writer = f
+	if limit > 0 {
+		out = &limitWriter{w: f, left: limit}
+	}
+	err = Zip(root, paths, out)
+	if errors.Is(err, errLimit) {
+		err = &LimitError{What: "the zip would be more than", Size: limit, Limit: limit}
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -283,4 +399,21 @@ func Compress(root *os.Root, paths []string, dest string) error {
 	}
 	keepOwner(root, dest)
 	return nil
+}
+
+var errLimit = errors.New("write limit reached")
+
+// limitWriter fails once more than left bytes would be written.
+type limitWriter struct {
+	w    io.Writer
+	left int64
+}
+
+func (l *limitWriter) Write(b []byte) (int, error) {
+	if int64(len(b)) > l.left {
+		return 0, errLimit
+	}
+	n, err := l.w.Write(b)
+	l.left -= int64(n)
+	return n, err
 }

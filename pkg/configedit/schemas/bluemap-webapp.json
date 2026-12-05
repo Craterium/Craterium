@@ -1,0 +1,31 @@
+{
+  "id": "bluemap-webapp",
+  "file": "plugins/BlueMap/webapp.conf",
+  "also": ["config/bluemap/webapp.conf"],
+  "format": "hocon",
+  "title": "BlueMap web app",
+  "description": "How the map looks and behaves in the browser.",
+  "kinds": ["server", "hybrid", "loader"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Web app",
+      "fields": [
+        { "key": "enabled", "label": "Web app", "type": "bool" },
+        { "key": "use-cookies", "label": "Remember settings in cookies", "type": "bool" },
+        { "key": "default-to-flat-view", "label": "Start in flat view", "type": "bool" },
+        { "key": "min-zoom-distance", "label": "Closest zoom", "type": "int", "unit": "blocks", "min": 1, "max": 1000000 },
+        { "key": "max-zoom-distance", "label": "Furthest zoom", "type": "int", "unit": "blocks", "min": 1, "max": 1000000 }
+      ]
+    },
+    {
+      "title": "View distance sliders",
+      "fields": [
+        { "key": "hires-slider-default", "label": "Detailed distance (default)", "type": "int", "unit": "blocks", "min": 0, "max": 100000 },
+        { "key": "hires-slider-max", "label": "Detailed distance (max)", "type": "int", "unit": "blocks", "min": 0, "max": 100000 },
+        { "key": "lowres-slider-default", "label": "Overview distance (default)", "type": "int", "unit": "blocks", "min": 0, "max": 1000000 },
+        { "key": "lowres-slider-max", "label": "Overview distance (max)", "type": "int", "unit": "blocks", "min": 0, "max": 1000000 }
+      ]
+    }
+  ]
+}

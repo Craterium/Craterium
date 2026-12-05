@@ -29,6 +29,7 @@ import (
 	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/phpmyadmin"
 	"github.com/Craterium/Craterium/internal/players"
+	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/sftpserver"
 	"github.com/Craterium/Craterium/internal/store"
@@ -54,6 +55,7 @@ type Server struct {
 	accountLimit *auth.Limiter
 	hashSlots    chan struct{} // concurrent password checks during login
 	setupLimit   *auth.Limiter
+	chatLimit    *auth.Limiter // chat messages per user
 
 	mu        sync.Mutex
 	setupCode string
@@ -75,6 +77,8 @@ type Server struct {
 	netw    *networkState // player limits and the DNS check (network.go)
 
 	liveMetrics atomic.Pointer[LiveMetrics] // see SetServerMetrics
+	promOnce    sync.Once                   // /metrics handler, built on first use
+	promHandler http.Handler
 
 	bk    *backup.Service     // nil without a local node
 	sched *schedule.Scheduler // nil without a local node
@@ -94,6 +98,8 @@ type Server struct {
 	notifier  *notifier.Service // nil: notifications off (notifications.go)
 	notifyBus *notify.Bus
 	pma       *phpmyadmin.Service // nil without a local node (database.go)
+
+	quota *quota.Service // nil: disk quotas are not enforced (quota.go)
 
 	uploads *uploadStore // chunked uploads (uploads.go)
 }
@@ -116,6 +122,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		accountLimit: auth.NewLimiter(100, 10*time.Second),
 		hashSlots:    make(chan struct{}, 4),
 		setupLimit:   auth.NewLimiter(5, time.Minute),
+		chatLimit:    auth.NewLimiter(5, time.Second),
 		ceremonies:   newCeremonyStore(),
 		totpSetup:    &pendingTOTP{m: map[string]pendingSecret{}},
 		netw:         newNetworkState(),
@@ -163,6 +170,7 @@ func (s *Server) Handler() http.Handler {
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	r.Get("/readyz", s.readyz)
+	r.Get("/metrics", s.prometheus) // 404 unless [metrics] enabled
 	// resource packs for Minecraft clients (no sign-in; resourcepack.go)
 	r.Get("/rp/{id}/{file}", s.serveResourcePack)
 
@@ -219,7 +227,12 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers", s.listServers)
 			r.Get("/servers/{id}", s.getServer)
 			r.Get("/servers/{id}/console", s.console)
+			r.Get("/servers/{id}/chat", s.chatSocket)
+			r.With(s.need(store.RightChat)).Post("/servers/{id}/chat", s.sendChat)
+			r.With(s.need(store.RightConsole)).Post("/servers/{id}/logs/share", s.shareLog)
 			r.Get("/servers/{id}/metrics", s.serverMetrics)
+			r.Get("/servers/{id}/disk", s.getDisk)
+			r.Post("/servers/{id}/disk/refresh", s.refreshDisk)
 			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
 
 			// per-server routes check rights with s.need / s.can (access.go): the
@@ -277,6 +290,7 @@ func (s *Server) Handler() http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(s.need(store.RightBackups))
 				r.Post("/servers/{id}/backups", s.createBackup)
+				r.With(s.stagedBody).Post("/servers/{id}/backups/upload", s.uploadBackup) // also needs files.write
 				r.Put("/servers/{id}/backups/options", s.putBackupOptions)
 				r.Get("/servers/{id}/backups/{backup}/download", s.downloadBackup)
 				r.Post("/servers/{id}/backups/{backup}/restore", s.restoreBackup)
@@ -471,8 +485,10 @@ func (s *Server) instance(w http.ResponseWriter, r *http.Request) {
 		// the address passkeys are bound to; the UI warns when opened elsewhere
 		"public_url": e.PublicURL,
 		"dev":        s.Dev,
-		"license":    "AGPL-3.0-only",
-		"source":     "https://github.com/Craterium/Craterium",
+		// where "Share log" uploads to ("" = off), shown before uploading
+		"log_share": logShareHost(s.cfg.LogShare.URL),
+		"license":   "AGPL-3.0-only",
+		"source":    "https://github.com/Craterium/Craterium",
 	})
 }
 

@@ -165,6 +165,7 @@
     projectError = '';
     notice = '';
     allVersions = false;
+    showAllRows = false;
     view = 'browse';
     window.scrollTo({ top: 0 });
     try {
@@ -192,6 +193,61 @@
       projectError = message(e);
     }
   }
+
+  // the version a card's Install button takes: newest compatible release,
+  // else the newest compatible version. Looked up a few at a time.
+  let best = $state<Record<string, Version | null>>({});
+  const bestQueue: Hit[] = [];
+  let bestRunning = 0;
+  const hitKey = (h: { source: Source; id: string }) => `${h.source}/${h.id}`;
+  function pickBest(list: Version[]): Version | null {
+    const ok = list.filter((v) => v.compatible && v.file && !v.file.external);
+    return ok.find((v) => !v.channel || v.channel.toLowerCase() === 'release') ?? ok[0] ?? null;
+  }
+  function pumpBest() {
+    while (bestRunning < 4 && bestQueue.length) {
+      const h = bestQueue.shift()!;
+      bestRunning++;
+      get<{ versions: Version[] }>(`${base}/versions?source=${h.source}&id=${encodeURIComponent(h.id)}`)
+        .then((r) => (best[hitKey(h)] = pickBest(r.versions)))
+        .catch(() => (best[hitKey(h)] = null))
+        .finally(() => {
+          bestRunning--;
+          pumpBest();
+        });
+    }
+  }
+  $effect(() => {
+    for (const h of results) {
+      const k = hitKey(h);
+      if (k in best || bestQueue.some((q) => hitKey(q) === k)) continue;
+      bestQueue.push(h);
+    }
+    pumpBest();
+  });
+  let cardInstalling = $state('');
+  async function quickInstall(h: Hit) {
+    const v = best[hitKey(h)];
+    if (!v) return;
+    cardInstalling = hitKey(h);
+    searchError = '';
+    try {
+      const r = await post<InstallResult>(base + '/install', { source: v.source, project: v.project_id, version: v.id });
+      notice = r.already && !r.replaced ? `${h.title} ${v.number} is already installed.` : `Installed ${h.title} ${v.number}.`;
+      if (r.replaced && r.replaced !== r.file) notice += ` It replaced ${r.replaced}.`;
+      restartNeeded ||= r.restart_needed;
+      offerDeps(h.title, r.deps);
+      await loadList();
+    } catch (e) {
+      searchError = `${h.title}: ${message(e)}`;
+    } finally {
+      cardInstalling = '';
+    }
+  }
+
+  // the project page shows the newest versions first, the rest on request
+  const VERSIONS_SHOWN = 8;
+  let showAllRows = $state(false);
 
   function installedOf(p: { source: Source; id: string }) {
     return list?.items.find((i) => i.source === p.source && i.project_id === p.id);
@@ -552,7 +608,7 @@
             </p>
           {:else}
             <ul class="vlist">
-              {#each versions as v (v.id)}
+              {#each showAllRows ? versions : versions.slice(0, VERSIONS_SHOWN) as v (v.id)}
                 <li>
                   <div class="grow">
                     <strong class="mono">{v.number}</strong>
@@ -572,6 +628,12 @@
                 </li>
               {/each}
             </ul>
+            {#if versions.length > VERSIONS_SHOWN}
+              <button class="btn btn--ghost btn--sm" onclick={() => (showAllRows = !showAllRows)}>
+                <Icon name={showAllRows ? 'chevron-up' : 'chevron-down'} />
+                {showAllRows ? 'Show fewer' : `Show all ${versions.length} versions`}
+              </button>
+            {/if}
           {/if}
           {#if !canWrite && !info.native_locked}<p class="small muted">You can browse; installing needs the Plugins right on this server.</p>{/if}
         </section>
@@ -625,6 +687,7 @@
       </div>
 
       {#if searchError}<p class="error" role="alert"><Icon name="alert" size={24} /> {searchError}</p>{/if}
+      {#if notice}<p class="done small" role="status"><Icon name="check" size={24} /> {notice}</p>{/if}
 
       {#if results.length === 0 && !searching && !searchError}
         <div class="empty">
@@ -636,13 +699,16 @@
         <p class="small muted">{compact(total)} {total === 1 ? 'result' : 'results'} on {sourceName[source]}</p>
         <ul class="hits">
           {#each results as h (h.source + h.id)}
-            <li>
+            {@const k = hitKey(h)}
+            {@const v = best[k]}
+            {@const has = installedIDs.has(k)}
+            <li class="hit-card">
               <button class="hit" onclick={() => openProject(h)}>
                 {@render icon(h.icon, 48)}
                 <span class="hit-text">
                   <span class="title-row">
                     <strong>{h.title}</strong>
-                    {#if installedIDs.has(`${h.source}/${h.id}`)}<span class="tag ok">Installed</span>{/if}
+                    {#if has}<span class="tag ok">Installed</span>{/if}
                   </span>
                   {#if h.author}<span class="small muted">by {h.author}</span>{/if}
                   <span class="desc small">{h.description}</span>
@@ -653,6 +719,23 @@
                   </span>
                 </span>
               </button>
+              <div class="hit-foot small">
+                {#if !(k in best)}
+                  <span class="muted">Finding a version…</span>
+                {:else if v}
+                  <span class="mono ver" title="{v.name} · {versionsSummary(v.game_versions)}">{v.number}</span>
+                  {#if v.channel && v.channel.toLowerCase() !== 'release'}<span class="tag warn">{v.channel}</span>{/if}
+                  <span class="muted">{versionsSummary(v.game_versions)}</span>
+                {:else}
+                  <span class="muted">No version for this server</span>
+                {/if}
+                <span class="spacer"></span>
+                {#if canWrite && v && !has}
+                  <button class="btn btn--primary btn--sm" disabled={!!cardInstalling} onclick={() => quickInstall(h)}>
+                    <Icon name="download" /> {cardInstalling === k ? 'Installing…' : 'Install'}
+                  </button>
+                {/if}
+              </div>
             </li>
           {/each}
         </ul>
@@ -872,28 +955,50 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
     gap: var(--crt-space-3);
   }
+  .hit-card {
+    display: flex;
+    flex-direction: column;
+    background: var(--crt-surface-1);
+    border: 2px solid var(--crt-border);
+    border-radius: var(--crt-radius-md);
+  }
+  .hit-card:hover {
+    border-color: var(--crt-border-strong);
+  }
   .hit {
+    flex: 1;
     display: flex;
     gap: var(--crt-space-3);
     width: 100%;
-    height: 100%;
     padding: var(--crt-space-3);
     font: inherit;
     text-align: left;
     color: var(--crt-text);
-    background: var(--crt-surface-1);
-    border: 2px solid var(--crt-border);
-    border-radius: var(--crt-radius-md);
+    background: none;
+    border: 0;
     cursor: pointer;
   }
-  .hit:hover {
-    border-color: var(--crt-border-strong);
-    box-shadow: var(--crt-shadow-pop);
-    transform: translate(-2px, -2px);
+  .hit:focus-visible {
+    outline: 3px solid var(--crt-focus);
+    outline-offset: -3px;
   }
-  .hit:active {
-    box-shadow: none;
-    transform: none;
+  .hit-foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px var(--crt-space-2);
+    min-height: 44px;
+    padding: var(--crt-space-2) var(--crt-space-3);
+    border-top: 2px solid var(--crt-border);
+  }
+  .hit-foot .ver {
+    max-width: 14ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hit-foot .spacer {
+    flex: 1;
   }
   .hit-text {
     display: grid;

@@ -1,0 +1,45 @@
+{
+  "id": "frameify",
+  "file": "plugins/frameify/config.toml",
+  "also": ["plugins/Frameify/config.toml"],
+  "format": "toml",
+  "title": "Frameify",
+  "description": "Defaults for images placed on item-frame walls. Players can override most of them per command. The host allowlist and item lore are lists, so edit them in the text editor.",
+  "kinds": ["server", "hybrid"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Maps",
+      "fields": [
+        { "key": "maps.max-width", "label": "Max width", "type": "int", "widget": "slider", "unit": "frames", "min": 1, "max": 256, "slider_max": 128, "help": "Each frame is 128×128 pixels." },
+        { "key": "maps.max-height", "label": "Max height", "type": "int", "widget": "slider", "unit": "frames", "min": 1, "max": 256, "slider_max": 128 },
+        { "key": "maps.default-scale-mode", "label": "Fitting", "type": "enum", "widget": "segmented", "options": [{ "value": "fit", "label": "Fit" }, { "value": "stretch", "label": "Stretch" }, { "value": "crop", "label": "Crop" }], "help": "When the image's shape does not match the wall: keep its shape with empty edges, stretch it, or cut off the overflow." },
+        { "key": "maps.default-dithering", "label": "Dithering", "type": "bool", "help": "Smoother gradients. Turn off for pixel art." },
+        { "key": "maps.animated-gifs", "label": "Animated images", "type": "bool", "help": "GIFs and WebPs animate while Frameify is installed; without it they show the first frame." },
+        { "key": "maps.max-gif-frames", "label": "Max animation frames", "type": "int", "min": 1, "max": 10000 },
+        { "key": "maps.animation-max-fps", "label": "Max animation speed", "type": "int", "widget": "slider", "unit": "fps", "min": 1, "max": 20, "help": "Lower it if many animated maps make clients lag." }
+      ]
+    },
+    {
+      "title": "Downloads",
+      "fields": [
+        { "key": "download.max-file-size-bytes", "label": "Max download size", "type": "int", "unit": "bytes", "min": 1, "max": 2000000000, "help": "20971520 is 20 MiB." },
+        { "key": "download.timeout-ms", "label": "Timeout", "type": "int", "widget": "duration", "unit": "ms", "min": 100, "max": 600000 },
+        { "key": "download.max-source-dimension", "label": "Max source image size", "type": "int", "unit": "px", "min": 1, "max": 100000, "help": "Images larger than this on either side are refused." },
+        { "key": "download.follow-redirects", "label": "Follow redirects", "type": "bool" },
+        { "key": "download.progress-actionbar", "label": "Progress bar", "type": "bool", "help": "Shown in the action bar while an image downloads." },
+        { "key": "download.security.block-private-addresses", "label": "Block private addresses", "type": "bool", "help": "Stops players from making the server fetch from localhost or the local network. Keep this on." },
+        { "key": "download.user-agent", "label": "User agent", "type": "string", "wide": true }
+      ]
+    },
+    {
+      "title": "Items",
+      "fields": [
+        { "key": "items.hide-tooltip", "label": "Hide tooltips", "type": "bool", "help": "Placed maps show no name or lore. The name format below is then ignored." },
+        { "key": "items.name-format", "label": "Item name", "type": "string", "wide": true, "help": "MiniMessage. Placeholders: {name} {x} {y} {width} {height} {index} {total}." },
+        { "key": "commands.enable-place", "label": "/frameify place", "type": "bool", "help": "Fills a wall of empty item frames the player looks at." },
+        { "key": "storage.database-file", "label": "Database file", "type": "string" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "id": "geyser",
+  "file": "plugins/Geyser-Spigot/config.yml",
+  "also": ["plugins/Geyser-Velocity/config.yml", "plugins/Geyser-BungeeCord/config.yml", "config/Geyser-Fabric/config.yml", "config/Geyser-NeoForge/config.yml"],
+  "format": "yaml",
+  "title": "Geyser",
+  "description": "A Geyser plugin on this server. Craterium already runs one Geyser for all servers (Settings, Bedrock), so you only need this for a separate Bedrock entrance. Most changes need a restart.",
+  "kinds": ["server", "hybrid", "loader", "proxy"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Bedrock listener",
+      "fields": [
+        { "key": "bedrock.port", "label": "Bedrock port", "type": "int", "widget": "port", "min": 1, "max": 65535, "help": "This plugin opens its own port: UDP for players, and TCP for built-in NetherNet signaling. Add it to this server under Settings, Extra ports (UDP and TCP), and pick one that differs from the panel's Bedrock port, which Craterium's own Geyser uses." },
+        { "key": "bedrock.address", "label": "Bind address", "type": "string", "help": "0.0.0.0 listens on every interface." },
+        { "key": "bedrock.webrtc-port", "label": "NetherNet UDP port", "type": "int", "options": [{ "value": "0", "label": "Same as the Bedrock port" }], "min": 0, "max": 65535, "help": "Another port also needs an extra port entry (UDP)." },
+        { "key": "bedrock.transport", "label": "Transport", "type": "enum", "widget": "segmented", "options": [{ "value": "nethernet", "label": "NetherNet" }, { "value": "both", "label": "NetherNet and RakNet" }], "help": "RakNet is the older protocol that some clients and tools still use; it needs its own UDP port." },
+        { "key": "bedrock.clone-remote-port", "label": "Use the Java port", "type": "bool", "help": "For hosts that change the port on every start. Not needed in Craterium." },
+        { "key": "bedrock.signaling.mode", "label": "Signaling", "type": "enum", "widget": "segmented", "options": [{ "value": "builtin", "label": "Built-in" }, { "value": "nxs", "label": "External (NXS)" }, { "value": "hybrid", "label": "Both" }], "help": "How Bedrock players find the server for NetherNet. Built-in runs on the Bedrock port over TCP." },
+        { "key": "bedrock.signaling.stun-discovery", "label": "Find the public address with STUN", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Java side",
+      "fields": [
+        { "key": "java.auth-type", "label": "Authentication", "type": "enum", "widget": "segmented", "options": [{ "value": "online", "label": "Java account" }, { "value": "floodgate", "label": "Floodgate" }, { "value": "offline", "label": "Offline" }], "help": "Floodgate lets Bedrock players join without a Java account; it needs the Floodgate plugin with a matching key." },
+        { "key": "pending-authentication-timeout", "label": "Microsoft login timeout", "type": "int", "widget": "duration", "unit": "s", "min": 10, "max": 3600, "help": "With Java account authentication: how long players have to approve the login." },
+        { "key": "advanced.java.use-haproxy-protocol", "label": "PROXY protocol to the server", "type": "bool", "help": "Only when the Java side expects a PROXY header from Geyser." },
+        { "key": "advanced.java.use-direct-connection", "label": "Direct connection", "type": "bool", "help": "Skip a TCP connection to the server it runs in. Turn off only if a packet plugin misbehaves." }
+      ]
+    },
+    {
+      "title": "Server list",
+      "fields": [
+        { "key": "motd.passthrough-motd", "label": "Use the Java MOTD", "type": "bool" },
+        { "key": "motd.primary-motd", "label": "MOTD line 1", "type": "string", "help": "Used when the Java MOTD is not passed through." },
+        { "key": "motd.secondary-motd", "label": "MOTD line 2", "type": "string" },
+        { "key": "motd.passthrough-player-counts", "label": "Use the Java player count", "type": "bool" },
+        { "key": "motd.max-players", "label": "Max players shown", "type": "int", "min": 0, "max": 100000, "help": "Only shown, not enforced, and only without player count passthrough." },
+        { "key": "gameplay.server-name", "label": "Server name", "type": "string", "help": "Shown in the Bedrock pause and settings menus." }
+      ]
+    },
+    {
+      "title": "Gameplay",
+      "fields": [
+        { "key": "gameplay.cooldown-type", "label": "Attack cooldown indicator", "type": "enum", "widget": "segmented", "options": [{ "value": "crosshair", "label": "Crosshair" }, { "value": "hotbar", "label": "Hotbar" }, { "value": "disabled", "label": "Off" }] },
+        { "key": "gameplay.show-coordinates", "label": "Show coordinates", "type": "bool" },
+        { "key": "gameplay.command-suggestions", "label": "Command suggestions", "type": "bool", "help": "Turn off if Bedrock clients freeze when opening chat on servers with many commands." },
+        { "key": "gameplay.disable-bedrock-scaffolding", "label": "Block Bedrock bridging", "type": "bool", "help": "Stops the scaffolding-style bridging Bedrock allows and Java does not." },
+        { "key": "gameplay.nether-roof-workaround", "label": "Nether roof workaround", "type": "bool", "help": "Lets Bedrock players build and see above Y 127 in the Nether; the whole Nether then has the same fog." },
+        { "key": "gameplay.emotes-enabled", "label": "Emotes", "type": "bool" },
+        { "key": "gameplay.xbox-achievements-enabled", "label": "Xbox achievements", "type": "bool", "help": "Unknown commands then say that cheats are disabled." },
+        { "key": "gameplay.force-resource-packs", "label": "Require resource packs", "type": "bool" },
+        { "key": "gameplay.enable-integrated-pack", "label": "Geyser's own resource pack", "type": "bool", "help": "Needed for some features, like the cooldown indicator without a black box." },
+        { "key": "gameplay.enable-custom-content", "label": "Custom items and blocks", "type": "bool" },
+        { "key": "gameplay.max-visible-custom-skulls", "label": "Custom heads shown", "type": "int", "options": [{ "value": "-1", "label": "All" }, { "value": "0", "label": "None" }], "min": -1, "max": 10000 },
+        { "key": "gameplay.custom-skull-render-distance", "label": "Custom head distance", "type": "int", "unit": "blocks", "min": 0, "max": 512 }
+      ]
+    },
+    {
+      "title": "Privacy and logging",
+      "fields": [
+        { "key": "log-player-ip-addresses", "label": "Log player IPs", "type": "bool" },
+        { "key": "notify-on-new-bedrock-update", "label": "Warn about Bedrock updates", "type": "bool", "help": "Tell the console and operators when Bedrock clients need a newer Geyser." },
+        { "key": "default-locale", "label": "Default language", "type": "string", "help": "e.g. en_us, or system." },
+        { "key": "debug-mode", "label": "Debug messages", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Advanced",
+      "fields": [
+        { "key": "advanced.cache-images", "label": "Cache skin images for", "type": "int", "unit": "days", "options": [{ "value": "0", "label": "Off" }], "min": 0, "max": 365 },
+        { "key": "advanced.bedrock.compression-level", "label": "Bedrock compression", "type": "int", "widget": "slider", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 9, "help": "Higher uses more CPU and less bandwidth." },
+        { "key": "advanced.bedrock.mtu", "label": "MTU", "type": "int", "unit": "bytes", "min": 576, "max": 1500 },
+        { "key": "advanced.bedrock.validate-bedrock-login", "label": "Validate Bedrock logins", "type": "bool", "help": "Only turn off behind WaterdogPE or ProxyPass, with the port firewalled; otherwise anyone can pretend to be anyone." },
+        { "key": "advanced.floodgate-key-file", "label": "Floodgate key file", "type": "string", "help": "Picked up automatically when Floodgate runs on the same server." }
+      ]
+    }
+  ]
+}

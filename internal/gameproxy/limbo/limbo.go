@@ -39,6 +39,7 @@ type IDs struct {
 	PlayTitle, PlaySubtitle, PlayTitleTimes, PlayActionBar int32
 	PlayKeepAlive, PlayKeepAliveAck, PlayTransfer          int32
 	PlayDisconnect, PlayTeleportAck, PlaySystemChat        int32
+	PlayTabList                                            int32
 }
 
 // maxClientPacket bounds what the limbo reads from a client (a plugin message
@@ -63,18 +64,26 @@ var (
 )
 
 // Run implements gameproxy.LimboFunc.
-func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Handshake, t gameproxy.Target, ready <-chan error) {
+func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Handshake, t gameproxy.Target, start func() <-chan error, check gameproxy.WakeCheck) {
 	ids, ok := protocols[hs.Protocol]
 	if !ok {
+		if check == nil {
+			start()
+		}
 		conn.Write(gameproxy.LoginDisconnect(t.Name + " is starting up.\nJoin again in about 30 seconds."))
 		return
 	}
+	if check == nil {
+		start()
+	}
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	conn, br, op, err := login(ctx, conn, br, hs.Protocol, ids, t.Console)
+	conn, br, op, err := login(ctx, conn, br, hs.Protocol, ids, t.Console, check, t.Name)
 	if err != nil {
 		return
 	}
 	_ = conn.SetDeadline(time.Time{})
+	// login let the player through: with a check, only now does the server start
+	ready := start()
 
 	w := &writer{conn: conn}
 	defer conn.Close()
@@ -116,7 +125,7 @@ func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Hand
 		return
 	}
 
-	start := time.Now()
+	since := time.Now()
 	dialog := func() {
 		if ids.ShowDialog >= 0 {
 			var lines []string
@@ -126,7 +135,7 @@ func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Hand
 					lines = lines[len(lines)-dialogLines:]
 				}
 			}
-			w.send(ids.ShowDialog, dialogPayload(t.Name, time.Since(start), lines))
+			w.send(ids.ShowDialog, dialogPayload(t.Name, time.Since(since), lines, t.Watermark))
 		}
 	}
 	dialog()
@@ -176,12 +185,16 @@ func Run(ctx context.Context, conn net.Conn, br *bufio.Reader, hs gameproxy.Hand
 	}
 }
 
+// errNotAllowed ends a login the wake check refused.
+var errNotAllowed = errors.New("not allowed to wake the server")
+
 // login answers Login Start and waits for Login Acknowledged. It skips
 // encryption (the real server authenticates the player after the transfer),
-// except for names in the ops list: their account is verified with Mojang, and
-// op reports whether the verified account is the op's. conn and br are the
-// encrypted connection then.
-func login(ctx context.Context, conn net.Conn, br *bufio.Reader, protocol int32, ids IDs, console gameproxy.OpConsole) (net.Conn, *bufio.Reader, bool, error) {
+// except for names in the ops list and when check is set: then the account is
+// verified with Mojang, op reports whether it is the op's, and check decides
+// whether the player may wake the server (a refusal disconnects them). conn
+// and br are the encrypted connection then.
+func login(ctx context.Context, conn net.Conn, br *bufio.Reader, protocol int32, ids IDs, console gameproxy.OpConsole, check gameproxy.WakeCheck, server string) (net.Conn, *bufio.Reader, bool, error) {
 	p, err := gameproxy.ReadPacket(br, 256)
 	if err != nil {
 		return conn, br, false, err
@@ -196,30 +209,53 @@ func login(ctx context.Context, conn net.Conn, br *bufio.Reader, protocol int32,
 	var props []byte
 	nprops := 0
 	op := false
+	var opUUID [16]byte
+	isOp := false
 	if console != nil {
 		octx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		opUUID, isOp := console.Op(octx, name)
+		opUUID, isOp = console.Op(octx, name)
 		cancel()
-		if isOp {
-			var prof *profile
-			conn, br, prof, err = authenticate(conn, br, name)
-			if err != nil {
-				return conn, br, false, err
-			}
+	}
+	if isOp || check != nil {
+		var prof *profile
+		conn, br, prof, err = authenticate(conn, br, name)
+		if err != nil {
+			return conn, br, false, err
+		}
+		if check != nil {
+			allowed := false
 			if prof != nil {
 				id, _ := prof.uuid()
-				name, uuid = prof.Name, id
-				op = id == opUUID
-				for _, pr := range prof.Properties {
-					props = gameproxy.AppendString(props, pr.Name)
-					props = gameproxy.AppendString(props, pr.Value)
-					if pr.Signature != "" {
-						props = gameproxy.AppendString(append(props, 1), pr.Signature)
-					} else {
-						props = append(props, 0)
-					}
-					nprops++
+				cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				allowed, err = check(cctx, prof.Name, id)
+				cancel()
+			}
+			switch {
+			case prof == nil:
+				// Mojang did not answer: the account cannot be verified
+				conn.Write(gameproxy.LoginDisconnect(server + " is sleeping, and your account could not be verified with Mojang.\nTry again in a moment."))
+				return conn, br, false, errNotAllowed
+			case err != nil:
+				conn.Write(gameproxy.LoginDisconnect(server + " is sleeping, and its whitelist could not be read.\nTry again in a moment."))
+				return conn, br, false, err
+			case !allowed:
+				conn.Write(gameproxy.LoginDisconnect(gameproxy.NotWhitelisted(server)))
+				return conn, br, false, errNotAllowed
+			}
+		}
+		if prof != nil {
+			id, _ := prof.uuid()
+			name, uuid = prof.Name, id
+			op = isOp && id == opUUID
+			for _, pr := range prof.Properties {
+				props = gameproxy.AppendString(props, pr.Name)
+				props = gameproxy.AppendString(props, pr.Value)
+				if pr.Signature != "" {
+					props = gameproxy.AppendString(append(props, 1), pr.Signature)
+				} else {
+					props = append(props, 0)
 				}
+				nprops++
 			}
 		}
 	}
@@ -318,7 +354,10 @@ func transferPayload(host string, port uint16) []byte {
 
 // dialogPayload is a notice dialog. In the configuration phase the packet holds
 // the dialog NBT directly; only the play phase wraps it in a registry holder.
-func dialogPayload(name string, elapsed time.Duration, console []string) []byte {
+// Watermark is the line the limbo shows unless a server turns it off.
+const Watermark = "craterium.app"
+
+func dialogPayload(name string, elapsed time.Duration, console []string, mark bool) []byte {
 	secs := int(elapsed.Seconds())
 	body := []nbtCompound{
 		{{"type", nbtString("minecraft:plain_message")}, {"contents", nbtCompound{{"text", nbtString(name + " is starting up.")}, {"color", nbtString("yellow")}}}},
@@ -337,6 +376,9 @@ func dialogPayload(name string, elapsed time.Duration, console []string) []byte 
 			nbtCompound{{"type", nbtString("minecraft:plain_message")}, {"contents", nbtCompound{{"text", nbtString("Console (you are an op)")}, {"color", nbtString("gold")}}}},
 			nbtCompound{{"type", nbtString("minecraft:plain_message")}, {"width", nbtInt(400)}, {"contents", nbtCompound{{"text", nbtString("")}, {"extra", text}}}},
 		)
+	}
+	if mark {
+		body = append(body, nbtCompound{{"type", nbtString("minecraft:plain_message")}, {"contents", nbtCompound{{"text", nbtString(Watermark)}, {"color", nbtString("dark_gray")}}}})
 	}
 	d := nbtCompound{
 		{"type", nbtString("minecraft:notice")},

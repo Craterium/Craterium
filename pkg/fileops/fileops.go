@@ -62,6 +62,9 @@ const (
 	CodeConflict      = "conflict"      // 409
 	CodeBadRequest    = "bad_request"   // 400
 	CodeUnprocessable = "unprocessable" // 422
+	// CodeQuota: the write would exceed the server's disk quota
+	// (ActionParams.MaxBytes). The panel answers 507.
+	CodeQuota = "quota"
 )
 
 // Error is a user-facing failure with a code.
@@ -82,6 +85,10 @@ func Classify(err error) *Error {
 	var fe *Error
 	if errors.As(err, &fe) {
 		return fe
+	}
+	var qe *files.LimitError
+	if errors.As(err, &qe) {
+		return &Error{CodeQuota, capitalize(qe.Error()) + ". Free up space or ask an admin to raise the quota."}
 	}
 	msg := func(e error) string { return capitalize(strings.TrimSuffix(e.Error(), ".")) + "." }
 	switch {
@@ -160,10 +167,17 @@ type ActionParams struct {
 	Path   string   `json:"path"`
 	Paths  []string `json:"paths"`
 	To     string   `json:"to"`
+	// MaxBytes bounds what extract and compress may write (the space left in
+	// the server's disk quota); 0 = no bound. An archive that does not fit is
+	// refused before anything is written (CodeQuota). Agents built before
+	// this field ignore it; the panel then only checks before and after.
+	MaxBytes int64 `json:"max_bytes,omitempty"`
 }
 
 type ActionResult struct {
 	Files int `json:"files,omitempty"` // extract: how many
+	// Bytes is what extract wrote; 0 from agents before this field.
+	Bytes int64 `json:"bytes,omitempty"`
 }
 
 // StatParams/StatResult decide how a download is sent: one regular file as
@@ -395,13 +409,13 @@ func action(root *os.Root, in ActionParams) (any, error) {
 		if dest == "" {
 			dest = path.Dir(in.Path)
 		}
-		n, err := files.Extract(root, in.Path, dest)
-		return ActionResult{Files: n}, err
+		n, b, err := files.ExtractLimit(root, in.Path, dest, in.MaxBytes)
+		return ActionResult{Files: n, Bytes: b}, err
 	case "compress":
 		if len(in.Paths) == 0 || in.To == "" {
 			return nil, fail(CodeBadRequest, "Pick files and a name for the archive.")
 		}
-		return ActionResult{}, files.Compress(root, in.Paths, in.To)
+		return ActionResult{}, files.CompressLimit(root, in.Paths, in.To, in.MaxBytes)
 	}
 	return nil, fail(CodeNotFound, "No such file action.")
 }

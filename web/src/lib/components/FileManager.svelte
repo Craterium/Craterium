@@ -173,6 +173,37 @@
       saving = false;
     }
   }
+  // editor view preferences, kept per browser
+  const pref = (k: string, d: string) => {
+    try {
+      return localStorage.getItem('crt-editor-' + k) ?? d;
+    } catch {
+      return d;
+    }
+  };
+  const keep = (k: string, v: string) => {
+    try {
+      localStorage.setItem('crt-editor-' + k, v);
+    } catch {
+      // private mode: not kept
+    }
+  };
+  let full = $state(pref('full', '0') === '1');
+  let wrap = $state(pref('wrap', '0') === '1');
+  let fontSize = $state(Math.min(24, Math.max(10, Number(pref('font', '13')) || 13)));
+  function setFull(v: boolean) {
+    full = v;
+    keep('full', v ? '1' : '0');
+  }
+  function setWrap(v: boolean) {
+    wrap = v;
+    keep('wrap', v ? '1' : '0');
+  }
+  function zoom(d: number) {
+    fontSize = Math.min(24, Math.max(10, fontSize + d));
+    keep('font', String(fontSize));
+  }
+
   function closeEditor() {
     if (dirty && !confirm('Discard unsaved changes?')) return;
     editing = null;
@@ -368,6 +399,11 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
+    if (editing && full && e.key === 'Escape' && !(e.target as HTMLElement).closest?.('.monaco-editor')) {
+      // Escape inside the editor closes its own widgets (find, suggestions)
+      setFull(false);
+      return;
+    }
     if (editing || dialogOpen) return;
     const t = e.target as HTMLElement;
     if (t.closest('input, textarea, [contenteditable]')) return;
@@ -385,12 +421,21 @@
 <svelte:window {onkeydown} />
 
 {#if editing}
-  <section class="editor">
+  <section class="editor" class:full aria-label="Editor">
     <header class="row">
       <button class="btn btn--ghost btn--sm" onclick={closeEditor}><Icon name="arrow-left" /> Files</button>
       <code class="grow path">{editing.path}</code>
       {#if dirty}<span class="small muted">Unsaved changes</span>{/if}
       {#if notice}<span class="small ok">{notice}</span>{/if}
+      <div class="view row" role="group" aria-label="View">
+        <button class="btn btn--ghost btn--sm" onclick={() => zoom(-1)} disabled={fontSize <= 10} aria-label="Smaller text" title="Smaller text"><Icon name="zoom-out" /></button>
+        <button class="btn btn--ghost btn--sm" onclick={() => zoom(1)} disabled={fontSize >= 24} aria-label="Larger text" title="Larger text"><Icon name="zoom-in" /></button>
+        <button class="btn btn--ghost btn--sm" class:on={wrap} onclick={() => setWrap(!wrap)} aria-pressed={wrap} title="Wrap long lines"><Icon name="list" /> Wrap</button>
+        <button class="btn btn--ghost btn--sm" onclick={() => setFull(!full)} aria-pressed={full} title={full ? 'Back to the page (Esc)' : 'Fill the window'}>
+          <Icon name={full ? 'minimize' : 'maximize'} />
+          {full ? 'Exit full screen' : 'Full screen'}
+        </button>
+      </div>
       <a class="btn btn--ghost btn--sm" href={api.downloadURL([editing.path])} download><Icon name="download" /> Download</a>
       {#if editing.readonly}
         <span class="small muted"><Icon name="lock" /> Read only</span>
@@ -406,7 +451,7 @@
       </p>
     {/if}
     <div class="editor-body">
-      <CodeEditor bind:value={editing.content} language={languageOf(editing.path)} readonly={editing.readonly} onsave={save} label={editing.path} />
+      <CodeEditor bind:value={editing.content} language={languageOf(editing.path)} readonly={editing.readonly} onsave={save} label={editing.path} {fontSize} {wrap} />
     </div>
   </section>
 {:else}
@@ -810,11 +855,28 @@
   }
 
   .editor {
-    display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     gap: var(--crt-space-3);
-    height: 100%;
-    min-height: 520px;
+    /* as tall as the window allows below the page header and tabs */
+    height: max(520px, calc(100dvh - 240px));
+  }
+  .editor.full {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    height: auto;
+    padding: var(--crt-space-3) var(--crt-space-4) var(--crt-space-4);
+    background: var(--crt-bg);
+  }
+  .editor header {
+    flex-wrap: wrap;
+  }
+  .view {
+    gap: 2px;
+  }
+  .view .on {
+    color: var(--crt-accent);
   }
   .editor header {
     gap: var(--crt-space-2);
@@ -827,8 +889,8 @@
     font-size: var(--crt-type-code-size);
   }
   .editor-body {
+    flex: 1;
     min-height: 0;
-    height: 100%;
   }
 
   .uploads {

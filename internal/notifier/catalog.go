@@ -34,6 +34,8 @@ var Catalog = []EventInfo{
 	{Type: notify.ServerInstallFailed, Label: "Install failed", Group: "Servers", Severity: notify.Error, Default: true, Server: true, title: "{server}: install failed"},
 	{Type: notify.ServerStarted, Label: "Server started", Group: "Servers", Severity: notify.Success, Server: true, title: "{server} started"},
 	{Type: notify.ServerStopped, Label: "Server stopped", Group: "Servers", Severity: notify.Info, Server: true, title: "{server} stopped"},
+	{Type: notify.ServerDiskWarning, Label: "Disk quota almost used", Group: "Servers", Severity: notify.Warning, Default: true, Server: true, title: "{server} is close to its disk quota"},
+	{Type: notify.ServerDiskOver, Label: "Disk quota exceeded", Group: "Servers", Severity: notify.Error, Default: true, Server: true, title: "{server} is over its disk quota"},
 	{Type: notify.BackupFailed, Label: "Backup failed", Group: "Backups and schedules", Severity: notify.Error, Default: true, Server: true, title: "Backup of {server} failed"},
 	{Type: notify.BackupDone, Label: "Backup done", Group: "Backups and schedules", Severity: notify.Success, Server: true, title: "Backup of {server} done"},
 	{Type: notify.ScheduleFailed, Label: "Schedule failed", Group: "Backups and schedules", Severity: notify.Error, Default: true, Server: true, title: "Schedule failed on {server}"},

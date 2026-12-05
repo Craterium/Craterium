@@ -78,6 +78,34 @@ addr = ":25565"
 enabled = true
 addr = ":2022"
 
+[log_share]
+# "Share log" in a server's console uploads its log to this mclo.gs-compatible
+# service and returns a link (public, kept 90 days on mclo.gs; IP addresses are
+# removed first). Self-host github.com/aternosorg/mclogs and put its API here,
+# or set "" to turn sharing off.
+url = "https://api.mclo.gs"
+
+[metrics]
+# Prometheus metrics at /metrics (per-server state, CPU, memory, players, TPS).
+# Off by default. Scrapers send "Authorization: Bearer <token>".
+enabled = false
+token = ""
+
+[quota]
+# Per-server disk quotas. The quota is set per server (Settings, admins only);
+# new servers get default_mb (0 = unlimited). The panel measures each server
+# folder in the background, refuses its own writes beyond the quota (uploads,
+# editor saves, plugin installs, extracted archives, restores, SFTP on the
+# local node) and refuses to start a server over it. It cannot stop the game
+# server itself from writing: that needs file system project quotas (XFS or
+# ext4), which Craterium does not set up.
+default_mb = 0
+# Notify when a server's folder passes this share of its quota.
+warn_percent = 90
+# How often the folder of a server with a quota is measured (a walk of all its
+# files). Servers near their quota are measured every 2 minutes while running.
+check_interval = "10m"
+
 [log]
 level = "info"   # debug, info, warn, error
 format = "text"  # text, json

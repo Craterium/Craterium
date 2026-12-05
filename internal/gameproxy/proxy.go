@@ -2,6 +2,7 @@ package gameproxy
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -44,6 +45,29 @@ type Target struct {
 	// Console shows ops waiting in the limbo the server's console while it
 	// starts; nil turns that off.
 	Console OpConsole
+	// Watermark shows "craterium.app" in the limbo.
+	Watermark bool
+	// Access is the server's whitelist; only players on it (or operators) may
+	// wake the server while it is on. nil: anyone may.
+	Access Access
+}
+
+// Access is a server's whitelist as the proxy checks it before waking the server.
+type Access interface {
+	// Whitelist reports whether the server's whitelist is on and whether the
+	// server runs in online mode.
+	Whitelist(ctx context.Context) (on, onlineMode bool, err error)
+	// Allowed reports whether the player is on the whitelist or an operator.
+	// uuid is the account Mojang verified, or zero: then the name decides.
+	Allowed(ctx context.Context, name string, uuid [16]byte, bedrock bool) (bool, error)
+}
+
+// WakeCheck asks whether a player whose account Mojang verified may wake the server.
+type WakeCheck func(ctx context.Context, name string, uuid [16]byte) (bool, error)
+
+// NotWhitelisted is the message for a player who may not wake a server.
+func NotWhitelisted(name string) string {
+	return name + " is sleeping, and only players on its whitelist can wake it up."
 }
 
 // OpConsole is a server's console for its operators, as the limbo uses it.
@@ -74,7 +98,10 @@ type Bans interface {
 
 // LimboFunc holds a player in limbo until the server is up, then transfers them.
 // It owns the connection; br holds bytes already read after the handshake.
-type LimboFunc func(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, ready <-chan error)
+// start starts the server (once, however often it is called). With check set,
+// the limbo verifies the player's account with Mojang and calls start only if
+// check allows them.
+type LimboFunc func(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, start func() <-chan error, check WakeCheck)
 
 const (
 	handshakeTimeout = 10 * time.Second
@@ -351,7 +378,7 @@ func (p *Proxy) serveConn(ctx context.Context, conn net.Conn, br *bufio.Reader, 
 
 	switch {
 	case t.State == StateRunning:
-		p.forward(conn, br, hs, t, client, bedrock)
+		p.forward(conn, br, hs, t, client, bedrock, nil)
 	case !login:
 		p.answerStatus(conn, br, hs, statusMOTD(t), 0, 0)
 	case !t.Installed:
@@ -410,12 +437,16 @@ func (p *Proxy) answerStatus(conn net.Conn, br *bufio.Reader, hs Handshake, motd
 }
 
 // forward connects the player to the backend and copies bytes both ways.
-func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool) {
+// loginStart is the Login Start frame when the caller already read it.
+func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool, loginStart []byte) {
 	// a login is followed by Login Start (name and UUID): read it for the
 	// online list, then pass it on unchanged
-	var loginStart []byte
 	var who LoginStart
-	if hs.Intent != IntentStatus {
+	if loginStart != nil {
+		if pkt, err := ReadPacket(bufio.NewReader(bytes.NewReader(loginStart)), MaxLoginStart); err == nil {
+			who, _ = ParseLoginStart(hs.Protocol, pkt.Data)
+		}
+	} else if hs.Intent != IntentStatus {
 		pkt, err := ReadPacket(br, MaxLoginStart)
 		if err != nil {
 			return
@@ -572,28 +603,80 @@ func (p *Proxy) startServer(ctx context.Context, t Target) <-chan error {
 }
 
 func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool) {
-	ready := p.startServer(ctx, t)
 	mode := WakeModeFor(t.WakeMode, bedrock)
 	if mode == "limbo" && (p.Limbo == nil || hs.Protocol < MinTransferProtocol || (p.LimboSupports != nil && !p.LimboSupports(hs.Protocol))) {
 		// no Transfer packet before 1.20.5; unknown packet ids for releases newer than the limbo's table
 		mode = "hold"
 	}
+	// Login Start names the player; it is passed on to the limbo or the server
+	pkt, err := ReadPacket(br, MaxLoginStart)
+	if err != nil || pkt.ID != 0x00 {
+		return
+	}
+	loginStart := Frame(pkt.ID, pkt.Data)
+	who, _ := ParseLoginStart(hs.Protocol, pkt.Data)
+
+	var check WakeCheck
+	if t.Access != nil {
+		actx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		on, online, err := t.Access.Whitelist(actx)
+		cancel()
+		if err != nil {
+			p.log.Warn("whitelist unreadable, not waking", "server", t.ServerID, "err", err)
+			conn.Write(LoginDisconnect(t.Name + " is sleeping, and its whitelist could not be read.\nTry again in a moment."))
+			return
+		}
+		if on {
+			if mode == "limbo" && online && !bedrock {
+				// the limbo verifies the account with Mojang first: a name
+				// alone is easy to claim
+				access := t.Access
+				check = func(ctx context.Context, name string, uuid [16]byte) (bool, error) {
+					return access.Allowed(ctx, name, uuid, false)
+				}
+			} else {
+				// hold and kick pass the login on to the server, which verifies
+				// the account; here only the name can be checked
+				actx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				ok, err := t.Access.Allowed(actx, who.Name, [16]byte{}, bedrock)
+				cancel()
+				if err != nil || !ok {
+					if err != nil {
+						p.log.Warn("whitelist unreadable, not waking", "server", t.ServerID, "err", err)
+					}
+					p.log.Info("wake refused: not on the whitelist", "server", t.ServerID, "player", who.Name)
+					conn.Write(LoginDisconnect(NotWhitelisted(t.Name)))
+					return
+				}
+			}
+		}
+	}
+
+	var once sync.Once
+	var ready <-chan error
+	start := func() <-chan error {
+		once.Do(func() { ready = p.startServer(ctx, t) })
+		return ready
+	}
 	switch mode {
 	case "kick":
 		select {
-		case err := <-ready:
+		case err := <-start():
 			if err != nil {
 				conn.Write(LoginDisconnect(t.Name + " could not start: " + err.Error()))
 				return
 			}
-			p.forwardFresh(conn, br, hs, t, client, bedrock)
+			p.forwardFresh(conn, br, hs, t, client, bedrock, loginStart)
 		default:
 			conn.Write(LoginDisconnect(t.Name + " is starting up.\nJoin again in about 30 seconds."))
 		}
 	case "limbo":
 		_ = conn.SetDeadline(time.Time{})
-		p.Limbo(ctx, conn, br, hs, t, ready)
+		// the limbo reads Login Start itself
+		lbr := bufio.NewReader(io.MultiReader(bytes.NewReader(loginStart), br))
+		p.Limbo(ctx, conn, lbr, hs, t, start, check)
 	default: // hold
+		ready := start()
 		_ = conn.SetDeadline(time.Now().Add(holdTimeout + 5*time.Second))
 		select {
 		case err := <-ready:
@@ -601,7 +684,7 @@ func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Ha
 				conn.Write(LoginDisconnect(t.Name + " could not start: " + err.Error()))
 				return
 			}
-			p.forwardFresh(conn, br, hs, t, client, bedrock)
+			p.forwardFresh(conn, br, hs, t, client, bedrock, loginStart)
 		case <-time.After(holdTimeout):
 			conn.Write(LoginDisconnect(t.Name + " is still starting.\nJoin again in a few seconds."))
 		case <-ctx.Done():
@@ -611,11 +694,11 @@ func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Ha
 
 // forwardFresh re-reads the target (its address and PROXY setting may have
 // changed on start) and forwards.
-func (p *Proxy) forwardFresh(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool) {
+func (p *Proxy) forwardFresh(conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool, loginStart []byte) {
 	if cur, ok := p.dir.Get(t.ServerID); ok {
 		t = cur
 	}
-	p.forward(conn, br, hs, t, client, bedrock)
+	p.forward(conn, br, hs, t, client, bedrock, loginStart)
 }
 
 // WakeModeFor is the wake mode used for a player. Bedrock players never go

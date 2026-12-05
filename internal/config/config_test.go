@@ -17,7 +17,8 @@ func TestTemplateMatchesDefaults(t *testing.T) {
 	want := Defaults()
 	if got.Server.Addr != want.Server.Addr || got.Data.Dir != want.Data.Dir ||
 		got.Auth.SessionTTL != want.Auth.SessionTTL || got.CrateriumAPI.URL != want.CrateriumAPI.URL ||
-		got.Log != want.Log || got.LocalNode != want.LocalNode || got.Server.PublicURL != want.Server.PublicURL {
+		got.Log != want.Log || got.LocalNode != want.LocalNode || got.Server.PublicURL != want.Server.PublicURL ||
+		got.Quota != want.Quota {
 		t.Fatalf("default.toml drifted from Defaults():\n got %+v\nwant %+v", got, want)
 	}
 }
