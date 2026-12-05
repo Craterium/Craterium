@@ -1,0 +1,117 @@
+{
+  "id": "worldguard",
+  "file": "plugins/WorldGuard/config.yml",
+  "format": "yaml",
+  "title": "WorldGuard",
+  "description": "Global settings and the defaults for every world; files in WorldGuard/worlds/<world>/ can override them. Region flags are set in game with /rg flag. Apply with /wg reload.",
+  "kinds": ["server", "hybrid"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Regions",
+      "fields": [
+        { "key": "regions.enable", "label": "Regions", "type": "bool" },
+        { "key": "regions.wand", "label": "Region wand", "type": "string", "help": "Item that shows region info when used, e.g. minecraft:leather." },
+        { "key": "regions.max-claim-volume", "label": "Max claim size", "type": "int", "unit": "blocks", "min": 1, "max": 2000000000, "help": "For /rg claim by players." },
+        { "key": "regions.max-region-count-per-player.default", "label": "Regions per player", "type": "int", "min": 0, "max": 100000 },
+        { "key": "regions.claim-only-inside-existing-regions", "label": "Claim only inside regions", "type": "bool" },
+        { "key": "regions.nether-portal-protection", "label": "Protect against portals", "type": "bool", "help": "Portals created by players in other regions cannot appear inside protected regions." },
+        { "key": "regions.protect-against-liquid-flow", "label": "Protect against liquid flow", "type": "bool", "help": "Water and lava cannot flow into regions from outside." },
+        { "key": "regions.high-frequency-flags", "label": "High-frequency flags", "type": "bool", "help": "Check flags for very frequent events too (like fire spread and liquid flow). Costs CPU." },
+        { "key": "regions.use-paper-entity-origin", "label": "Use Paper entity origins", "type": "bool", "help": "Track where entities like falling blocks came from, to stop them crossing region borders." },
+        { "key": "regions.disable-bypass-by-default", "label": "Bypass off by default", "type": "bool", "help": "Staff with bypass rights must turn it on with /rg bypass." },
+        { "key": "regions.announce-bypass-status", "label": "Announce bypass status", "type": "bool" },
+        { "key": "regions.invincibility-removes-mobs", "label": "Invincible flag removes mobs", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Security",
+      "fields": [
+        { "key": "op-permissions", "label": "Operators get all permissions", "type": "bool" },
+        { "key": "security.deop-everyone-on-join", "label": "De-op everyone on join", "type": "bool" },
+        { "key": "security.block-in-game-op-command", "label": "Block /op in game", "type": "bool" },
+        { "key": "build-permission-nodes.enable", "label": "Build permissions", "type": "bool", "help": "Building needs worldguard.build.* permissions." },
+        { "key": "build-permission-nodes.deny-message", "label": "No-build message", "type": "string", "wide": true }
+      ]
+    },
+    {
+      "title": "Fire and explosions",
+      "fields": [
+        { "key": "fire.disable-all-fire-spread", "label": "No fire spread", "type": "bool" },
+        { "key": "fire.disable-lava-fire-spread", "label": "No fire from lava", "type": "bool" },
+        { "key": "ignition.block-tnt", "label": "Block TNT", "type": "bool" },
+        { "key": "ignition.block-tnt-block-damage", "label": "TNT does no block damage", "type": "bool" },
+        { "key": "ignition.block-lighter", "label": "Block flint and steel", "type": "bool" },
+        { "key": "mobs.block-creeper-explosions", "label": "Block creeper explosions", "type": "bool" },
+        { "key": "mobs.block-creeper-block-damage", "label": "Creepers do no block damage", "type": "bool" },
+        { "key": "mobs.block-wither-block-damage", "label": "Withers do no block damage", "type": "bool" },
+        { "key": "mobs.block-enderdragon-block-damage", "label": "Dragon does no block damage", "type": "bool" },
+        { "key": "mobs.block-fireball-block-damage", "label": "Fireballs do no block damage", "type": "bool" },
+        { "key": "weather.disable-lightning-strike-fire", "label": "No fire from lightning", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Mobs",
+      "fields": [
+        { "key": "mobs.disable-enderman-griefing", "label": "No enderman griefing", "type": "bool" },
+        { "key": "mobs.block-zombie-door-destruction", "label": "Zombies cannot break doors", "type": "bool" },
+        { "key": "mobs.block-painting-destroy", "label": "Mobs cannot break paintings", "type": "bool" },
+        { "key": "mobs.block-item-frame-destroy", "label": "Mobs cannot break item frames", "type": "bool" },
+        { "key": "mobs.block-armor-stand-destroy", "label": "Mobs cannot break armor stands", "type": "bool" },
+        { "key": "mobs.disable-snowman-trails", "label": "No snow golem trails", "type": "bool" },
+        { "key": "mobs.block-plugin-spawning", "label": "Mob spawn blocking applies to plugins", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Player damage",
+      "fields": [
+        { "key": "player-damage.disable-fall-damage", "label": "No fall damage", "type": "bool" },
+        { "key": "player-damage.disable-lava-damage", "label": "No lava damage", "type": "bool" },
+        { "key": "player-damage.disable-fire-damage", "label": "No fire damage", "type": "bool" },
+        { "key": "player-damage.disable-drowning-damage", "label": "No drowning", "type": "bool" },
+        { "key": "player-damage.disable-suffocation-damage", "label": "No suffocation", "type": "bool" },
+        { "key": "player-damage.disable-explosion-damage", "label": "No explosion damage", "type": "bool" },
+        { "key": "player-damage.disable-mob-damage", "label": "No mob damage", "type": "bool" },
+        { "key": "player-damage.disable-void-damage", "label": "No void damage", "type": "bool" },
+        { "key": "player-damage.teleport-on-void-falling", "label": "Rescue from the void", "type": "bool", "help": "Players falling into the void are teleported to spawn." },
+        { "key": "player-damage.disable-death-messages", "label": "No death messages", "type": "bool" }
+      ]
+    },
+    {
+      "title": "World",
+      "fields": [
+        { "key": "crops.disable-player-trampling", "label": "Players do not trample crops", "type": "bool" },
+        { "key": "crops.disable-creature-trampling", "label": "Mobs do not trample crops", "type": "bool" },
+        { "key": "weather.disable-weather", "label": "No rain", "type": "bool" },
+        { "key": "weather.disable-thunderstorm", "label": "No thunderstorms", "type": "bool" },
+        { "key": "dynamics.disable-leaf-decay", "label": "No leaf decay", "type": "bool" },
+        { "key": "dynamics.disable-ice-melting", "label": "Ice does not melt", "type": "bool" },
+        { "key": "dynamics.disable-snow-melting", "label": "Snow does not melt", "type": "bool" },
+        { "key": "dynamics.disable-snow-formation", "label": "No snow forming", "type": "bool" },
+        { "key": "dynamics.disable-ice-formation", "label": "No ice forming", "type": "bool" },
+        { "key": "dynamics.disable-grass-growth", "label": "Grass does not spread", "type": "bool" },
+        { "key": "dynamics.disable-mushroom-spread", "label": "Mushrooms do not spread", "type": "bool" },
+        { "key": "dynamics.disable-vine-growth", "label": "Vines do not grow", "type": "bool" },
+        { "key": "dynamics.disable-crop-growth", "label": "Crops do not grow", "type": "bool" },
+        { "key": "physics.no-physics-sand", "label": "Sand does not fall", "type": "bool" },
+        { "key": "physics.no-physics-gravel", "label": "Gravel does not fall", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Items",
+      "fields": [
+        { "key": "protection.item-durability", "label": "Items wear out", "type": "bool", "help": "Off: tools and armor never lose durability." },
+        { "key": "protection.remove-infinite-stacks", "label": "Remove infinite stacks", "type": "bool" },
+        { "key": "protection.disable-xp-orb-drops", "label": "No XP orbs", "type": "bool" }
+      ]
+    },
+    {
+      "title": "General",
+      "fields": [
+        { "key": "summary-on-start", "label": "Summary on start", "type": "bool" },
+        { "key": "use-particle-effects", "label": "Particle effects", "type": "bool", "help": "Shown when an action is denied." },
+        { "key": "use-player-move-event", "label": "Track player movement", "type": "bool", "help": "Needed for entry, exit and greeting flags. Off saves a little CPU when they are not used." }
+      ]
+    }
+  ]
+}

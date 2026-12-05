@@ -3,46 +3,132 @@
   "file": "spigot.yml",
   "format": "yaml",
   "title": "Spigot",
-  "description": "Messages, activation ranges and proxy support on Spigot-based servers.",
+  "description": "Activation and tracking ranges, despawn timers, hoppers, crop growth and messages on Spigot-based servers (Paper, Purpur). These are the defaults for every world.",
   "kinds": ["server", "hybrid"],
+  "enhanced": true,
   "sections": [
     {
       "title": "General",
       "fields": [
-        { "key": "settings.bungeecord", "label": "BungeeCord mode", "type": "bool", "help": "Turn on when this server runs behind BungeeCord or Velocity with legacy forwarding." },
-        { "key": "settings.restart-on-crash", "label": "Restart on crash", "type": "bool", "help": "Craterium shows crashes already; leave this off unless you set a restart script." },
-        { "key": "settings.timeout-time", "label": "Watchdog timeout", "type": "int", "widget": "duration", "unit": "s", "min": 10, "max": 600 },
-        { "key": "settings.save-user-cache-on-stop-only", "label": "Save user cache only on stop", "type": "bool" },
-        { "key": "commands.log", "label": "Log commands", "type": "bool" },
-        { "key": "commands.tab-complete", "label": "Tab completion", "type": "int", "options": [{ "value": "-1", "label": "Off" }, { "value": "0", "label": "All" }], "min": -1, "max": 10, "help": "-1 turns tab completion of commands off." }
+        { "key": "settings.bungeecord", "label": "BungeeCord mode", "type": "bool", "help": "Only for a BungeeCord or Waterfall proxy you run yourself (or Velocity with legacy forwarding). Craterium's built-in proxy does not need it. Set online-mode=false in server.properties too, and never expose the server port directly." },
+        { "key": "settings.timeout-time", "label": "Watchdog timeout", "type": "int", "widget": "duration", "unit": "s", "min": 10, "max": 600, "help": "A tick that takes longer than this is treated as a crash and the server is stopped with a thread dump." },
+        { "key": "settings.restart-on-crash", "label": "Restart on crash", "type": "bool", "help": "Runs the restart script after a watchdog crash. Craterium does not use start.sh; leave this off unless you set a restart script yourself." },
+        { "key": "settings.restart-script", "label": "Restart script", "type": "string" },
+        { "key": "settings.user-cache-size", "label": "User cache size", "type": "int", "min": 0, "max": 100000, "unit": "players", "help": "How many name to UUID lookups usercache.json keeps." },
+        { "key": "settings.save-user-cache-on-stop-only", "label": "Save user cache only on stop", "type": "bool", "help": "Writes usercache.json once at shutdown instead of on every login. Saves disk writes; a crash loses the newest entries." },
+        { "key": "settings.log-villager-deaths", "label": "Log villager deaths", "type": "bool" },
+        { "key": "settings.log-named-deaths", "label": "Log named mob deaths", "type": "bool", "help": "Log when a mob with a name tag dies." },
+        { "key": "settings.moved-wrongly-threshold", "label": "Moved wrongly threshold", "type": "float", "min": 0, "max": 10, "unit": "blocks", "help": "How far a client position may differ from the server's before \"moved wrongly\" corrects it." },
+        { "key": "settings.moved-too-quickly-multiplier", "label": "Moved too quickly multiplier", "type": "float", "min": 0, "max": 1000, "help": "Higher values let players move faster before \"moved too quickly\" rubber-bands them. Raise it for elytra or speed plugins." }
+      ]
+    },
+    {
+      "title": "Saving",
+      "fields": [
+        { "key": "players.disable-saving", "label": "Do not save player data", "type": "bool", "help": "Inventories, positions and health are not written to disk. Only for minigame lobbies that reset." },
+        { "key": "stats.disable-saving", "label": "Do not save statistics", "type": "bool" },
+        { "key": "advancements.disable-saving", "label": "Do not save advancements", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Commands",
+      "fields": [
+        { "key": "commands.log", "label": "Log commands", "type": "bool", "help": "Write every command players run to the console log." },
+        { "key": "commands.tab-complete", "label": "Tab completion", "type": "int", "options": [{ "value": "-1", "label": "Off" }, { "value": "0", "label": "All" }], "min": -1, "max": 10, "help": "-1 turns completion of command names off; a number n completes only after n letters were typed." },
+        { "key": "commands.send-namespaced", "label": "Send namespaced commands", "type": "bool", "help": "Also suggest commands as plugin:command. Off keeps the list shorter." },
+        { "key": "commands.silent-commandblock-console", "label": "Silent command blocks", "type": "bool", "help": "Do not echo command block output to the console." }
       ]
     },
     {
       "title": "Messages",
       "fields": [
-        { "key": "messages.whitelist", "label": "Not whitelisted", "type": "string" },
-        { "key": "messages.unknown-command", "label": "Unknown command", "type": "string" },
-        { "key": "messages.server-full", "label": "Server full", "type": "string" },
-        { "key": "messages.outdated-client", "label": "Outdated client", "type": "string" },
-        { "key": "messages.outdated-server", "label": "Outdated server", "type": "string" },
-        { "key": "messages.restart", "label": "Restart", "type": "string" }
+        { "key": "messages.whitelist", "label": "Not whitelisted", "type": "string", "wide": true },
+        { "key": "messages.unknown-command", "label": "Unknown command", "type": "string", "wide": true },
+        { "key": "messages.server-full", "label": "Server full", "type": "string", "wide": true },
+        { "key": "messages.outdated-client", "label": "Outdated client", "type": "string", "wide": true, "help": "{0} is the server's version." },
+        { "key": "messages.outdated-server", "label": "Outdated server", "type": "string", "wide": true, "help": "{0} is the server's version." },
+        { "key": "messages.restart", "label": "Restart", "type": "string", "wide": true }
       ]
     },
     {
-      "title": "Entity activation range (blocks)",
+      "title": "Entity activation range",
       "fields": [
-        { "key": "world-settings.default.entity-activation-range.animals", "label": "Animals", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 128 },
+        { "key": "world-settings.default.entity-activation-range.animals", "label": "Animals", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 128, "help": "Entities farther than this from every player only tick now and then. Lower values save a lot of CPU but slow down farms." },
         { "key": "world-settings.default.entity-activation-range.monsters", "label": "Monsters", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 128 },
         { "key": "world-settings.default.entity-activation-range.raiders", "label": "Raiders", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 128 },
-        { "key": "world-settings.default.entity-activation-range.misc", "label": "Other", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 128 }
+        { "key": "world-settings.default.entity-activation-range.villagers", "label": "Villagers", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 128 },
+        { "key": "world-settings.default.entity-activation-range.water", "label": "Water mobs", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 128 },
+        { "key": "world-settings.default.entity-activation-range.flying-monsters", "label": "Flying monsters", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 128 },
+        { "key": "world-settings.default.entity-activation-range.misc", "label": "Other", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 128, "help": "Items, XP orbs, minecarts and the like." },
+        { "key": "world-settings.default.entity-activation-range.tick-inactive-villagers", "label": "Tick inactive villagers", "type": "bool", "help": "Keep villagers outside the range working (trading halls, iron farms)." },
+        { "key": "world-settings.default.entity-activation-range.villagers-active-for-panic", "label": "Villagers wake up to panic", "type": "bool" },
+        { "key": "world-settings.default.entity-activation-range.ignore-spectators", "label": "Ignore spectators", "type": "bool", "help": "Players in spectator mode do not keep entities active." }
       ]
     },
     {
-      "title": "Merging",
+      "title": "Entity tracking range",
       "fields": [
-        { "key": "world-settings.default.merge-radius.item", "label": "Item merge radius", "type": "float", "widget": "slider", "unit": "blocks", "min": 0, "max": 10, "step": 0.5 },
-        { "key": "world-settings.default.merge-radius.exp", "label": "XP merge radius", "type": "float", "widget": "slider", "unit": "blocks", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 10, "step": 0.5 },
-        { "key": "world-settings.default.mob-spawn-range", "label": "Mob spawn range", "type": "int", "widget": "slider", "unit": "chunks", "min": 1, "max": 16 }
+        { "key": "world-settings.default.entity-tracking-range.players", "label": "Players", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 512, "help": "How far away players see other entities. Capped by the view distance. Lower values save bandwidth and client FPS." },
+        { "key": "world-settings.default.entity-tracking-range.animals", "label": "Animals", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 512 },
+        { "key": "world-settings.default.entity-tracking-range.monsters", "label": "Monsters", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 512 },
+        { "key": "world-settings.default.entity-tracking-range.misc", "label": "Other", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 512 },
+        { "key": "world-settings.default.entity-tracking-range.display", "label": "Display entities", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 512, "help": "Text, block and item displays (holograms)." },
+        { "key": "world-settings.default.entity-tracking-range.other", "label": "Everything else", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 512 }
+      ]
+    },
+    {
+      "title": "Items and entities",
+      "fields": [
+        { "key": "world-settings.default.item-despawn-rate", "label": "Dropped items despawn after", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 1728000, "help": "Vanilla is 6000 ticks (5 minutes)." },
+        { "key": "world-settings.default.arrow-despawn-rate", "label": "Arrows despawn after", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 1728000, "help": "Arrows stuck in blocks." },
+        { "key": "world-settings.default.trident-despawn-rate", "label": "Tridents despawn after", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 1728000 },
+        { "key": "world-settings.default.merge-radius.item", "label": "Item merge radius", "type": "float", "widget": "slider", "unit": "blocks", "min": 0, "max": 10, "step": 0.5, "help": "Dropped items this close together merge into one stack." },
+        { "key": "world-settings.default.merge-radius.exp", "label": "XP merge radius", "type": "float", "widget": "slider", "unit": "blocks", "options": [{ "value": "-1", "label": "Vanilla" }], "min": -1, "max": 10, "step": 0.5 },
+        { "key": "world-settings.default.mob-spawn-range", "label": "Mob spawn range", "type": "int", "widget": "slider", "unit": "chunks", "min": 1, "max": 16, "help": "Mobs spawn at most this far from players. Keep it at or below the simulation distance." },
+        { "key": "world-settings.default.nerf-spawner-mobs", "label": "Nerf spawner mobs", "type": "bool", "help": "Mobs from spawners get no AI: they do not move or attack. Saves CPU on mob farms." },
+        { "key": "world-settings.default.max-tnt-per-tick", "label": "Max TNT per tick", "type": "int", "min": 1, "max": 10000, "help": "Extra primed TNT waits for the next tick. Limits lag from big explosions." },
+        { "key": "world-settings.default.hanging-tick-frequency", "label": "Item frame and painting checks", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 6000, "help": "How often hanging entities check that they still have a wall behind them." },
+        { "key": "world-settings.default.zombie-aggressive-towards-villager", "label": "Zombies attack villagers", "type": "bool" },
+        { "key": "world-settings.default.enable-zombie-pigmen-portal-spawns", "label": "Zombified piglins from portals", "type": "bool", "help": "Nether portals in the Overworld spawn zombified piglins. Off breaks portal-based gold farms." },
+        { "key": "world-settings.default.thunder-chance", "label": "Lightning chance", "type": "int", "min": 1, "max": 100000000, "help": "1 in this many per chunk and tick during a thunderstorm. Vanilla is 100000; lower means more lightning." }
+      ]
+    },
+    {
+      "title": "Hoppers",
+      "fields": [
+        { "key": "world-settings.default.ticks-per.hopper-transfer", "label": "Transfer every", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 200, "help": "Vanilla is 8 ticks per item. Raising it slows hoppers and saves CPU." },
+        { "key": "world-settings.default.ticks-per.hopper-check", "label": "Check every", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 200, "help": "How often hoppers look for items or an inventory above them." },
+        { "key": "world-settings.default.hopper-amount", "label": "Items per transfer", "type": "int", "widget": "slider", "unit": "items", "min": 1, "max": 64, "help": "Raise together with the transfer time to keep throughput while doing fewer moves." },
+        { "key": "world-settings.default.hopper-can-load-chunks", "label": "Hoppers load chunks", "type": "bool", "help": "Let hoppers load chunks they push into or pull from." }
+      ]
+    },
+    {
+      "title": "Crop growth",
+      "fields": [
+        { "key": "world-settings.default.growth.wheat-modifier", "label": "Wheat", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400, "help": "100 is vanilla speed, 200 twice as fast, 50 half as fast." },
+        { "key": "world-settings.default.growth.carrot-modifier", "label": "Carrots", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.potato-modifier", "label": "Potatoes", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.beetroot-modifier", "label": "Beetroot", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.melon-modifier", "label": "Melons", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.pumpkin-modifier", "label": "Pumpkins", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.cane-modifier", "label": "Sugar cane", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.cactus-modifier", "label": "Cactus", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.bamboo-modifier", "label": "Bamboo", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.sapling-modifier", "label": "Saplings", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.netherwart-modifier", "label": "Nether wart", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.sweetberry-modifier", "label": "Sweet berries", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.kelp-modifier", "label": "Kelp", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.cocoa-modifier", "label": "Cocoa", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.vine-modifier", "label": "Vines", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 },
+        { "key": "world-settings.default.growth.mushroom-modifier", "label": "Mushrooms", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 1000, "slider_max": 400 }
+      ]
+    },
+    {
+      "title": "World-wide sounds",
+      "fields": [
+        { "key": "world-settings.default.wither-spawn-sound-radius", "label": "Wither spawn sound", "type": "int", "unit": "blocks", "options": [{ "value": "0", "label": "Everyone" }], "min": 0, "max": 100000, "help": "Only players this close hear it. 0 plays it to the whole server like vanilla." },
+        { "key": "world-settings.default.end-portal-sound-radius", "label": "End portal sound", "type": "int", "unit": "blocks", "options": [{ "value": "0", "label": "Everyone" }], "min": 0, "max": 100000 },
+        { "key": "world-settings.default.dragon-death-sound-radius", "label": "Dragon death sound", "type": "int", "unit": "blocks", "options": [{ "value": "0", "label": "Everyone" }], "min": 0, "max": 100000 }
       ]
     }
   ]

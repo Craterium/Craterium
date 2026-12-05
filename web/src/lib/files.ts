@@ -28,7 +28,7 @@ export interface TextFile {
 export interface ConfigListed {
   path: string;
   title: string;
-  format: 'properties' | 'yaml' | 'toml';
+  format: 'properties' | 'yaml' | 'toml' | 'hocon';
   curated: boolean;
   enhanced: boolean;
   plugin: boolean;

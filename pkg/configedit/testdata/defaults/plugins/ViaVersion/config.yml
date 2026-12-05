@@ -1,0 +1,90 @@
+# Thanks for downloading ViaVersion
+# Ensure you look through all these options
+# If you need help:
+# Discord - https://viaversion.com/discord
+# Docs - https://docs.viaversion.com
+#
+#----------------------------------------------------------#
+#                     GLOBAL OPTIONS                       #
+#----------------------------------------------------------#
+#
+# Should ViaVersion check for updates?
+check-for-updates: true
+# Send the supported versions with the Status (Ping) response packet
+send-supported-versions: false
+# Change the blocked disconnect message
+block-disconnect-msg: You are using an unsupported Minecraft version!
+# If you use ProtocolLib, we can't reload without kicking the players.
+# (We don't suggest using reload either, use a plugin manager)
+# You can customize the message we kick people with if you use ProtocolLib here.
+reload-disconnect-msg: Server reload, please rejoin!
+# Settings for logging behavior. When debugging issues, we may ask you to change some of these.
+# Most of these are disabled by default to prevent log spam from bad user input.
+logging:
+  # Whether to log more info about kicks due to blocked protocol versions to the console.
+  log-blocked-joins: false
+# Whether to update config values that were left on their default to newly changed defaults. Recommended to keep enabled.
+migrate-default-config-changes: true
+#
+#----------------------------------------------------------#
+#                  GLOBAL PACKET LIMITER                   #
+#----------------------------------------------------------#
+# Packets Per Second (PPS) and kilobyte packet size limiters.
+# Setting 'max-per-second' or 'sustained-max-per-second' to -1 will disable the individual limit.
+# Kick messages may include the %pps or %bps placeholders respectively, though they are more intended for debugging purposes.
+#
+# Limits the amount of packets sent per second.
+# Clients by default send around 20-90 packets per second.
+packet-limiter:
+  enabled: true
+  # The maximum packets a client can send per second.
+  max-per-second: 800
+  max-per-second-kick-message: You are sending too many packets!
+  #
+  # We can also kick them if they repeatedly send too many packets over a longer period of time.
+  # E.g. if a player sends over 200 packets per second for 4 out of 7 seconds, we kick them.
+  # The maximum packets per second a client can send over a longer period of time.
+  sustained-max-per-second: 200
+  # Period to track in seconds.
+  sustained-period-seconds: 7
+  # The number of seconds within the interval that the client can exceed the limit before being kicked.
+  sustained-threshold: 4
+# Limits the size of packets in kilobytes sent per second.
+packet-size-limiter:
+  enabled: false
+  max-per-second: -1
+# Should 1.15+ clients respawn instantly / without showing a death screen?
+use-1_15-instant-respawn: false
+#
+# Enable serverside block-connections for 1.13+ clients - all the options in this section are built around this option
+serverside-blockconnections: true
+#
+# Force 1.17+ client to accept the server resource pack; they will automatically disconnect if they decline.
+forced-use-1_17-resource-pack: false
+# The message to be displayed at the prompt when the 1.17+ client receives the server resource pack.
+resource-pack-1_17-prompt: ''
+#
+# Determines the value sent to 1.19+ clients on join if currently not accessible by ViaVersion.
+# It is not recommended to fake this value if your server is running 1.19 or later, as 1.20.5 have stricter chat handling and may get kicked otherwise.
+enforce-secure-chat: false
+#
+# Hides sidebar scoreboard numbers for 1.20.3+ clients on older server versions.
+hide-scoreboard-numbers: false
+#
+#----------------------------------------------------------#
+#             1.9+ CLIENTS ON 1.8 SERVERS OPTIONS          #
+#----------------------------------------------------------#
+#
+# No collide options, these allow you to configure how collision works.
+# Do you want us to prevent collision?
+prevent-collision: true
+# If the above is true, should we automatically team players until you do?
+auto-team: true
+# When enabled, 1.9+ will be able to block by using shields
+shield-blocking: true
+# If your boss bar flickers on 1.9+, set this to 'true'. It will keep all boss bars on 100% (not recommended)
+bossbar-anti-flicker: false
+# Show the new death messages for 1.9+ on the death screen
+use-new-deathmessages: true
+# Allows 1.9+ left-handedness (main hand) on 1.8 servers
+left-handed-handling: true

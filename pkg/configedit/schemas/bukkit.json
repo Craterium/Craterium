@@ -3,34 +3,51 @@
   "file": "bukkit.yml",
   "format": "yaml",
   "title": "Bukkit",
-  "description": "Spawn limits and basic behaviour on Bukkit-based servers (Paper, Purpur, Spigot).",
+  "description": "Mob caps, spawn timing, autosave and basic behaviour on Bukkit-based servers (Paper, Purpur, Spigot).",
   "kinds": ["server", "hybrid"],
+  "enhanced": true,
   "sections": [
     {
       "title": "General",
       "fields": [
-        { "key": "settings.allow-end", "label": "Allow the End", "type": "bool" },
-        { "key": "settings.warn-on-overload", "label": "Warn when overloaded", "type": "bool" },
-        { "key": "settings.connection-throttle", "label": "Connection throttle", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 60000, "help": "Minimum time between logins from the same IP. -1 turns it off; use it behind a proxy." },
-        { "key": "settings.shutdown-message", "label": "Shutdown message", "type": "string" }
+        { "key": "settings.allow-end", "label": "Allow the End", "type": "bool", "help": "Off removes the End dimension; end portals stop working." },
+        { "key": "settings.warn-on-overload", "label": "Warn when overloaded", "type": "bool", "help": "Log \"Can't keep up!\" when ticks run behind." },
+        { "key": "settings.connection-throttle", "label": "Connection throttle", "type": "int", "widget": "duration", "unit": "ms", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 60000, "help": "Minimum time between logins from the same IP. -1 turns it off, which you need when every player arrives with the same address (a proxy without IP forwarding)." },
+        { "key": "settings.shutdown-message", "label": "Shutdown message", "type": "string", "wide": true, "help": "Kick message players see when the server stops." },
+        { "key": "settings.query-plugins", "label": "Show plugins in query", "type": "bool", "help": "Include the plugin list in answers to the query protocol (enable-query in server.properties)." },
+        { "key": "settings.plugin-profiling", "label": "Plugin profiling", "type": "bool", "help": "Allows /timings-style profiling of plugin events. Leave off unless you are investigating lag." },
+        { "key": "settings.use-map-color-cache", "label": "Map color cache", "type": "bool", "help": "Caches map colors for faster map rendering by plugins." }
       ]
     },
     {
-      "title": "Spawn limits per player",
+      "title": "Mob caps",
       "fields": [
-        { "key": "spawn-limits.monsters", "label": "Monsters", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": -1, "max": 500 },
-        { "key": "spawn-limits.animals", "label": "Animals", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": -1, "max": 500 },
-        { "key": "spawn-limits.water-animals", "label": "Water animals", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": -1, "max": 500 },
-        { "key": "spawn-limits.water-ambient", "label": "Fish", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": -1, "max": 500 },
-        { "key": "spawn-limits.ambient", "label": "Bats", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": -1, "max": 500 }
+        { "key": "spawn-limits.monsters", "label": "Monsters", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": 0, "max": 500, "help": "Natural spawning stops once this many hostile mobs are around (scaled by loaded chunks). Lower values reduce lag. Vanilla is 70." },
+        { "key": "spawn-limits.animals", "label": "Animals", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": 0, "max": 500, "help": "Vanilla is 10." },
+        { "key": "spawn-limits.water-animals", "label": "Water animals", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": 0, "max": 500, "help": "Squid and dolphins. Vanilla is 5." },
+        { "key": "spawn-limits.water-ambient", "label": "Fish", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": 0, "max": 500, "help": "Vanilla is 20." },
+        { "key": "spawn-limits.water-underground-creature", "label": "Glow squid", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": 0, "max": 500, "help": "Underground water creatures. Vanilla is 5." },
+        { "key": "spawn-limits.axolotls", "label": "Axolotls", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": 0, "max": 500, "help": "Vanilla is 5." },
+        { "key": "spawn-limits.ambient", "label": "Bats", "type": "int", "widget": "slider", "slider_max": 200, "unit": "mobs", "min": 0, "max": 500, "help": "Vanilla is 15." }
       ]
     },
     {
-      "title": "Ticks between",
+      "title": "Spawn attempts every",
       "fields": [
-        { "key": "ticks-per.animal-spawns", "label": "Animal spawn attempts", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 6000 },
-        { "key": "ticks-per.monster-spawns", "label": "Monster spawn attempts", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 6000 },
-        { "key": "ticks-per.autosave", "label": "Autosaves", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 72000, "help": "20 ticks are one second. 6000 is every 5 minutes." }
+        { "key": "ticks-per.monster-spawns", "label": "Monsters", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 6000, "help": "1 tries every tick (vanilla). Higher values spawn monsters more slowly and save some CPU." },
+        { "key": "ticks-per.animal-spawns", "label": "Animals", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 6000, "help": "Vanilla is 400 (every 20 seconds)." },
+        { "key": "ticks-per.water-spawns", "label": "Water animals", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 6000 },
+        { "key": "ticks-per.water-ambient-spawns", "label": "Fish", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 6000 },
+        { "key": "ticks-per.water-underground-creature-spawns", "label": "Glow squid", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 6000 },
+        { "key": "ticks-per.axolotl-spawns", "label": "Axolotls", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 6000 },
+        { "key": "ticks-per.ambient-spawns", "label": "Bats", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 6000 }
+      ]
+    },
+    {
+      "title": "Saving and memory",
+      "fields": [
+        { "key": "ticks-per.autosave", "label": "Autosave every", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 72000, "help": "20 ticks are one second; 6000 is every 5 minutes. Paper spreads the save over several ticks." },
+        { "key": "chunk-gc.period-in-ticks", "label": "Unload unused chunks every", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Never" }], "min": 0, "max": 72000, "help": "How often chunks nobody is near are checked for unloading." }
       ]
     }
   ]

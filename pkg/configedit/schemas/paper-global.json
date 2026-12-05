@@ -3,30 +3,102 @@
   "file": "config/paper-global.yml",
   "format": "yaml",
   "title": "Paper (global)",
-  "description": "Server-wide Paper options. Only keys present in your file are shown; start the server once to generate it.",
+  "description": "Server-wide Paper options: proxies, chunk loading, packet limits, messages and fixes. Only keys present in your file are shown; start the server once to generate it.",
   "kinds": ["server", "hybrid"],
+  "enhanced": true,
   "sections": [
     {
       "title": "Proxies",
       "fields": [
-        { "key": "proxies.velocity.enabled", "label": "Velocity modern forwarding", "type": "bool", "help": "Turn on when this server runs behind Velocity with modern forwarding." },
-        { "key": "proxies.velocity.online-mode", "label": "Velocity online mode", "type": "bool" },
-        { "key": "proxies.velocity.secret", "label": "Velocity forwarding secret", "type": "string", "widget": "secret", "help": "Must match forwarding.secret on the proxy." },
-        { "key": "proxies.bungee-cord.online-mode", "label": "BungeeCord online mode", "type": "bool" },
-        { "key": "proxies.proxy-protocol", "label": "PROXY protocol", "type": "bool", "help": "Read the real player IP from a PROXY protocol header. Craterium's built-in proxy will use this." }
+        { "key": "proxies.velocity.enabled", "label": "Velocity modern forwarding", "type": "bool", "help": "Only for a Velocity proxy you run yourself (a Velocity server in Craterium counts). Craterium's built-in proxy does not need it." },
+        { "key": "proxies.velocity.online-mode", "label": "Velocity online mode", "type": "bool", "help": "Should match online-mode on the Velocity proxy." },
+        { "key": "proxies.velocity.secret", "label": "Velocity forwarding secret", "type": "string", "widget": "secret", "help": "Must match the forwarding secret on the proxy (forwarding.secret)." },
+        { "key": "proxies.bungee-cord.online-mode", "label": "BungeeCord online mode", "type": "bool", "help": "With bungeecord on in spigot.yml: whether the BungeeCord proxy authenticates players with Mojang." },
+        { "key": "proxies.proxy-protocol", "label": "PROXY protocol", "type": "bool", "managed": true, "help": "Craterium sets this at every start: on while its built-in proxy fronts the server (it carries the real player IP), off when Velocity forwarding is on." }
       ]
     },
     {
-      "title": "Console",
+      "title": "Chunk loading",
       "fields": [
-        { "key": "console.enable-brigadier-highlighting", "label": "Command highlighting", "type": "bool" },
-        { "key": "console.enable-brigadier-completions", "label": "Command completions", "type": "bool" }
+        { "key": "chunk-loading-basic.player-max-chunk-send-rate", "label": "Chunks sent per player", "type": "float", "unit": "per second", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 10000, "help": "Lower values ease bandwidth on slow connections; players see the world fill in more slowly." },
+        { "key": "chunk-loading-basic.player-max-chunk-load-rate", "label": "Chunks loaded per player", "type": "float", "unit": "per second", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 10000, "help": "Chunks read from disk for one player." },
+        { "key": "chunk-loading-basic.player-max-chunk-generate-rate", "label": "Chunks generated per player", "type": "float", "unit": "per second", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 10000, "help": "New terrain is the most expensive part of exploring. A limit such as 20 keeps fast elytra flights from lagging the server." },
+        { "key": "chunk-loading-advanced.auto-config-send-distance", "label": "Use the client's view distance", "type": "bool", "help": "Send no more chunks than the player's own render distance setting asks for." },
+        { "key": "chunk-loading-advanced.player-max-concurrent-chunk-loads", "label": "Concurrent loads per player", "type": "int", "options": [{ "value": "0", "label": "Automatic" }], "min": 0, "max": 10000 },
+        { "key": "chunk-loading-advanced.player-max-concurrent-chunk-generates", "label": "Concurrent generations per player", "type": "int", "options": [{ "value": "0", "label": "Automatic" }], "min": 0, "max": 10000 },
+        { "key": "chunk-system.worker-threads", "label": "Chunk worker threads", "type": "int", "options": [{ "value": "-1", "label": "Automatic" }], "min": -1, "max": 256, "help": "Threads for generating and processing chunks. Automatic picks a number from the CPU cores." },
+        { "key": "chunk-system.io-threads", "label": "Chunk I/O threads", "type": "int", "options": [{ "value": "-1", "label": "Automatic" }], "min": -1, "max": 256 }
+      ]
+    },
+    {
+      "title": "Players",
+      "fields": [
+        { "key": "misc.max-joins-per-tick", "label": "Logins per tick", "type": "int", "min": 1, "max": 100, "help": "More players than this joining at once wait a tick. Protects the server after a restart when everyone reconnects." },
+        { "key": "player-auto-save.rate", "label": "Save player data every", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "-1", "label": "With autosave" }], "min": -1, "max": 72000, "help": "-1 saves players together with the world autosave (ticks-per.autosave in bukkit.yml)." },
+        { "key": "player-auto-save.max-per-tick", "label": "Player saves per tick", "type": "int", "options": [{ "value": "-1", "label": "Automatic" }], "min": -1, "max": 1000 },
+        { "key": "collisions.enable-player-collisions", "label": "Player collisions", "type": "bool", "help": "Off lets players walk through each other." },
+        { "key": "misc.enable-nether", "label": "Allow the Nether", "type": "bool" },
+        { "key": "misc.use-alternative-luck-formula", "label": "Alternative luck formula", "type": "bool", "help": "Aikar's formula: luck also applies to loot entries without a quality value. Changes fishing loot noticeably." },
+        { "key": "misc.prevent-negative-villager-demand", "label": "No negative villager demand", "type": "bool", "help": "Fixes villager demand going negative after heavy trading, which keeps prices low for good." },
+        { "key": "messages.use-display-name-in-quit-message", "label": "Display name in quit message", "type": "bool", "help": "Use the nickname set by plugins instead of the account name." }
+      ]
+    },
+    {
+      "title": "Kick messages",
+      "fields": [
+        { "key": "messages.kick.connection-throttle", "label": "Connection throttled", "type": "string", "wide": true, "help": "MiniMessage format, e.g. <red>text." },
+        { "key": "messages.kick.authentication-servers-down", "label": "Login servers down", "type": "string", "wide": true },
+        { "key": "messages.kick.flying-player", "label": "Kicked for flying", "type": "string", "wide": true },
+        { "key": "messages.kick.flying-vehicle", "label": "Kicked for a flying vehicle", "type": "string", "wide": true }
+      ]
+    },
+    {
+      "title": "Packet and spam limits",
+      "fields": [
+        { "key": "packet-limiter.all-packets.max-packet-rate", "label": "Max packets per second", "type": "float", "min": 1, "max": 100000, "help": "A client sending more, averaged over the interval, is handled by the action below. Raise it if players with fast clients or mods get kicked." },
+        { "key": "packet-limiter.all-packets.interval", "label": "Measured over", "type": "float", "unit": "s", "min": 0.5, "max": 60, "step": 0.5 },
+        { "key": "packet-limiter.all-packets.action", "label": "When exceeded", "type": "enum", "widget": "segmented", "options": [{ "value": "KICK", "label": "Kick" }, { "value": "DROP", "label": "Drop packets" }] },
+        { "key": "packet-limiter.kick-message", "label": "Packet limit kick message", "type": "string", "wide": true },
+        { "key": "spam-limiter.tab-spam-limit", "label": "Tab completion spam limit", "type": "int", "min": 1, "max": 100000, "help": "Each completion request adds tab-spam-increment points; a player over the limit is kicked." },
+        { "key": "spam-limiter.recipe-spam-limit", "label": "Recipe book spam limit", "type": "int", "min": 1, "max": 100000 },
+        { "key": "spam-limiter.incoming-packet-threshold", "label": "Incoming packet threshold", "type": "int", "min": 1, "max": 100000 }
+      ]
+    },
+    {
+      "title": "Console and commands",
+      "fields": [
+        { "key": "console.enable-brigadier-highlighting", "label": "Command highlighting", "type": "bool", "help": "Colors arguments while typing in a terminal console." },
+        { "key": "console.enable-brigadier-completions", "label": "Command completions", "type": "bool" },
+        { "key": "console.has-all-permissions", "label": "Console has all permissions", "type": "bool", "help": "Treat the console like an operator for permission checks in plugins." },
+        { "key": "commands.suggest-player-names-when-null-tab-completions", "label": "Suggest player names", "type": "bool", "help": "Offer online player names when a plugin command has no completions of its own." },
+        { "key": "commands.ride-command-allow-player-as-vehicle", "label": "/ride can mount players", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Performance",
+      "fields": [
+        { "key": "misc.region-file-cache-size", "label": "Open region files", "type": "int", "min": 16, "max": 4096, "help": "Region files kept open. Raise it only for very large, busy worlds." },
+        { "key": "block-updates.disable-noteblock-updates", "label": "Freeze note block updates", "type": "bool", "help": "Note blocks keep their state when blocks around them change. Useful for custom block textures in resource packs." },
+        { "key": "block-updates.disable-tripwire-updates", "label": "Freeze tripwire updates", "type": "bool" },
+        { "key": "block-updates.disable-chorus-plant-updates", "label": "Freeze chorus plant updates", "type": "bool" },
+        { "key": "block-updates.disable-mushroom-block-updates", "label": "Freeze mushroom block updates", "type": "bool" },
+        { "key": "scoreboards.track-plugin-scoreboards", "label": "Track plugin scoreboards", "type": "bool" },
+        { "key": "scoreboards.save-empty-scoreboard-teams", "label": "Save empty teams", "type": "bool" },
+        { "key": "anticheat.obfuscation.items.enable-item-obfuscation", "label": "Obfuscate items", "type": "bool", "help": "Hide details of other players' items (like enchantments and durability) from clients, against hacked clients that read them." }
+      ]
+    },
+    {
+      "title": "Profiler and updates",
+      "fields": [
+        { "key": "spark.enabled", "label": "Built-in spark profiler", "type": "bool", "help": "The spark profiler bundled with Paper (/spark)." },
+        { "key": "spark.enable-immediately", "label": "Start spark at boot", "type": "bool", "help": "Start profiling right away instead of after the server has started." },
+        { "key": "update-checker.enabled", "label": "Check for Paper updates", "type": "bool" }
       ]
     },
     {
       "title": "Watchdog",
       "fields": [
-        { "key": "watchdog.early-warning-delay", "label": "Warn after", "type": "int", "widget": "duration", "unit": "ms", "min": 1000, "max": 600000 },
+        { "key": "watchdog.early-warning-delay", "label": "Warn after", "type": "int", "widget": "duration", "unit": "ms", "min": 1000, "max": 600000, "help": "A tick that takes this long prints a thread dump to the console, long before the watchdog stops the server." },
         { "key": "watchdog.early-warning-every", "label": "Repeat every", "type": "int", "widget": "duration", "unit": "ms", "min": 1000, "max": 600000 }
       ]
     },
@@ -35,7 +107,10 @@
       "fields": [
         { "key": "unsupported-settings.allow-piston-duplication", "label": "Allow TNT and rail duplication", "type": "bool", "help": "Re-enables vanilla duplication bugs some farms rely on." },
         { "key": "unsupported-settings.allow-permanent-block-break-exploits", "label": "Allow bedrock breaking exploits", "type": "bool" },
-        { "key": "unsupported-settings.allow-headless-pistons", "label": "Allow headless pistons", "type": "bool" }
+        { "key": "unsupported-settings.allow-headless-pistons", "label": "Allow headless pistons", "type": "bool" },
+        { "key": "unsupported-settings.allow-unsafe-end-portal-teleportation", "label": "Allow unsafe End portal teleports", "type": "bool", "help": "Lets entities pass through End portals in ways Paper blocks to prevent duplication." },
+        { "key": "unsupported-settings.skip-vanilla-damage-tick-when-shield-blocked", "label": "Skip damage tick on shield block", "type": "bool" },
+        { "key": "unsupported-settings.perform-username-validation", "label": "Validate usernames", "type": "bool", "help": "Refuse names with characters Minecraft does not allow. Turning this off can break plugins." }
       ]
     }
   ]

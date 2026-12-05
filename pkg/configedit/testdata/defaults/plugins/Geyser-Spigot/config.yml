@@ -1,0 +1,161 @@
+# --------------------------------
+# Geyser Configuration File
+# 
+# A bridge between Minecraft: Bedrock Edition and Minecraft: Java Edition.
+# 
+# GitHub: https://github.com/GeyserMC/Geyser
+# Discord: https://discord.gg/geysermc
+# Wiki: https://geysermc.org/wiki
+# 
+# NOTICE: See https://geysermc.org/wiki/geyser/setup/ for the setup guide. Many video tutorials are outdated.
+# In most cases, especially with server hosting providers, further hosting-specific configuration is required.
+# --------------------------------
+
+# Network settings for the Bedrock listener
+bedrock:
+  # The IP address that Geyser will bind on to listen for incoming Bedrock connections.
+  # Generally, you should only change this if you want to limit what IPs can connect to your server.
+  address: 0.0.0.0
+  # The port that Geyser will listen on for incoming Bedrock connections.
+  # Built-in signaling uses this port over TCP (and UDP if "webrtc-port" is not set), and RakNet uses it over UDP.
+  port: 19132
+  # The UDP port used for NetherNet connections. When set to 0, Geyser uses the "port" value set above.
+  # Players connect to it directly, so forward it when behind a router. With "nxs" signaling and
+  # assisted-joins off, they cannot connect otherwise.
+  webrtc-port: 0
+  # How Bedrock players can connect. Changes require a restart.
+  # "nethernet": the new connection method for Bedrock Edition. It needs signaling, see "signaling" below.
+  # "both": accepts NetherNet and RakNet. Each needs its own UDP port, see "port" and "webrtc-port".
+  transport: nethernet
+  # Some hosting services change your Java port everytime you start the server and require the same port to be used for Bedrock.
+  # This option makes the Bedrock port the same as the Java port every time you start the server.
+  # If you use this option, you will need to either have an additional signaling port, or use NXS as signaling cannot share a port with the Java server.
+  clone-remote-port: false
+  # Signaling is how Bedrock players find this server to set up a NetherNet WebRTC connection to it.
+  # Only used with the "nethernet" and "both" transports. Changes require a restart.
+  signaling:
+    # How Bedrock players find this server when using NetherNet.
+    # "builtin": Geyser runs its own signaling server on the Bedrock port, over TCP. This does not work if the Java server
+    # uses the same port (for example with "clone-remote-port"). In that case, Geyser automatically falls back to "nxs".
+    # "nxs": Geyser registers this server with the external signaling service configured in "nxs.endpoint" below.
+    # "hybrid": uses "builtin" and "nxs" at the same time.
+    mode: builtin
+    # Finds this server's public address through STUN when "advertise-addresses" is empty.
+    # Built-in signaling asks public STUN servers, and the external signaling service asks its own.
+    stun-discovery: true
+# Network settings for the Java server connection
+java:
+  # What type of authentication Bedrock players will be checked against when logging into the Java server.
+  # Can be "floodgate" (see https://wiki.geysermc.org/floodgate/), "online", or "offline".
+  auth-type: online
+# MOTD settings
+motd:
+  # The MOTD that will be broadcasted to Minecraft: Bedrock Edition clients. This is irrelevant if "passthrough-motd" is set to true.
+  # If either of these are empty, the respective string will default to "Geyser"
+  primary-motd: Geyser
+  secondary-motd: Another Geyser server.
+  # Whether Geyser should relay the MOTD from the Java server to Bedrock players.
+  passthrough-motd: true
+  # Maximum amount of players that can connect.
+  # This is only visual, and is only applied if passthrough-motd is disabled.
+  max-players: 100
+  # Whether to relay the player count and max players from the Java server to Bedrock players.
+  passthrough-player-counts: true
+# Gameplay options that affect Bedrock players
+gameplay:
+  # The server name that will be sent to Minecraft: Bedrock Edition clients. This is visible in both the pause menu and the settings menu.
+  server-name: Geyser
+  # Allow a fake cooldown indicator to be sent. Bedrock players otherwise do not see a cooldown as they still use 1.8 combat.
+  # Please note: with the integrated pack disabled, some users may see a black box during the cooldown sequence, like below:
+  # https://geysermc.org/img/external/cooldown_indicator.png
+  # This can be resolved by enabling the integrated pack, or by going into Bedrock settings under the accessibility tab and setting "Text Background Opacity" to 0.
+  # This setting can be set to "crosshair", "hotbar", or "disabled"
+  cooldown-type: crosshair
+  # Bedrock clients can freeze when opening up the command prompt for the first time if given a lot of commands.
+  # Disabling this will prevent command suggestions from being sent and solve freezing for Bedrock clients.
+  command-suggestions: true
+  # Controls if coordinates are shown to players.
+  show-coordinates: true
+  # Whether Bedrock players are blocked from performing their scaffolding-style bridging.
+  disable-bedrock-scaffolding: false
+  # Bedrock prevents building and displaying blocks above Y127 in the Nether.
+  # This config option works around that by changing the Nether dimension ID to the End ID.
+  # The main downside to this is that the entire Nether will have the same red fog rather than having different fog for each biome.
+  nether-roof-workaround: false
+  # Whether to show Bedrock Edition emotes to other Bedrock Edition players.
+  emotes-enabled: true
+  # Whether to add any items and blocks which normally does not exist in Bedrock Edition.
+  # This should only need to be disabled if using a proxy that does not use the "transfer packet" style of server switching.
+  # If this is disabled, furnace minecart items will be mapped to hopper minecart items.
+  # Geyser's block, item, and skull mappings systems will also be disabled.
+  # This option requires a restart of Geyser in order to change its setting.
+  enable-custom-content: true
+  # Force clients to load all resource packs if there are any.
+  # If set to false, it allows the user to connect to the server even if they don't
+  # want to download the resource packs.
+  force-resource-packs: true
+  # Whether to automatically serve a resource pack that is required for some Geyser features to all connecting Bedrock players.
+  # If enabled, force-resource-packs will be enabled.
+  enable-integrated-pack: true
+  # Allows Xbox achievements to be unlocked.
+  # If a player types in an unknown command, they will receive a message that states cheats are disabled.
+  # Otherwise, commands work as expected.
+  xbox-achievements-enabled: false
+  # The maximum number of custom skulls to be displayed per player. Increasing this may decrease performance on weaker devices.
+  # A value of 0 will disable all custom skulls.
+  # Setting this to -1 will cause all custom skulls to be displayed regardless of distance or number.
+  max-visible-custom-skulls: 128
+  # The radius in blocks around the player in which custom skulls are displayed.
+  custom-skull-render-distance: 32
+# The default locale if we don't have the one the client requested. If set to "system", the system's language will be used.
+default-locale: system
+# Whether player IP addresses will be logged by the server.
+log-player-ip-addresses: true
+# For online mode authentication type only.
+# Specify how many seconds to wait while user authorizes Geyser to access their Microsoft account.
+# User is allowed to disconnect from the server during this period.
+pending-authentication-timeout: 120
+# Whether to alert the console and operators that a new Geyser version is available that supports a Bedrock version
+# that this Geyser version does not support. It's recommended to keep this option enabled, as many Bedrock platforms
+# auto-update.
+notify-on-new-bedrock-update: true
+# Advanced configuration options. These usually do not need modifications.
+advanced:
+  # Specify how many days player skin images will be cached to disk to save downloading them from the internet.
+  # A value of 0 is disabled. (Default: 0)
+  cache-images: 0
+  # Floodgate uses encryption to ensure use from authorized sources.
+  # This should point to the public key generated by Floodgate (BungeeCord, Spigot or Velocity)
+  # You can ignore this when not using Floodgate.
+  # If you're using a plugin version of Floodgate on the same server, the key will automatically be picked up from Floodgate.
+  floodgate-key-file: key.pem
+  # Advanced networking options for the Geyser to Java server connection
+  java:
+    # Whether to enable HAPROXY protocol when connecting to the Java server.
+    # This is useful only when:
+    # 1) Your Java server supports HAPROXY protocol (it probably doesn't)
+    # 2) You run Velocity or BungeeCord with the option enabled in the proxy's main config.
+    # IF YOU DON'T KNOW WHAT THIS IS, DON'T TOUCH IT!
+    use-haproxy-protocol: false
+    # Whether to connect directly into the Java server without creating a TCP connection.
+    # This should only be disabled if a plugin that interfaces with packets or the network does not work correctly with Geyser.
+    # If enabled, the remote address and port sections are ignored.
+    # If disabled, expect performance decrease and latency increase.
+    use-direct-connection: true
+  # Advanced networking options for Geyser's Bedrock listener
+  bedrock:
+    # How much to compress network traffic to the Bedrock client. The higher the number, the more CPU usage used, but
+    # the smaller the bandwidth used. Does not have any effect below -1 or above 9. Set to -1 to disable.
+    compression-level: 6
+    # The internet supports a maximum MTU of 1492 but could cause issues with packet fragmentation.
+    # 1400 is the default.
+    mtu: 1400
+    # This option disables the auth step Geyser performs for connecting Bedrock players.
+    # It can be used to allow connections from ProxyPass and WaterdogPE. In these cases, make sure that users
+    # cannot directly connect to this Geyser instance. See https://www.spigotmc.org/wiki/firewall-guide/ for
+    # assistance - and use UDP instead of TCP.
+    # Disabling Bedrock authentication for other use-cases is NOT SUPPORTED, as it allows anyone to spoof usernames, and is therefore a security risk.
+    # All Floodgate functionality (including skin uploading and account linking) will also not work when this option is disabled.
+    validate-bedrock-login: true
+# If debug messages should be sent through console
+debug-mode: false

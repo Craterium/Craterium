@@ -1,0 +1,171 @@
+{
+  "id": "purpur",
+  "file": "purpur.yml",
+  "format": "yaml",
+  "title": "Purpur",
+  "description": "The most useful of Purpur's gameplay options; everything else is under Other settings. Values under world-settings.default apply to every world.",
+  "kinds": ["server", "hybrid"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "AFK and idle players",
+      "fields": [
+        { "key": "world-settings.default.gameplay-mechanics.player.idle-timeout.kick-if-idle", "label": "Kick idle players", "type": "bool", "help": "Off marks players AFK instead of kicking them when player-idle-timeout (server.properties) runs out." },
+        { "key": "world-settings.default.gameplay-mechanics.player.idle-timeout.count-as-sleeping", "label": "AFK players count as sleeping", "type": "bool", "help": "So the night can be skipped without them." },
+        { "key": "world-settings.default.gameplay-mechanics.player.idle-timeout.mobs-target", "label": "Mobs target AFK players", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.player.idle-timeout.tick-nearby-entities", "label": "AFK players keep entities active", "type": "bool", "help": "Off lets farms and mobs around AFK players rest, which saves CPU." },
+        { "key": "world-settings.default.gameplay-mechanics.player.idle-timeout.update-tab-list", "label": "Mark AFK players in the tab list", "type": "bool" },
+        { "key": "settings.messages.afk-broadcast-away", "label": "AFK message", "type": "string", "wide": true, "help": "MiniMessage; %s is the player's name." },
+        { "key": "settings.messages.afk-broadcast-back", "label": "Back message", "type": "string", "wide": true },
+        { "key": "settings.messages.afk-tab-list-prefix", "label": "Tab list prefix", "type": "string" },
+        { "key": "settings.messages.afk-tab-list-suffix", "label": "Tab list suffix", "type": "string" },
+        { "key": "settings.messages.afk-broadcast-use-display-name", "label": "Use display names", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Performance",
+      "fields": [
+        { "key": "settings.tps-catchup", "label": "TPS catch-up", "type": "bool", "help": "After lag, run ticks faster to catch up. Off keeps the tick rate steady; daylight and farms then fall behind instead." },
+        { "key": "settings.lagging-threshold", "label": "Lagging below", "type": "float", "widget": "slider", "unit": "TPS", "min": 0, "max": 20, "step": 0.5, "help": "Below this TPS the server counts as lagging, which some options (like zombies ignoring villagers) react to." },
+        { "key": "world-settings.default.mobs.villager.lobotomize.enabled", "label": "Lobotomize trapped villagers", "type": "bool", "help": "Villagers that cannot move (trading halls) skip most of their AI. A large CPU saving; they can still trade." },
+        { "key": "world-settings.default.mobs.villager.lobotomize.check-interval", "label": "Lobotomy check every", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 12000 },
+        { "key": "world-settings.default.mobs.zombie.aggressive-towards-villager-when-lagging", "label": "Zombies hunt villagers while lagging", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.entity-lifespan", "label": "Mob lifespan", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "0", "label": "Forever" }], "min": 0, "max": 1728000, "help": "Mobs that have not been touched by a player for this long are removed." }
+      ]
+    },
+    {
+      "title": "Day, night and sleep",
+      "fields": [
+        { "key": "world-settings.default.gameplay-mechanics.daylight-cycle-ticks.daytime", "label": "Day length", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 1728000, "help": "Vanilla is 12000 ticks (10 minutes)." },
+        { "key": "world-settings.default.gameplay-mechanics.daylight-cycle-ticks.nighttime", "label": "Night length", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 1728000, "help": "Vanilla is 12000 ticks (10 minutes)." },
+        { "key": "world-settings.default.gameplay-mechanics.player.can-skip-night", "label": "Sleeping skips the night", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.player.sleep-ignore-nearby-mobs", "label": "Sleep with monsters nearby", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.rain-stops-after-sleep", "label": "Sleep stops rain", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.thunder-stops-after-sleep", "label": "Sleep stops thunder", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Storage blocks",
+      "fields": [
+        { "key": "settings.blocks.ender_chest.six-rows", "label": "Six-row ender chests", "type": "bool", "help": "54 slots instead of 27. Going back to three rows keeps the extra items in hidden rows (see below)." },
+        { "key": "settings.blocks.ender_chest.use-permissions-for-rows", "label": "Ender chest rows by permission", "type": "bool", "help": "purpur.enderchest.rows.one to .six decide each player's rows." },
+        { "key": "settings.blocks.ender_chest.persist-hidden-rows", "label": "Keep items in hidden rows", "type": "bool" },
+        { "key": "settings.blocks.barrel.rows", "label": "Barrel rows", "type": "int", "widget": "slider", "unit": "rows", "min": 1, "max": 6 },
+        { "key": "settings.blocks.beehive.max-bees-inside", "label": "Bees per hive", "type": "int", "widget": "slider", "unit": "bees", "min": 1, "max": 64 },
+        { "key": "world-settings.default.gameplay-mechanics.item.shulker_box.drop-contents-when-destroyed", "label": "Shulker boxes drop contents when destroyed", "type": "bool", "help": "When a shulker box item burns or falls into the void." }
+      ]
+    },
+    {
+      "title": "Anvils, enchanting and mending",
+      "fields": [
+        { "key": "settings.blocks.anvil.cumulative-cost", "label": "Anvil cost grows", "type": "bool", "help": "Off removes the prior-work penalty: repairs never get \"Too Expensive\"." },
+        { "key": "settings.enchantment.anvil.allow-incompatible-enchants", "label": "Combine incompatible enchantments", "type": "bool", "help": "E.g. Sharpness with Smite, or Mending with Infinity." },
+        { "key": "settings.enchantment.anvil.allow-inapplicable-enchants", "label": "Enchantments on any item", "type": "bool" },
+        { "key": "settings.enchantment.anvil.allow-higher-enchants-levels", "label": "Levels above the maximum", "type": "bool" },
+        { "key": "settings.enchantment.anvil.replace-incompatible-enchants", "label": "Replace incompatible enchantments", "type": "bool" },
+        { "key": "settings.enchantment.allow-unsafe-enchant-command", "label": "Unsafe /enchant", "type": "bool", "help": "/enchant accepts any level and item." },
+        { "key": "settings.enchantment.clamp-levels", "label": "Clamp enchantment levels", "type": "bool" },
+        { "key": "world-settings.default.blocks.anvil.allow-colors", "label": "Colors in anvil names", "type": "bool", "help": "Players with purpur.anvil.color can use & codes when renaming." },
+        { "key": "world-settings.default.blocks.enchantment-table.lapis-persists", "label": "Lapis stays in the enchanting table", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.use-better-mending", "label": "Better mending", "type": "bool", "help": "Mending repairs the most damaged item first instead of a random one." },
+        { "key": "settings.blocks.grindstone.remove-name-and-lore", "label": "Grindstone removes names and lore", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.silk-touch.enabled", "label": "Silk touch spawners", "type": "bool", "help": "Mine spawners with a silk touch tool." },
+        { "key": "world-settings.default.gameplay-mechanics.silk-touch.minimal-level", "label": "Silk touch level needed", "type": "int", "min": 1, "max": 255 }
+      ]
+    },
+    {
+      "title": "Explosions",
+      "fields": [
+        { "key": "world-settings.default.blocks.bed.explode", "label": "Beds explode", "type": "bool", "help": "Sleeping in a dimension where beds do not work (Nether, End) blows the bed up, like vanilla." },
+        { "key": "world-settings.default.blocks.bed.explosion-power", "label": "Bed explosion power", "type": "float", "widget": "slider", "min": 0, "max": 20, "step": 0.5, "help": "Vanilla is 5. TNT is 4." },
+        { "key": "world-settings.default.blocks.bed.explosion-fire", "label": "Bed explosions start fires", "type": "bool" },
+        { "key": "world-settings.default.blocks.bed.explosion-effect", "label": "Bed explosion effect", "type": "enum", "options": [{ "value": "BLOCK", "label": "Break blocks" }, { "value": "NONE", "label": "No block damage" }, { "value": "MOB", "label": "Like mob explosions" }, { "value": "TNT", "label": "Like TNT" }, { "value": "TRIGGER", "label": "Only trigger blocks" }] },
+        { "key": "world-settings.default.blocks.respawn_anchor.explode", "label": "Respawn anchors explode", "type": "bool", "help": "Using a charged anchor outside the Nether blows it up, like vanilla." },
+        { "key": "world-settings.default.blocks.respawn_anchor.explosion-power", "label": "Anchor explosion power", "type": "float", "widget": "slider", "min": 0, "max": 20, "step": 0.5, "help": "Vanilla is 5." },
+        { "key": "world-settings.default.blocks.respawn_anchor.explosion-fire", "label": "Anchor explosions start fires", "type": "bool" },
+        { "key": "world-settings.default.blocks.respawn_anchor.explosion-effect", "label": "Anchor explosion effect", "type": "enum", "options": [{ "value": "BLOCK", "label": "Break blocks" }, { "value": "NONE", "label": "No block damage" }, { "value": "MOB", "label": "Like mob explosions" }, { "value": "TNT", "label": "Like TNT" }, { "value": "TRIGGER", "label": "Only trigger blocks" }] },
+        { "key": "world-settings.default.mobs.creeper.allow-griefing", "label": "Creepers break blocks", "type": "bool" },
+        { "key": "world-settings.default.mobs.enderman.allow-griefing", "label": "Endermen pick up blocks", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Phantoms",
+      "fields": [
+        { "key": "world-settings.default.mobs.phantom.spawn.min-sky-darkness", "label": "Min sky darkness", "type": "int", "widget": "slider", "min": 0, "max": 15, "help": "Phantoms spawn only when the sky light is this dark or darker." },
+        { "key": "world-settings.default.mobs.phantom.spawn.only-above-sea-level", "label": "Only above sea level", "type": "bool" },
+        { "key": "world-settings.default.mobs.phantom.spawn.only-with-visible-sky", "label": "Only under open sky", "type": "bool" },
+        { "key": "world-settings.default.mobs.phantom.burn-in-daylight", "label": "Burn in daylight", "type": "bool" },
+        { "key": "world-settings.default.mobs.phantom.ignore-players-with-torch", "label": "Ignore players holding a torch", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Villagers and golems",
+      "fields": [
+        { "key": "world-settings.default.mobs.villager.spawn-iron-golem.radius", "label": "No new golem within", "type": "int", "unit": "blocks", "options": [{ "value": "0", "label": "Vanilla" }], "min": 0, "max": 256, "help": "Villagers do not summon an iron golem when enough golems are this close. Limits iron farms." },
+        { "key": "world-settings.default.mobs.villager.spawn-iron-golem.limit", "label": "Golems allowed in that radius", "type": "int", "min": 0, "max": 1000 },
+        { "key": "world-settings.default.mobs.villager.can-breed", "label": "Villagers breed", "type": "bool" },
+        { "key": "world-settings.default.mobs.villager.allow-trading", "label": "Villagers trade", "type": "bool" },
+        { "key": "world-settings.default.mobs.villager.follow-emerald-blocks", "label": "Follow players with emerald blocks", "type": "bool" },
+        { "key": "world-settings.default.mobs.villager.can-be-leashed", "label": "Villagers can be leashed", "type": "bool" },
+        { "key": "world-settings.default.mobs.villager.clerics-farm-warts", "label": "Clerics farm nether wart", "type": "bool" },
+        { "key": "world-settings.default.mobs.iron_golem.poppy-calms-anger", "label": "Poppies calm iron golems", "type": "bool" },
+        { "key": "world-settings.default.mobs.iron_golem.healing-calms-anger", "label": "Healing calms iron golems", "type": "bool" },
+        { "key": "world-settings.default.mobs.iron_golem.can-swim", "label": "Iron golems swim", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Ridable mobs",
+      "fields": [
+        { "key": "world-settings.default.ridable-settings.babies-are-ridable", "label": "Babies are ridable", "type": "bool" },
+        { "key": "world-settings.default.ridable-settings.untamed-tamables-are-ridable", "label": "Untamed animals are ridable", "type": "bool" },
+        { "key": "world-settings.default.mobs.pig.ridable", "label": "Pigs", "type": "bool", "help": "Players can mount and steer these mobs. Purpur also checks a ride permission for each mob." },
+        { "key": "world-settings.default.mobs.cow.ridable", "label": "Cows", "type": "bool" },
+        { "key": "world-settings.default.mobs.strider.ridable", "label": "Striders", "type": "bool" },
+        { "key": "world-settings.default.mobs.llama.ridable", "label": "Llamas", "type": "bool" },
+        { "key": "world-settings.default.mobs.iron_golem.ridable", "label": "Iron golems", "type": "bool" },
+        { "key": "world-settings.default.mobs.villager.ridable", "label": "Villagers", "type": "bool" },
+        { "key": "world-settings.default.mobs.creeper.ridable", "label": "Creepers", "type": "bool" },
+        { "key": "world-settings.default.mobs.zombie.ridable", "label": "Zombies", "type": "bool" },
+        { "key": "world-settings.default.mobs.enderman.ridable", "label": "Endermen", "type": "bool" },
+        { "key": "world-settings.default.mobs.phantom.ridable", "label": "Phantoms", "type": "bool" },
+        { "key": "world-settings.default.mobs.wither.ridable", "label": "Withers", "type": "bool" },
+        { "key": "world-settings.default.mobs.ender_dragon.ridable", "label": "Ender dragons", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Players",
+      "fields": [
+        { "key": "world-settings.default.gameplay-mechanics.drowning.air-ticks", "label": "Air underwater", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 72000, "help": "Vanilla is 300 ticks (15 seconds)." },
+        { "key": "world-settings.default.gameplay-mechanics.drowning.ticks-per-damage", "label": "Drowning damage every", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 1200 },
+        { "key": "world-settings.default.gameplay-mechanics.drowning.damage-from-drowning", "label": "Drowning damage", "type": "float", "unit": "HP", "min": 0, "max": 1000 },
+        { "key": "world-settings.default.gameplay-mechanics.elytra.damage-per-second", "label": "Elytra durability per second", "type": "int", "min": 0, "max": 100 },
+        { "key": "world-settings.default.gameplay-mechanics.elytra.damage-per-boost.firework", "label": "Elytra durability per firework", "type": "int", "min": 0, "max": 100 },
+        { "key": "world-settings.default.gameplay-mechanics.elytra.damage-per-boost.trident", "label": "Elytra durability per riptide", "type": "int", "min": 0, "max": 100 },
+        { "key": "world-settings.default.gameplay-mechanics.elytra.kinetic-damage", "label": "Fly-into-wall damage", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.player.totem-of-undying-works-in-inventory", "label": "Totems work from the inventory", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.player.exp-dropped-on-death.maximum", "label": "Max XP dropped on death", "type": "int", "min": 0, "max": 100000 },
+        { "key": "world-settings.default.gameplay-mechanics.player.teleport-if-outside-border", "label": "Teleport back inside the border", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.player.fix-stuck-in-portal", "label": "Fix stuck in portal", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.infinity-bow.works-without-arrows", "label": "Infinity without arrows", "type": "bool" },
+        { "key": "world-settings.default.gameplay-mechanics.item.ender-pearl.cooldown", "label": "Ender pearl cooldown", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 1200 },
+        { "key": "world-settings.default.gameplay-mechanics.item.ender-pearl.endermite-spawn-chance", "label": "Endermite chance", "type": "float", "widget": "slider", "min": 0, "max": 1, "step": 0.01 }
+      ]
+    },
+    {
+      "title": "World",
+      "fields": [
+        { "key": "world-settings.default.blocks.farmland.disable-trampling", "label": "No farmland trampling", "type": "bool" },
+        { "key": "world-settings.default.blocks.farmland.only-players-trample", "label": "Only players trample farmland", "type": "bool" },
+        { "key": "world-settings.default.tools.hoe.replant-crops", "label": "Hoes replant crops", "type": "bool", "help": "Crops harvested with a hoe are replanted." },
+        { "key": "world-settings.default.blocks.piston.block-push-limit", "label": "Piston push limit", "type": "int", "widget": "slider", "unit": "blocks", "min": 1, "max": 128, "slider_max": 64, "help": "Vanilla is 12." },
+        { "key": "world-settings.default.blocks.dispenser.place-anvils", "label": "Dispensers place anvils", "type": "bool" },
+        { "key": "world-settings.default.blocks.sign.allow-colors", "label": "Colors on signs", "type": "bool" },
+        { "key": "world-settings.default.blocks.campfire.lit-when-placed", "label": "Campfires start lit", "type": "bool" },
+        { "key": "world-settings.default.blocks.dragon_egg.teleport", "label": "Dragon egg teleports", "type": "bool" },
+        { "key": "world-settings.default.blocks.lava.infinite-required-sources", "label": "Infinite lava sources", "type": "int", "min": 0, "max": 10, "help": "Neighbouring source blocks needed for flowing lava to become a new source, where lava can form infinite sources." },
+        { "key": "world-settings.default.blocks.coral.die-outside-water", "label": "Coral dies outside water", "type": "bool" },
+        { "key": "settings.allow-water-placement-in-the-end", "label": "Water in the End", "type": "bool" }
+      ]
+    }
+  ]
+}

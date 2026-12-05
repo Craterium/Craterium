@@ -1,0 +1,172 @@
+# This is the main configuration file for Purpur.
+# As you can see, there's tons to configure. Some options may impact gameplay, so use
+# with caution, and make sure you know what each option does before configuring.
+#
+# If you need help with the configuration or have any questions related to Purpur,
+# join us in our Discord guild.
+#
+# Website: https://purpurmc.org 
+# Docs: https://purpurmc.org/docs 
+
+settings:
+  messages:
+    afk-broadcast-away: <yellow><italic>%s is now AFK
+    afk-broadcast-back: <yellow><italic>%s is no longer AFK
+    afk-broadcast-use-display-name: false
+    afk-tab-list-prefix: '[AFK] '
+    afk-tab-list-suffix: ''
+  tps-catchup: true
+  lagging-threshold: 19.0
+  blocks:
+    barrel:
+      rows: 3
+    ender_chest:
+      six-rows: false
+      use-permissions-for-rows: false
+      persist-hidden-rows: true
+    beehive:
+      max-bees-inside: 3
+    anvil:
+      cumulative-cost: true
+    grindstone:
+      remove-name-and-lore: false
+  enchantment:
+    anvil:
+      allow-inapplicable-enchants: false
+      allow-incompatible-enchants: false
+      allow-higher-enchants-levels: false
+      replace-incompatible-enchants: false
+    allow-unsafe-enchant-command: false
+    clamp-levels: true
+  allow-water-placement-in-the-end: true
+world-settings:
+  default:
+    blocks:
+      anvil:
+        allow-colors: false
+      bed:
+        explode: true
+        explosion-power: 5.0
+        explosion-fire: true
+        explosion-effect: BLOCK
+      campfire:
+        lit-when-placed: true
+      coral:
+        die-outside-water: true
+      dispenser:
+        place-anvils: false
+      dragon_egg:
+        teleport: true
+      farmland:
+        disable-trampling: false
+        only-players-trample: false
+      lava:
+        infinite-required-sources: 2
+      piston:
+        block-push-limit: 12
+      respawn_anchor:
+        explode: true
+        explosion-power: 5.0
+        explosion-fire: true
+        explosion-effect: BLOCK
+      sign:
+        allow-colors: false
+      enchantment-table:
+        lapis-persists: false
+    tools:
+      hoe:
+        replant-crops: false
+    ridable-settings:
+      babies-are-ridable: true
+      untamed-tamables-are-ridable: true
+    mobs:
+      cow:
+        ridable: false
+      creeper:
+        ridable: false
+        allow-griefing: true
+      ender_dragon:
+        ridable: false
+      enderman:
+        ridable: false
+        allow-griefing: true
+      iron_golem:
+        ridable: false
+        can-swim: false
+        poppy-calms-anger: false
+        healing-calms-anger: false
+      llama:
+        ridable: false
+      phantom:
+        ridable: false
+        spawn:
+          min-sky-darkness: 5
+          only-above-sea-level: true
+          only-with-visible-sky: true
+        burn-in-daylight: true
+        ignore-players-with-torch: false
+      pig:
+        ridable: false
+      strider:
+        ridable: false
+      villager:
+        ridable: false
+        follow-emerald-blocks: false
+        can-be-leashed: false
+        can-breed: true
+        clerics-farm-warts: false
+        allow-trading: true
+        lobotomize:
+          enabled: false
+          check-interval: 100
+        spawn-iron-golem:
+          radius: 0
+          limit: 0
+      wither:
+        ridable: false
+      zombie:
+        ridable: false
+        aggressive-towards-villager-when-lagging: true
+    gameplay-mechanics:
+      use-better-mending: false
+      rain-stops-after-sleep: true
+      thunder-stops-after-sleep: true
+      daylight-cycle-ticks:
+        daytime: 12000
+        nighttime: 12000
+      drowning:
+        air-ticks: 300
+        ticks-per-damage: 20
+        damage-from-drowning: 2.0
+      elytra:
+        damage-per-second: 1
+        damage-per-boost:
+          firework: 0
+          trident: 0
+        kinetic-damage: true
+      infinity-bow:
+        works-without-arrows: false
+      item:
+        ender-pearl:
+          cooldown: 20
+          endermite-spawn-chance: 0.05000000074505806
+        shulker_box:
+          drop-contents-when-destroyed: true
+      player:
+        idle-timeout:
+          kick-if-idle: true
+          tick-nearby-entities: true
+          count-as-sleeping: false
+          update-tab-list: false
+          mobs-target: true
+        exp-dropped-on-death:
+          maximum: 100
+        teleport-if-outside-border: false
+        totem-of-undying-works-in-inventory: false
+        fix-stuck-in-portal: false
+        sleep-ignore-nearby-mobs: false
+        can-skip-night: true
+      silk-touch:
+        enabled: false
+        minimal-level: 1
+      entity-lifespan: 0

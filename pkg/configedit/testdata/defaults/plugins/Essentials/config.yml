@@ -1,0 +1,335 @@
+############################################################
+# +------------------------------------------------------+ #
+# |                       Notes                          | #
+# +------------------------------------------------------+ #
+############################################################
+
+# This is the config file for EssentialsX.
+# This config was generated for version 2.22.0.
+# View the up-to-date default config at https://git.io/JG4z1
+
+# If you want to use special characters in this document, such as accented letters, you MUST save the file as UTF-8, not ANSI.
+# If you receive an error when Essentials loads, ensure that:
+#  - No tabs are present: YAML only allows spaces
+#  - Indents are correct: YAML hierarchy is based entirely on indentation
+#  - You have "escaped" all apostrophes in your text: If you want to write "don't", for example, write "don''t" instead (note the doubled apostrophe)
+#  - Text with symbols is enclosed in single or double quotation marks
+
+# After editing the config, run '/essentials reload' in-game to apply the changes.
+
+# If you need help, you can join the EssentialsX community: https://essentialsx.net/community.html
+
+############################################################
+# +------------------------------------------------------+ #
+# |                 EssentialsX (Global)                 | #
+# +------------------------------------------------------+ #
+############################################################
+
+# A color code between 0-9 or a-f. Set to 'none' to disable.
+# In 1.16+, you can use hex color codes here as well (for example, #613e1d is brown).
+ops-name-color: '4'
+# The character(s) to prefix all nicknames, so that you know they are not true usernames.
+# Players with 'essentials.nick.hideprefix' will not be prefixed with the character(s).
+nickname-prefix: '~'
+# The maximum length allowed in nicknames. The nickname prefix is not included in this.
+max-nick-length: 16
+# Disable this if you have any other plugin that modifies the display name of a player.
+change-displayname: true
+# When EssentialsChat.jar isn't used, force Essentials to add the prefix and suffix from permissions plugins to display names.
+# This setting is ignored if EssentialsChat.jar is used, and defaults to true.
+# The value of 'change-displayname' above must be true.
+# Do not edit this setting unless you know what you are doing!
+#add-prefix-suffix: false
+
+# When this option is enabled, the (tab) player list will be updated with the display name.
+# The value of 'change-displayname' above must be true.
+#change-playerlist: true
+
+# When this option is enabled, player prefixes will be shown in the (tab) player list.
+# This feature only works for Minecraft version 1.8 and higher.
+# The value of 'change-playerlist' above must be true.
+#add-prefix-in-playerlist: true
+
+# When this option is enabled, player suffixes will be shown in the (tab) player list.
+# This feature only works for Minecraft version 1.8 and higher.
+# The value of 'change-playerlist' above must be true.
+#add-suffix-in-playerlist: true
+
+# If the teleport destination is unsafe, should players be teleported to the nearest safe location?
+# If this is set to true, Essentials will attempt to teleport players close to the intended destination.
+# If this is set to false, attempted teleports to unsafe locations will be cancelled with a warning.
+teleport-safety: true
+# If a player has any passengers, the teleport will fail. Should their passengers be dismounted before they are teleported?
+# If this is set to true, Essentials will dismount the player's passengers before teleporting.
+# If this is set to false, attempted teleports will be canceled with a warning.
+teleport-passenger-dismount: true
+# The delay, in seconds, required between /home, /tp, etc.
+teleport-cooldown: 0
+# The delay, in seconds, before a player actually teleports.
+# If the player moves or gets attacked in this timeframe, the teleport is cancelled.
+teleport-delay: 0
+# The delay, in seconds, during which a player can't be attacked by other players after being teleported by a command.
+# This also prevents the player from attacking others.
+teleport-invulnerability: 4
+# Whether to make all teleportations go to the center of the block, where the x and z coordinates' decimals become .5.
+teleport-to-center: true
+# The delay, in seconds, required between /heal or /feed attempts.
+heal-cooldown: 60
+# The default radius when /near is used.
+near-radius: 200
+# The maximum number of entities that can be spawned per use of the /spawnmob command.
+spawnmob-limit: 10
+# Whether SocialSpy should spy on private messages in addition to the commands from the list above.
+# If false, it will only monitor the commands from the list above.
+socialspy-messages: true
+# When this option is enabled, one-time use kits (i.e., delay < 0) will be
+# removed from '/kit list' when a player can no longer use them.
+skip-used-one-time-kits-from-kit-list: false
+# When enabled, armor from kits will automatically be equipped as long as the player's armor slots are empty.
+kit-auto-equip: false
+# Set this to true to enable permissions per warp.
+per-warp-permission: false
+# After this timeout in seconds, the player will be set as AFK.
+# This feature requires the player to have the 'essentials.afk.auto' permission.
+# Set to -1 for no timeout.
+auto-afk: 300
+# After this timeout in seconds, the player will either be kicked from
+# the server or commands in 'afk-timeout-commands' will be executed.
+# The 'essentials.afk.kickexempt' permission overrides this feature.
+# Set to -1 for no timeout.
+auto-afk-timeout: -1
+#- eco take {USERNAME} 10
+#- kick {USERNAME} You have been kicked for being inactive for {KICKTIME} minutes! You lost $10.
+
+# Set this to true if you want to freeze players when they are AFK.
+# Other players or monsters won't be able to push them out of AFK mode.
+# This will also enable temporary god mode for the AFK player.
+# The player must use the /afk command to leave AFK mode.
+freeze-afk-players: false
+# When a player is AFK, should they be able to pick up items?
+# Enable this if you want to prevent people from idling in mob traps.
+disable-item-pickup-while-afk: false
+# This setting controls if a player is marked as active upon interaction.
+cancel-afk-on-interact: true
+# Should Essentials automatically remove AFK status when a player moves?
+# Players will exit AFK on chat or command use, regardless of this setting.
+# Disable this to reduce server lag.
+cancel-afk-on-move: true
+# Should Essentials automatically remove AFK status when a player sends a chat message?
+cancel-afk-on-chat: true
+# Should AFK players be ignored when other players are trying to sleep?
+# When this setting is false, players won't be able to skip the night if some players are AFK.
+# Players with the permission 'essentials.sleepingignored' will always be ignored.
+sleep-ignores-afk-players: true
+# Change the player's /list name when they are AFK. This is none by default, which specifies that Essentials
+# should not interfere with the AFK player's /list name.
+# You may use color codes, {USERNAME} for the player's name, or {PLAYER} for the player's display name.
+afk-list-name: "none"
+# When a player enters or exits AFK mode, should the AFK notification be broadcast
+# to the entire server, or just to the player?
+# When this setting is false, only the player will be notified upon changing their AFK state.
+broadcast-afk-message: true
+# You can disable the Minecraft death messages here.
+death-messages: true
+# You can set custom join and quit messages here. Set this to "none" to use the default Minecraft message,
+# or set this to "" to hide the message entirely.
+#
+# Available placeholders:
+# {PLAYER} - The player's display name.
+# {USERNAME} - The player's username.
+# {PREFIX} - The player's prefix.
+# {SUFFIX} - The player's suffix.
+# {ONLINE} - The number of players online.
+# {UNIQUE} - The number of unique players to join the server.
+# {UPTIME} - The amount of time the server has been online.
+custom-join-message: "none"
+custom-quit-message: "none"
+# You can disable join and quit messages when the player count reaches a certain limit.
+# When the player count is below this number, join/quit messages will always be shown.
+# Set this to -1 to always show join and quit messages regardless of player count.
+hide-join-quit-messages-above: -1
+#- world_nether
+
+# Set to true to enable per-world permissions for teleporting between worlds with Essentials commands.
+# This applies to /world, /back, /tp[a|o|here|all] but not warps.
+# Give someone permission to teleport to a world with 'essentials.worlds.<worldname>'.
+# This does not affect the /home command; use 'world-home-permissions' below.
+world-teleport-permissions: false
+# Set the max walk and fly speeds to any value ranging from 0.1 to 1.0.
+# Note: These values act as ratios to the in-game speed levels, which range from 0 to 10.
+# For example, if the maximum speed is set to 0.8 and a player uses '/speed 10', their actual speed will be 0.8.
+max-walk-speed: 0.8
+max-fly-speed: 0.8
+# Set the timeout, in seconds, for players to accept a teleport request before it is cancelled.
+# Set to 0 for no timeout.
+tpa-accept-cancellation: 120
+# The maximum number of simultaneous teleport requests that can be pending for any player.
+# Once past this threshold, old requests will instantly time out.
+tpa-max-requests: 5
+# Should Essentials check for updates?
+# If set to true, Essentials will show notifications when a new version is available.
+# This uses the public GitHub API and no identifying information is sent or stored.
+update-check: true
+# Set to true to enable per-world permissions for using homes to teleport between worlds.
+# This applies to the /home command only.
+# Give someone permission to teleport to a world with 'essentials.worlds.<worldname>'.
+world-home-permissions: false
+# Allow players to have multiple homes.
+# Players need 'essentials.sethome.multiple' before they can have more than 1 home.
+# You can set the default number of multiple homes using the 'default' rank below.
+# To remove the home limit entirely, give people 'essentials.sethome.multiple.unlimited'.
+#
+# To grant different home amounts to different people, you need to define a "home rank" below.
+# Once created, give the matching permission: 'essentials.sethome.multiple.<home_rank>'.
+# Note: The "home ranks" defined below do not need to match your permissions plugin's group names.
+#
+# In this example, someone with 'essentials.sethome.multiple' and 'essentials.sethome.multiple.vip' will have 5 homes.
+# Remember, they must have BOTH permission nodes in order to be able to set multiple homes.
+# For more information, visit https://wiki.ess3.net/wiki/Multihome
+sethome-multiple:
+  default: 3
+# Controls whether players need the permission 'essentials.home.compass' in order to point
+# the player's compass toward their first home.
+# Leaving this as false will retain Essentials' original behavior, which is to always
+# change the compass' direction to point toward the player's first home.
+compass-towards-home-perm: false
+# If no home is set, would you like to send the player to spawn?
+# If set to false, players will not be teleported when they run /home without first setting a home.
+spawn-if-no-home: true
+# Should players be asked to provide confirmation for homes they attempt to overwrite?
+confirm-home-overwrite: false
+############################################################
+# +------------------------------------------------------+ #
+# |                       Economy                        | #
+# +------------------------------------------------------+ #
+############################################################
+
+# For more information, visit https://wiki.ess3.net/wiki/Essentials_Economy
+
+# You can control the values of items that are sold to the server by using the /setworth command and 'worth.yml'.
+
+# Defines the balance new players start with.
+starting-balance: 0
+# To make /example cost $1000 PER USE:
+#example: 1000
+# To make '/kit tools' cost $1500 PER USE:
+#kit-tools: 1500
+
+# Set this to a currency symbol you want to use.
+# Remember, if you want to use special characters in this document, such as accented letters,
+# you MUST save the file as UTF-8, not ANSI.
+currency-symbol: '$'
+# Enable this to make the currency symbol appear at the end of the amount rather than at the start.
+# For example, the euro symbol typically appears after the current amount.
+currency-symbol-suffix: false
+# Set the maximum amount of money a player can have.
+# Note: Extremely large numbers may have unintended consequences.
+max-money: 10000000000000
+# Set the minimum amount of money a player can have (must be greater than the negative value of max-money).
+# Setting this to 0 will disable overdrafts/loans completely.
+# Players need 'essentials.eco.loan' permission to have a negative balance.
+min-money: -10000
+# Enable this to log all interactions with buy/sell/trade signs and the sell command.
+economy-log-enabled: false
+# The minimum acceptable amount to be used in /pay.
+minimum-pay-amount: 0.001
+# Enable this to block players who try to /pay someone who is ignoring them.
+pay-excludes-ignore-list: false
+# Whether players with a balance of $0 or less should be shown in the balance top list.
+# Setting this to false will hide balances with $0 or less.
+# Note: After reloading the config, run '/baltop force' for changes to take effect.
+show-zero-baltop: true
+############################################################
+# +------------------------------------------------------+ #
+# |                   EssentialsX Chat                   | #
+# +------------------------------------------------------+ #
+############################################################
+
+# You need to install the EssentialsX Chat module for this section to work.
+# See https://essentialsx.net/wiki/Module-Breakdown.html for more information.
+chat:
+  # If Essentials Chat is installed, this sets how many blocks a player's chat will travel. Set to 0 for global chat.
+  # Players with 'essentials.chat.spy' will see everything, regardless of this setting.
+  # Players with 'essentials.chat.shout' can override this by prefixing their message with an exclamation mark (!).
+  # Players with 'essentials.chat.question' can override this by prefixing their message with a question mark (?).
+  # You can add command costs for shout/question by adding 'chat-shout' and 'chat-question' to the 'command-costs' section above.
+  radius: 0
+  # Chat formatting can be configured in two ways:
+  #  - A standard format for all chat ('format' section)
+  #  - Group-specific chat formats for extra variation ('group-formats' section)
+  #
+  # You can use permissions to control whether players can use formatting codes in their chat messages.
+  # See https://essentialsx.net/wiki/Color-Permissions.html for more information.
+  #
+  # You can also specify a sub-format for each chat type.
+  # For more information on chat formatting, visit the wiki: https://wiki.ess3.net/wiki/Chat_Formatting#Chat_Formatting
+  #
+  # Available placeholders:
+  # {MESSAGE} - The content of the chat message.
+  # {USERNAME} - The sender's username.
+  # {DISPLAYNAME} - The sender's display name.
+  # {NICKNAME} - The sender's Essentials nickname. If the sender has no nickname, the username is shown.
+  # {PREFIX} - The sender's prefix, supplied by a permissions plugin.
+  # {SUFFIX} - The sender's suffix, supplied by a permissions plugin.
+  # {GROUP} - The sender's primary group name, supplied by a permissions plugin.
+  # {WORLD} - The world alias of the sender's current world. See the world-aliases section below for details.
+  # {WORLDNAME} - The full name of the sender's current world.
+  # {SHORTWORLDNAME} - The first character of the sender's current world.
+  # {TEAMNAME} - The sender's scoreboard team name.
+  # {TEAMPREFIX} - The sender's scoreboard team prefix.
+  # {TEAMSUFFIX} - The sender's scoreboard team suffix.
+  #
+  # Note: The {DISPLAYNAME} placeholder includes {PREFIX} and {SUFFIX} by default.
+  # Using these together may result in double prefixes/suffixes in chat.
+  format: '<{DISPLAYNAME}> {MESSAGE}'
+  #format: '&7[{GROUP}]&r {DISPLAYNAME}&7:&r {MESSAGE}'
+  #format: '&7{PREFIX}&r {NICKNAME}&r &7{SUFFIX}&r: {MESSAGE}'
+############################################################
+# +------------------------------------------------------+ #
+# |            EssentialsX Spawn + New Players           | #
+# +------------------------------------------------------+ #
+############################################################
+
+# You need to install the EssentialsX Spawn module for this section to work.
+# See https://essentialsx.net/wiki/Module-Breakdown.html for more information.
+newbies:
+  # Should Essentials announce to the server when someone logs in for the first time?
+  # {DISPLAYNAME} will be replaced with the player name.
+  # Set to '' to disable.
+  #announce-format: ''
+  announce-format: '&dWelcome {DISPLAYNAME}&d to the server!'
+  # When players spawn for the first time, which spawnpoint should be used?
+  # Set to 'none' to use the spawnpoint of the world.
+  # Different spawn names can be set using '/setspawn <group>'.
+  spawnpoint: newbies
+  # Should players receive items on their first join?
+  # This kit will be given regardless of cost and permissions and won't trigger any kit delay (cooldown).
+  # Set to '' to disable.
+  #kit: ''
+  kit: tools
+# When players die, should they respawn at their first home or bed instead of the spawnpoint?
+respawn-at-home: false
+# When players die, should they respawn at their bed instead of their first home or the spawnpoint?
+# The 'respawn-at-home' setting above must also be true for this to take effect.
+respawn-at-home-bed: true
+# When players die, should Essentials respect their respawn anchors?
+respawn-at-anchor: false
+# If configured, players will spawn at a random location instead of their spawnpoint.
+# This will override the newbies spawnpoint set above.
+#
+# The location must first be set using the /settpr command or in 'tpr.yml'.
+# After a tpr location is created, set the world name (or the name defined in 'tpr.yml') below.
+random-spawn-location: "none"
+# If configured, players will respawn at the random respawn location when they die.
+# See 'random-spawn-location' above for additional location information.
+random-respawn-location: "none"
+# Teleport all joining players to their spawnpoint.
+spawn-on-join: false
+# The following value of 'guests' states that all players in the 'guests' group will be teleported to spawn when joining.
+#spawn-on-join: guests
+# The following list value states that all players in the 'guests' or 'admin' groups will be teleported to spawn when joining.
+#spawn-on-join:
+#  - guests
+#  - admin
+
+# End of file <-- No seriously, you're done with configuration.

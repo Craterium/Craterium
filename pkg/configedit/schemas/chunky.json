@@ -1,0 +1,21 @@
+{
+  "id": "chunky",
+  "file": "plugins/Chunky/config.yml",
+  "format": "yaml",
+  "title": "Chunky",
+  "description": "Pre-generates the world so players do not wait for new terrain. Start a run with /chunky start; set the radius with /chunky radius.",
+  "kinds": ["server", "hybrid"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Generation",
+      "fields": [
+        { "key": "continue-on-restart", "label": "Continue after a restart", "type": "bool", "help": "Resume unfinished runs when the server starts, e.g. after a scheduled restart." },
+        { "key": "force-load-existing-chunks", "label": "Load existing chunks too", "type": "bool", "help": "Also load chunks that already exist instead of skipping them. Much slower." },
+        { "key": "update-interval", "label": "Progress every", "type": "int", "widget": "duration", "unit": "s", "min": 1, "max": 3600 },
+        { "key": "silent", "label": "No progress messages", "type": "bool" },
+        { "key": "language", "label": "Language", "type": "string", "help": "e.g. en, de, fr." }
+      ]
+    }
+  ]
+}

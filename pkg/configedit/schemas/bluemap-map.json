@@ -1,0 +1,43 @@
+{
+  "id": "bluemap-map",
+  "file": "plugins/BlueMap/maps/world.conf",
+  "also": ["plugins/BlueMap/maps/world_the_nether.conf", "plugins/BlueMap/maps/world_the_end.conf"],
+  "format": "hocon",
+  "title": "BlueMap map",
+  "description": "One map. Changes marked as needing a re-render take effect after /bluemap purge <map>. The render mask and marker sets are in the text editor.",
+  "kinds": ["server", "hybrid"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Map",
+      "fields": [
+        { "key": "name", "label": "Name", "type": "string", "help": "Shown in the web app." },
+        { "key": "sorting", "label": "Order", "type": "int", "min": -10000, "max": 10000, "help": "Lower numbers come first in the map list." },
+        { "key": "enable-perspective-view", "label": "3D view", "type": "bool" },
+        { "key": "enable-flat-view", "label": "Flat view", "type": "bool" },
+        { "key": "enable-free-flight-view", "label": "Free-flight view", "type": "bool" },
+        { "key": "enable-hires", "label": "Detailed tiles", "type": "bool", "help": "Off renders much faster and uses far less space, but zooming in no longer shows 3D models. Turning it back on needs a re-render." }
+      ]
+    },
+    {
+      "title": "Look",
+      "fields": [
+        { "key": "sky-color", "label": "Sky color", "type": "string", "help": "e.g. #7dabff." },
+        { "key": "void-color", "label": "Void color", "type": "string" },
+        { "key": "ambient-light", "label": "Ambient light", "type": "float", "widget": "slider", "min": 0, "max": 1, "step": 0.05, "help": "Light every block gets. 0 is none, 1 is fully lit." },
+        { "key": "render-edges", "label": "Render edges", "type": "bool", "help": "Only matters with a render mask. Needs a re-render." },
+        { "key": "edge-light-strength", "label": "Edge light", "type": "int", "widget": "slider", "min": 0, "max": 15 }
+      ]
+    },
+    {
+      "title": "What gets rendered",
+      "fields": [
+        { "key": "remove-caves-below-y", "label": "Remove caves below Y", "type": "int", "min": -10000, "max": 10000, "help": "Unlit blocks below this height are left out, which makes the map faster in browsers. Very high removes caves everywhere, very low keeps all. Needs a re-render." },
+        { "key": "cave-detection-ocean-floor", "label": "Cave detection from ocean floor", "type": "int", "min": -10000, "max": 10000, "help": "Blocks this far above the ocean floor are always kept. 10000 turns it off. Needs a re-render." },
+        { "key": "cave-detection-uses-block-light", "label": "Use block light for caves", "type": "bool", "help": "Also uses block light, not only sky light, to find caves. Needs a re-render." },
+        { "key": "min-inhabited-time", "label": "Only visited chunks", "type": "int", "unit": "ticks", "options": [{ "value": "0", "label": "All chunks" }], "min": 0, "max": 2000000000, "help": "Render only chunks where players have spent at least this long." },
+        { "key": "ignore-missing-light-data", "label": "Render chunks without light data", "type": "bool", "help": "For when a mod stops light from being saved. Such chunks look fully lit and their caves are not removed." }
+      ]
+    }
+  ]
+}

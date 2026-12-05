@@ -1,0 +1,62 @@
+{
+  "id": "worldedit",
+  "file": "plugins/WorldEdit/config.yml",
+  "format": "yaml",
+  "title": "WorldEdit",
+  "description": "Limits, wands, history and logging. Apply with /worldedit reload. The list of disallowed blocks is under Other settings in the text editor.",
+  "kinds": ["server", "hybrid"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Limits",
+      "fields": [
+        { "key": "limits.max-blocks-changed.default", "label": "Blocks per edit (default)", "type": "int", "options": [{ "value": "-1", "label": "Unlimited" }], "min": -1, "max": 2000000000, "help": "Players can raise their own limit with //limit up to the maximum below. Protects the server from accidental huge edits." },
+        { "key": "limits.max-blocks-changed.maximum", "label": "Blocks per edit (maximum)", "type": "int", "options": [{ "value": "-1", "label": "Unlimited" }], "min": -1, "max": 2000000000, "help": "worldedit.limit.unrestricted bypasses it." },
+        { "key": "limits.max-radius", "label": "Max radius", "type": "int", "unit": "blocks", "options": [{ "value": "-1", "label": "Unlimited" }], "min": -1, "max": 100000, "help": "For spheres, cylinders and other radius commands." },
+        { "key": "limits.max-brush-radius", "label": "Max brush radius", "type": "int", "unit": "blocks", "min": 0, "max": 1000 },
+        { "key": "limits.max-super-pickaxe-size", "label": "Max super pickaxe size", "type": "int", "unit": "blocks", "min": 0, "max": 1000 },
+        { "key": "limits.max-polygonal-points.maximum", "label": "Max polygon points", "type": "int", "options": [{ "value": "-1", "label": "Unlimited" }], "min": -1, "max": 100000 },
+        { "key": "limits.butcher-radius.default", "label": "/butcher radius (default)", "type": "int", "unit": "blocks", "options": [{ "value": "-1", "label": "Unlimited" }], "min": -1, "max": 100000 },
+        { "key": "limits.butcher-radius.maximum", "label": "/butcher radius (maximum)", "type": "int", "unit": "blocks", "options": [{ "value": "-1", "label": "Unlimited" }], "min": -1, "max": 100000 },
+        { "key": "limits.vertical-height.default", "label": "Default vertical height", "type": "int", "unit": "blocks", "min": 1, "max": 4096 },
+        { "key": "calculation.timeout", "label": "Expression timeout", "type": "int", "widget": "duration", "unit": "ms", "min": 1, "max": 600000, "help": "How long //generate and other expressions may calculate." }
+      ]
+    },
+    {
+      "title": "History",
+      "fields": [
+        { "key": "history.size", "label": "Undo steps", "type": "int", "widget": "slider", "unit": "steps", "min": 0, "max": 1000, "slider_max": 100 },
+        { "key": "history.expiration", "label": "Forget history after", "type": "int", "widget": "duration", "unit": "min", "min": 0, "max": 100000, "help": "After a player has been offline this long." }
+      ]
+    },
+    {
+      "title": "Tools",
+      "fields": [
+        { "key": "wand-item", "label": "Selection wand", "type": "string", "help": "An item ID, e.g. minecraft:wooden_axe." },
+        { "key": "navigation-wand.item", "label": "Navigation wand", "type": "string" },
+        { "key": "navigation-wand.max-distance", "label": "Navigation wand distance", "type": "int", "unit": "blocks", "min": 1, "max": 10000 },
+        { "key": "super-pickaxe.drop-items", "label": "Super pickaxe drops items", "type": "bool" },
+        { "key": "server-side-cui", "label": "Show selections in game", "type": "bool", "help": "Outlines selections with structure blocks for players without the WorldEdit CUI mod." },
+        { "key": "show-help-on-first-use", "label": "Help on first use", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Survival use",
+      "fields": [
+        { "key": "use-inventory.enable", "label": "Use the player's inventory", "type": "bool", "help": "Edits take blocks from the inventory and give broken ones back." },
+        { "key": "use-inventory.allow-override", "label": "Allow bypass permission", "type": "bool", "help": "worldedit.inventory.unrestricted skips it." },
+        { "key": "use-inventory.creative-mode-overrides", "label": "Creative mode bypasses", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Logging and permissions",
+      "fields": [
+        { "key": "logging.log-commands", "label": "Log commands", "type": "bool" },
+        { "key": "logging.file", "label": "Log file", "type": "string" },
+        { "key": "no-op-permissions", "label": "Operators need permissions", "type": "bool", "help": "Operators do not get WorldEdit permissions automatically." },
+        { "key": "command-block-support", "label": "Command blocks", "type": "bool" },
+        { "key": "saving.dir", "label": "Schematic folder", "type": "string" }
+      ]
+    }
+  ]
+}

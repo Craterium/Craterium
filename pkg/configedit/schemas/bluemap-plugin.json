@@ -1,0 +1,31 @@
+{
+  "id": "bluemap-plugin",
+  "file": "plugins/BlueMap/plugin.conf",
+  "also": ["config/bluemap/plugin.conf"],
+  "format": "hocon",
+  "title": "BlueMap players",
+  "description": "Players on the live map and pausing renders while people play. Hidden game modes are a list, so edit them in the text editor.",
+  "kinds": ["server", "hybrid", "loader"],
+  "enhanced": true,
+  "sections": [
+    {
+      "title": "Player markers",
+      "fields": [
+        { "key": "live-player-markers", "label": "Show players on the map", "type": "bool" },
+        { "key": "hide-vanished", "label": "Hide vanished players", "type": "bool" },
+        { "key": "hide-invisible", "label": "Hide invisible players", "type": "bool", "help": "With the invisibility effect." },
+        { "key": "hide-sneaking", "label": "Hide sneaking players", "type": "bool" },
+        { "key": "hide-different-world", "label": "Hide players in other worlds", "type": "bool" },
+        { "key": "hide-below-sky-light", "label": "Hide below sky light", "type": "int", "widget": "slider", "min": 0, "max": 16, "help": "Players are hidden only when both light levels are below their limits. 0 never hides." },
+        { "key": "hide-below-block-light", "label": "Hide below block light", "type": "int", "widget": "slider", "min": 0, "max": 16 },
+        { "key": "skin-download", "label": "Download skins", "type": "bool", "help": "Fetched from Mojang when a player joins, for their marker." }
+      ]
+    },
+    {
+      "title": "Performance",
+      "fields": [
+        { "key": "player-render-limit", "label": "Pause rendering at", "type": "int", "unit": "players", "options": [{ "value": "-1", "label": "Never" }], "min": -1, "max": 10000, "help": "Rendering stops while this many players or more are online." }
+      ]
+    }
+  ]
+}

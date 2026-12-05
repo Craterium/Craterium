@@ -3,32 +3,184 @@
   "file": "config/paper-world-defaults.yml",
   "format": "yaml",
   "title": "Paper (world defaults)",
-  "description": "Defaults for every world on a Paper server. Only keys present in your file are shown.",
+  "description": "Defaults for every world on a Paper server; a world's own paper-world.yml can override them. Only keys present in your file are shown. Values like \"default\" or \"disabled\" are in Other settings.",
   "kinds": ["server", "hybrid"],
+  "enhanced": true,
   "sections": [
     {
       "title": "Anti-Xray",
       "fields": [
-        { "key": "anticheat.anti-xray.enabled", "label": "Anti-Xray", "type": "bool", "help": "Hides ores from X-ray clients." },
-        { "key": "anticheat.anti-xray.engine-mode", "label": "Engine mode", "type": "enum", "options": [{ "value": "1", "label": "1: hide ores" }, { "value": "2", "label": "2: fake ores everywhere" }, { "value": "3", "label": "3: fake ores, lighter" }] }
+        { "key": "anticheat.anti-xray.enabled", "label": "Anti-Xray", "type": "bool", "help": "Hides ores from X-ray clients and texture packs. Costs some CPU when chunks are sent." },
+        { "key": "anticheat.anti-xray.engine-mode", "label": "Engine mode", "type": "enum", "options": [{ "value": "1", "label": "1: hide ores" }, { "value": "2", "label": "2: fake ores everywhere" }, { "value": "3", "label": "3: fake ores in layers" }], "help": "Mode 1 replaces hidden ores with stone. Modes 2 and 3 fill hidden blocks with fake ores, which defeats more cheats but sends larger chunks." },
+        { "key": "anticheat.anti-xray.max-block-height", "label": "Hide up to height", "type": "int", "widget": "slider", "unit": "Y", "min": -64, "max": 320, "step": 16, "help": "Blocks above this height are sent as they are. Rounded to a multiple of 16." },
+        { "key": "anticheat.anti-xray.update-radius", "label": "Reveal radius", "type": "int", "widget": "slider", "unit": "blocks", "min": 0, "max": 2, "help": "Hidden blocks this close to a changed block are revealed." },
+        { "key": "anticheat.anti-xray.lava-obscures", "label": "Lava hides blocks", "type": "bool", "help": "Treat lava like a solid block, so ores behind it stay hidden." },
+        { "key": "anticheat.anti-xray.use-permission", "label": "Bypass permission", "type": "bool", "help": "Players with paper.antixray.bypass see real ores." }
       ]
     },
     {
-      "title": "Performance",
+      "title": "Mob spawning",
       "fields": [
-        { "key": "environment.optimize-explosions", "label": "Optimize explosions", "type": "bool" },
-        { "key": "collisions.max-entity-collisions", "label": "Max entity collisions", "type": "int", "widget": "slider", "unit": "entities", "min": 0, "max": 64 },
-        { "key": "chunks.max-auto-save-chunks-per-tick", "label": "Max autosave chunks per tick", "type": "int", "min": 1, "max": 1000 },
-        { "key": "chunks.prevent-moving-into-unloaded-chunks", "label": "Block moving into unloaded chunks", "type": "bool" },
-        { "key": "hopper.disable-move-event", "label": "Skip hopper move events", "type": "bool", "help": "Faster hoppers, but plugins cannot see items moving." },
-        { "key": "misc.redstone-implementation", "label": "Redstone implementation", "type": "enum", "options": [{ "value": "VANILLA", "label": "Vanilla" }, { "value": "EIGENCRAFT", "label": "Eigencraft" }, { "value": "ALTERNATE_CURRENT", "label": "Alternate Current (fastest)" }] }
+        { "key": "entities.spawning.per-player-mob-spawns", "label": "Per-player mob caps", "type": "bool", "help": "Each player gets their own share of the mob cap, so one AFK farm cannot use up the spawns of the whole server." },
+        { "key": "entities.spawning.spawn-limits.monster", "label": "Monster cap", "type": "int", "options": [{ "value": "-1", "label": "From bukkit.yml" }], "min": -1, "max": 1000 },
+        { "key": "entities.spawning.spawn-limits.creature", "label": "Animal cap", "type": "int", "options": [{ "value": "-1", "label": "From bukkit.yml" }], "min": -1, "max": 1000 },
+        { "key": "entities.spawning.spawn-limits.ambient", "label": "Bat cap", "type": "int", "options": [{ "value": "-1", "label": "From bukkit.yml" }], "min": -1, "max": 1000 },
+        { "key": "entities.spawning.spawn-limits.water_creature", "label": "Water animal cap", "type": "int", "options": [{ "value": "-1", "label": "From bukkit.yml" }], "min": -1, "max": 1000 },
+        { "key": "entities.spawning.spawn-limits.water_ambient", "label": "Fish cap", "type": "int", "options": [{ "value": "-1", "label": "From bukkit.yml" }], "min": -1, "max": 1000 },
+        { "key": "entities.spawning.ticks-per-spawn.monster", "label": "Monster spawn attempts every", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "-1", "label": "From bukkit.yml" }], "min": -1, "max": 6000 },
+        { "key": "entities.spawning.ticks-per-spawn.creature", "label": "Animal spawn attempts every", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "-1", "label": "From bukkit.yml" }], "min": -1, "max": 6000 },
+        { "key": "entities.spawning.count-all-mobs-for-spawning", "label": "Count spawner mobs", "type": "bool", "help": "Mobs from spawners count toward the mob cap too." },
+        { "key": "entities.spawning.iron-golems-can-spawn-in-air", "label": "Iron golems spawn in air", "type": "bool" },
+        { "key": "entities.spawning.all-chunks-are-slime-chunks", "label": "Slimes in every chunk", "type": "bool" },
+        { "key": "entities.spawning.disable-mob-spawner-spawn-egg-transformation", "label": "Lock spawner mob type", "type": "bool", "help": "Players cannot change a spawner's mob with a spawn egg." },
+        { "key": "entities.spawning.duplicate-uuid.mode", "label": "Duplicate entity UUIDs", "type": "enum", "options": [{ "value": "SAFE_REGEN", "label": "Give a new UUID, delete close duplicates" }, { "value": "DELETE", "label": "Delete the duplicate" }, { "value": "NOTHING", "label": "Do nothing" }, { "value": "WARN", "label": "Only warn" }], "help": "What happens when a loaded entity has the same UUID as one already in the world (usually from copied region files)." }
       ]
     },
     {
-      "title": "Tick rates",
+      "title": "Wandering trader and patrols",
       "fields": [
-        { "key": "tick-rates.grass-spread", "label": "Grass spread", "type": "int", "widget": "slider", "unit": "ticks", "min": 1, "max": 100 },
-        { "key": "tick-rates.container-update", "label": "Container update", "type": "int", "widget": "slider", "unit": "ticks", "min": 1, "max": 100 }
+        { "key": "entities.spawning.wandering-trader.spawn-chance-min", "label": "Trader chance (min)", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 100 },
+        { "key": "entities.spawning.wandering-trader.spawn-chance-max", "label": "Trader chance (max)", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 100 },
+        { "key": "entities.spawning.wandering-trader.spawn-chance-failure-increment", "label": "Chance added after a miss", "type": "int", "widget": "slider", "unit": "%", "min": 0, "max": 100 },
+        { "key": "entities.spawning.wandering-trader.spawn-day-length", "label": "Trader attempt every", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 1728000, "help": "Vanilla tries once per in-game day (24000 ticks)." },
+        { "key": "entities.behavior.pillager-patrols.disable", "label": "Disable pillager patrols", "type": "bool" },
+        { "key": "entities.behavior.pillager-patrols.spawn-chance", "label": "Patrol chance", "type": "float", "widget": "slider", "min": 0, "max": 1, "step": 0.05, "help": "Chance per attempt, 0 to 1." },
+        { "key": "entities.behavior.pillager-patrols.spawn-delay.ticks", "label": "Patrol attempt every", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 1728000 },
+        { "key": "entities.behavior.pillager-patrols.start.day", "label": "Patrols from day", "type": "int", "min": 0, "max": 100000, "help": "Patrols spawn only after this many in-game days." }
+      ]
+    },
+    {
+      "title": "Mob behaviour",
+      "fields": [
+        { "key": "entities.behavior.phantoms-only-attack-insomniacs", "label": "Phantoms only attack insomniacs", "type": "bool", "help": "Phantoms ignore players who slept recently." },
+        { "key": "entities.behavior.phantoms-do-not-spawn-on-creative-players", "label": "No phantoms for creative players", "type": "bool" },
+        { "key": "entities.behavior.player-insomnia-start-ticks", "label": "Phantoms after no sleep for", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 1728000, "help": "Vanilla is 72000 ticks, three in-game days." },
+        { "key": "entities.behavior.phantoms-spawn-attempt-min-seconds", "label": "Phantom attempt every (min)", "type": "int", "widget": "duration", "unit": "s", "min": 1, "max": 86400 },
+        { "key": "entities.behavior.phantoms-spawn-attempt-max-seconds", "label": "Phantom attempt every (max)", "type": "int", "widget": "duration", "unit": "s", "min": 1, "max": 86400 },
+        { "key": "entities.behavior.mobs-can-always-pick-up-loot.zombies", "label": "Zombies always pick up loot", "type": "bool" },
+        { "key": "entities.behavior.mobs-can-always-pick-up-loot.skeletons", "label": "Skeletons always pick up loot", "type": "bool" },
+        { "key": "entities.behavior.zombies-target-turtle-eggs", "label": "Zombies trample turtle eggs", "type": "bool" },
+        { "key": "entities.behavior.piglins-guard-chests", "label": "Piglins guard chests", "type": "bool" },
+        { "key": "entities.behavior.nerf-pigmen-from-nether-portals", "label": "Nerf piglins from portals", "type": "bool", "help": "Zombified piglins from Overworld portals get no AI." },
+        { "key": "entities.behavior.disable-creeper-lingering-effect", "label": "No creeper effect clouds", "type": "bool", "help": "Creepers with potion effects do not leave a lingering cloud when they explode." },
+        { "key": "entities.behavior.disable-chest-cat-detection", "label": "Cats do not block chests", "type": "bool" },
+        { "key": "entities.behavior.allow-spider-world-border-climbing", "label": "Spiders climb the world border", "type": "bool" },
+        { "key": "entities.behavior.ender-dragons-death-always-places-dragon-egg", "label": "Dragon egg every time", "type": "bool", "help": "Each defeated dragon leaves an egg, not only the first." },
+        { "key": "entities.behavior.should-remove-dragon", "label": "Remove a dragon without a portal", "type": "bool" },
+        { "key": "entities.behavior.disable-player-crits", "label": "Disable critical hits", "type": "bool" },
+        { "key": "entities.behavior.parrots-are-unaffected-by-player-movement", "label": "Parrots stay on shoulders", "type": "bool", "help": "Parrots only leave the shoulder when the player sneaks." },
+        { "key": "entities.behavior.baby-zombie-movement-modifier", "label": "Baby zombie speed bonus", "type": "float", "min": -1, "max": 10, "step": 0.1, "help": "Vanilla is 0.5, i.e. 50% faster than adult zombies." },
+        { "key": "entities.behavior.experience-merge-max-value", "label": "Max XP per merged orb", "type": "int", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 100000 },
+        { "key": "entities.behavior.only-merge-items-horizontally", "label": "Merge items only sideways", "type": "bool", "help": "Items at different heights do not merge." }
+      ]
+    },
+    {
+      "title": "Entities",
+      "fields": [
+        { "key": "entities.armor-stands.tick", "label": "Tick armor stands", "type": "bool", "help": "Off saves CPU with many decorative armor stands; they then do not fall or get pushed." },
+        { "key": "entities.armor-stands.do-collision-entity-lookups", "label": "Armor stand collisions", "type": "bool" },
+        { "key": "entities.markers.tick", "label": "Tick marker entities", "type": "bool" },
+        { "key": "entities.spawning.max-arrow-despawn-invulnerability", "label": "Arrow despawn protection", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 72000 },
+        { "key": "entities.spawning.filter-bad-tile-entity-nbt-from-falling-blocks", "label": "Filter falling block NBT", "type": "bool", "help": "Strip block entity data from falling blocks, against item and command exploits." },
+        { "key": "collisions.max-entity-collisions", "label": "Max entity collisions", "type": "int", "widget": "slider", "unit": "entities", "min": 0, "max": 64, "help": "How many other entities one entity collides with per tick. Lower values help big mob farms." },
+        { "key": "collisions.only-players-collide", "label": "Only players collide", "type": "bool" },
+        { "key": "collisions.allow-vehicle-collisions", "label": "Vehicle collisions", "type": "bool" },
+        { "key": "collisions.allow-player-cramming-damage", "label": "Cramming hurts players", "type": "bool" },
+        { "key": "collisions.fix-climbing-bypassing-cramming-rule", "label": "Climbing respects cramming", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Chunks",
+      "fields": [
+        { "key": "chunks.max-auto-save-chunks-per-tick", "label": "Autosave chunks per tick", "type": "int", "min": 1, "max": 1000, "help": "Spreads autosaves over several ticks so they do not cause lag spikes." },
+        { "key": "chunks.prevent-moving-into-unloaded-chunks", "label": "Block moving into unloaded chunks", "type": "bool", "help": "Players stop at chunks that are not loaded yet instead of loading them synchronously." },
+        { "key": "chunks.flush-regions-on-save", "label": "Flush regions on save", "type": "bool", "help": "Force region files to disk on every save. Safer against power loss, slower." },
+        { "key": "chunks.fixed-chunk-inhabited-time", "label": "Fixed inhabited time", "type": "int", "widget": "duration", "unit": "ticks", "options": [{ "value": "-1", "label": "Off" }], "min": -1, "max": 3600000, "help": "Pretend every chunk was inhabited this long. Local difficulty grows with it; 0 keeps it as low as possible." },
+        { "key": "chunks.entity-per-chunk-save-limit.experience_orb", "label": "XP orbs saved per chunk", "type": "int", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 10000, "help": "Extra entities of this type are dropped when the chunk is saved." },
+        { "key": "chunks.entity-per-chunk-save-limit.arrow", "label": "Arrows saved per chunk", "type": "int", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 10000 },
+        { "key": "chunks.entity-per-chunk-save-limit.snowball", "label": "Snowballs saved per chunk", "type": "int", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 10000 },
+        { "key": "chunks.entity-per-chunk-save-limit.ender_pearl", "label": "Ender pearls saved per chunk", "type": "int", "options": [{ "value": "-1", "label": "No limit" }], "min": -1, "max": 10000 }
+      ]
+    },
+    {
+      "title": "Environment",
+      "fields": [
+        { "key": "environment.optimize-explosions", "label": "Optimize explosions", "type": "bool", "help": "Caches explosion calculations. Much faster for TNT cannons and creeper farms." },
+        { "key": "environment.disable-explosion-knockback", "label": "No explosion knockback", "type": "bool" },
+        { "key": "environment.disable-thunder", "label": "No thunderstorms", "type": "bool" },
+        { "key": "environment.disable-ice-and-snow", "label": "No ice and snow forming", "type": "bool" },
+        { "key": "environment.fire-tick-delay", "label": "Fire spreads every", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 1200 },
+        { "key": "environment.water-over-lava-flow-speed", "label": "Water over lava flow delay", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 100 },
+        { "key": "environment.frosted-ice.enabled", "label": "Frosted ice melts", "type": "bool" },
+        { "key": "environment.generate-flat-bedrock", "label": "Flat bedrock", "type": "bool", "help": "New chunks get a flat bedrock floor and ceiling." },
+        { "key": "environment.portal-search-radius", "label": "Portal search radius", "type": "int", "widget": "slider", "unit": "blocks", "min": 1, "max": 512, "help": "How far to look for an existing portal on the other side." },
+        { "key": "environment.portal-create-radius", "label": "Portal create radius", "type": "int", "widget": "slider", "unit": "blocks", "min": 1, "max": 512 },
+        { "key": "environment.portal-search-vanilla-dimension-scaling", "label": "Scale portal search like vanilla", "type": "bool" },
+        { "key": "environment.treasure-maps.enabled", "label": "Treasure maps", "type": "bool", "help": "Off stops explorer and buried treasure maps from searching for structures, which can freeze the server in large worlds." },
+        { "key": "environment.treasure-maps.find-already-discovered.villager-trade", "label": "Traded maps lead to found structures", "type": "bool" },
+        { "key": "environment.locate-structures-outside-world-border", "label": "Locate beyond the world border", "type": "bool" },
+        { "key": "environment.void-damage-amount", "label": "Void damage", "type": "float", "unit": "HP", "min": 0, "max": 1000, "help": "Damage players take below the world." },
+        { "key": "environment.max-fluid-ticks", "label": "Max fluid updates per tick", "type": "int", "min": 1, "max": 1000000 },
+        { "key": "environment.max-block-ticks", "label": "Max block updates per tick", "type": "int", "min": 1, "max": 1000000 }
+      ]
+    },
+    {
+      "title": "Hoppers and redstone",
+      "fields": [
+        { "key": "misc.redstone-implementation", "label": "Redstone implementation", "type": "enum", "options": [{ "value": "VANILLA", "label": "Vanilla" }, { "value": "EIGENCRAFT", "label": "Eigencraft" }, { "value": "ALTERNATE_CURRENT", "label": "Alternate Current (fastest)" }], "help": "Faster implementations change the order of some updates; a few contraptions behave differently." },
+        { "key": "hopper.cooldown-when-full", "label": "Cooldown when full", "type": "bool", "help": "A hopper whose target is full waits before trying again." },
+        { "key": "hopper.disable-move-event", "label": "Skip hopper move events", "type": "bool", "help": "Faster hoppers, but plugins cannot see items moving (protection plugins may stop working for hoppers)." },
+        { "key": "hopper.ignore-occluding-blocks", "label": "Ignore blocked hoppers", "type": "bool", "help": "Hoppers ignore containers inside solid blocks, like a hopper minecart in sand. Saves CPU in hopper-heavy builds." },
+        { "key": "tick-rates.container-update", "label": "Container update every", "type": "int", "widget": "slider", "unit": "ticks", "min": 1, "max": 100 },
+        { "key": "tick-rates.mob-spawner", "label": "Spawners tick every", "type": "int", "widget": "slider", "unit": "ticks", "min": 1, "max": 100 },
+        { "key": "tick-rates.grass-spread", "label": "Grass spreads every", "type": "int", "widget": "slider", "unit": "ticks", "min": 1, "max": 100 },
+        { "key": "tick-rates.dry-farmland", "label": "Dry farmland checks every", "type": "int", "widget": "slider", "unit": "ticks", "min": 1, "max": 100 },
+        { "key": "tick-rates.wet-farmland", "label": "Wet farmland checks every", "type": "int", "widget": "slider", "unit": "ticks", "min": 1, "max": 100 }
+      ]
+    },
+    {
+      "title": "Loot chests",
+      "fields": [
+        { "key": "lootables.auto-replenish", "label": "Refill loot chests", "type": "bool", "help": "Dungeon and structure chests refill after a while, so later players find loot too." },
+        { "key": "lootables.max-refills", "label": "Max refills", "type": "int", "options": [{ "value": "-1", "label": "Unlimited" }], "min": -1, "max": 100000 },
+        { "key": "lootables.refresh-min", "label": "Refill after at least", "type": "string", "help": "A duration like 12h or 2d." },
+        { "key": "lootables.refresh-max", "label": "Refill after at most", "type": "string", "help": "A duration like 12h or 2d." },
+        { "key": "lootables.restrict-player-reloot", "label": "One refill per player", "type": "bool", "help": "A player cannot loot the same chest again after it refilled." },
+        { "key": "lootables.reset-seed-on-fill", "label": "New loot on refill", "type": "bool" }
+      ]
+    },
+    {
+      "title": "Growth, fishing and maps",
+      "fields": [
+        { "key": "max-growth-height.cactus", "label": "Cactus height", "type": "int", "widget": "slider", "unit": "blocks", "min": 1, "max": 32 },
+        { "key": "max-growth-height.reeds", "label": "Sugar cane height", "type": "int", "widget": "slider", "unit": "blocks", "min": 1, "max": 32 },
+        { "key": "max-growth-height.bamboo.max", "label": "Bamboo height (max)", "type": "int", "widget": "slider", "unit": "blocks", "min": 1, "max": 64 },
+        { "key": "max-growth-height.bamboo.min", "label": "Bamboo height (min)", "type": "int", "widget": "slider", "unit": "blocks", "min": 1, "max": 64 },
+        { "key": "fishing-time-range.minimum", "label": "Fishing wait (min)", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 12000 },
+        { "key": "fishing-time-range.maximum", "label": "Fishing wait (max)", "type": "int", "widget": "duration", "unit": "ticks", "min": 0, "max": 12000 },
+        { "key": "maps.item-frame-cursor-limit", "label": "Map cursors in item frames", "type": "int", "min": 0, "max": 10000, "help": "Most markers a map in an item frame can show. Many markers can lag clients." },
+        { "key": "maps.item-frame-cursor-update-interval", "label": "Map cursor update every", "type": "int", "widget": "duration", "unit": "ticks", "min": 1, "max": 1200 }
+      ]
+    },
+    {
+      "title": "Fixes and misc",
+      "fields": [
+        { "key": "fixes.disable-unloaded-chunk-enderpearl-exploit", "label": "Block pearls in unloaded chunks", "type": "bool", "help": "Pearls in unloaded chunks forget who threw them. Breaks pearl stasis chambers that rely on that." },
+        { "key": "fixes.fix-items-merging-through-walls", "label": "No item merging through walls", "type": "bool" },
+        { "key": "fixes.prevent-tnt-from-moving-in-water", "label": "TNT does not drift in water", "type": "bool" },
+        { "key": "fixes.split-overstacked-loot", "label": "Split overstacked loot", "type": "bool" },
+        { "key": "misc.disable-end-credits", "label": "Skip the End credits", "type": "bool" },
+        { "key": "misc.disable-relative-projectile-velocity", "label": "No relative projectile velocity", "type": "bool", "help": "Projectiles ignore the shooter's movement." },
+        { "key": "misc.disable-sprint-interruption-on-attack", "label": "Keep sprinting when attacking", "type": "bool" },
+        { "key": "misc.legacy-ender-pearl-behavior", "label": "Legacy ender pearls", "type": "bool" },
+        { "key": "misc.allow-remote-ender-dragon-respawning", "label": "Remote dragon respawn", "type": "bool" },
+        { "key": "misc.update-pathfinding-on-block-update", "label": "Repath on block changes", "type": "bool", "help": "Mobs recalculate paths when blocks change. Off saves CPU; mobs can get stuck more often." },
+        { "key": "misc.show-sign-click-command-failure-msgs-to-player", "label": "Show sign command errors", "type": "bool" },
+        { "key": "spawn.allow-using-signs-inside-spawn-protection", "label": "Signs work in spawn protection", "type": "bool" },
+        { "key": "command-blocks.force-follow-perm-level", "label": "Command blocks follow permission level", "type": "bool" },
+        { "key": "command-blocks.permissions-level", "label": "Command block permission level", "type": "enum", "widget": "segmented", "options": [{ "value": "1", "label": "1" }, { "value": "2", "label": "2" }, { "value": "3", "label": "3" }, { "value": "4", "label": "4" }] },
+        { "key": "scoreboards.allow-non-player-entities-on-scoreboards", "label": "Mobs on scoreboards", "type": "bool" },
+        { "key": "unsupported-settings.disable-world-ticking-when-empty", "label": "Pause empty worlds", "type": "bool", "help": "Unsupported: worlds without players stop ticking. Farms and redstone there stop too." }
       ]
     }
   ]
