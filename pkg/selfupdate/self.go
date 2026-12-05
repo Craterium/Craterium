@@ -101,3 +101,13 @@ func (s *Self) Install(ctx context.Context, rel *Release) (string, error) {
 	}
 	return exe, nil
 }
+
+// FailedUpdate reports why the last update of this container failed, once:
+// the helper's container is removed. "" when there was none (or outside
+// Docker, where a failed update never leaves the running binary).
+func (s *Self) FailedUpdate(ctx context.Context) string {
+	if s.Mode != ModeDocker {
+		return ""
+	}
+	return HelperResult(ctx, s.docker)
+}

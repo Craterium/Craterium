@@ -513,3 +513,20 @@ func (c *Client) Stats(ctx context.Context, id string) (Stats, error) {
 	err := c.do(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/stats", url.Values{"stream": {"false"}, "one-shot": {"true"}}, nil, &out)
 	return out, err
 }
+
+// ContainerSummary is one entry of a container list.
+type ContainerSummary struct {
+	ID     string `json:"Id"`
+	Names  []string
+	State  string // created, running, exited, ...
+	Labels map[string]string
+}
+
+// ListByLabel lists every container (running or not) that has label, given
+// as "key" or "key=value".
+func (c *Client) ListByLabel(ctx context.Context, label string) ([]ContainerSummary, error) {
+	f, _ := json.Marshal(map[string][]string{"label": {label}})
+	var out []ContainerSummary
+	err := c.do(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(f)}}, nil, &out)
+	return out, err
+}

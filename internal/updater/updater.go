@@ -82,18 +82,41 @@ func (u *Updater) Restart() <-chan string { return u.restart }
 
 // Run checks for updates now and every few hours until ctx ends.
 func (u *Updater) Run(ctx context.Context) {
+	u.helperResult(ctx)
 	t := time.NewTimer(10 * time.Second)
 	defer t.Stop()
+	// a successful update's helper is still at work when the new panel
+	// starts; it is cleared up a little later
+	cleanup := time.NewTimer(5 * time.Minute)
+	defer cleanup.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-cleanup.C:
+			u.helperResult(ctx)
 		case <-t.C:
+			u.helperResult(ctx)
 			_ = u.Check(ctx)
 			u.notifyAgents(ctx)
 			t.Reset(checkEvery)
 		}
 	}
+}
+
+// helperResult shows the error of an update whose helper put the old
+// container back (Docker): this process is that old container.
+func (u *Updater) helperResult(ctx context.Context) {
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	why := u.self.FailedUpdate(cctx)
+	if why == "" {
+		return
+	}
+	u.mu.Lock()
+	u.status.State, u.status.Error = "failed", "the new version did not start, so the panel went back to "+u.version+": "+why
+	u.mu.Unlock()
+	u.log.Error("the last update failed and was rolled back", "err", why)
 }
 
 func (u *Updater) prerelease(ctx context.Context) bool {

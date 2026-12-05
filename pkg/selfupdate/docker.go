@@ -20,6 +20,9 @@ import (
 // settings on the new image, waits until it is healthy, and removes the old
 // one; if anything fails, the old container comes back.
 
+// helperLabel marks update helper containers.
+const helperLabel = "app.craterium.updater"
+
 // HelperFlag is the command-line flag that runs a binary as the update helper:
 // <binary> -update-helper <old container id>.
 const HelperFlag = "-update-helper"
@@ -68,10 +71,11 @@ func StartDockerUpdate(ctx context.Context, dc *dockerapi.Client, self, image, s
 		Image:  image,
 		Cmd:    []string{HelperFlag, self},
 		User:   "0",
-		Labels: map[string]string{"app.craterium.updater": "1"},
+		Labels: map[string]string{helperLabel: "1"},
 		HostConfig: dockerapi.HostConfig{
-			Binds:       []string{hostSocket + ":/var/run/docker.sock"},
-			AutoRemove:  true,
+			Binds: []string{hostSocket + ":/var/run/docker.sock"},
+			// kept after it exits: the panel that runs next reads how it ended
+			// (HelperResult) and removes it
 			Init:        &init,
 			NetworkMode: "none",
 		},
@@ -287,4 +291,56 @@ func same(a, b any) bool {
 	ja, _ := json.Marshal(a)
 	jb, _ := json.Marshal(b)
 	return string(ja) == string(jb)
+}
+
+// HelperResult looks at the update helpers that have finished, removes them
+// and returns why the last failed one failed ("" when none failed). The panel
+// calls it when it starts: after a failed update the helper brought the old
+// container back, which would otherwise not know the update failed.
+func HelperResult(ctx context.Context, dc *dockerapi.Client) string {
+	list, err := dc.ListByLabel(ctx, helperLabel+"=1")
+	if err != nil {
+		return ""
+	}
+	var lastAt time.Time
+	why := ""
+	for _, c := range list {
+		if c.State == "running" || c.State == "created" || c.State == "restarting" {
+			continue // still at work
+		}
+		info, err := dc.Inspect(ctx, c.ID)
+		if err == nil && info.State.ExitCode != 0 && info.State.FinishedAt.After(lastAt) {
+			lastAt = info.State.FinishedAt
+			var logs strings.Builder
+			_ = dc.LogsTail(ctx, c.ID, 30, &logs)
+			why = helperError(logs.String())
+			if why == "" {
+				why = fmt.Sprintf("the update helper exited with code %d", info.State.ExitCode)
+			}
+		}
+		_ = dc.Remove(ctx, c.ID, true)
+	}
+	return why
+}
+
+// helperError picks the cause out of a helper's output: the program's last
+// line ("craterium: ...") or the last error it logged.
+func helperError(out string) string {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if rest, ok := strings.CutPrefix(l, "craterium: "); ok {
+			return rest
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := lines[i]
+		if !strings.Contains(l, "level=ERROR") {
+			continue
+		}
+		if _, e, ok := strings.Cut(l, " err="); ok {
+			return strings.Trim(e, `"`)
+		}
+	}
+	return ""
 }

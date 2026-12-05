@@ -47,9 +47,12 @@
   const panelBehind = $derived(!!v?.panel.latest && v.panel.mode !== 'none');
   const anything = $derived(panelBehind || agentsBehind.length > 0);
 
+  // older panels answered agents: null, which crashed this card into a 500 page
+  const norm = (x: UpdateView): UpdateView => ({ ...x, agents: x.agents ?? [] });
+
   async function load() {
     try {
-      v = await get<UpdateView>('/update');
+      v = norm(await get<UpdateView>('/update'));
     } catch (e) {
       error = message(e);
     }
@@ -59,7 +62,7 @@
     busy = what;
     error = '';
     try {
-      v = await f();
+      v = norm(await f());
     } catch (e) {
       error = message(e);
     } finally {
@@ -73,27 +76,32 @@
   async function updateAll() {
     const target = v?.panel.latest?.version;
     await run('apply', () => post<UpdateView>('/update/apply', { agents: agentsBehind.length > 0, panel: panelBehind }));
-    if (!error && panelBehind && target) {
-      waiting = true;
-      // the panel goes away for a few seconds; wait for the new version
-      for (let i = 0; i < 120; i++) {
-        await new Promise((r) => setTimeout(r, 2000));
-        try {
-          const now = await get<UpdateView>('/update');
-          if (now.panel.current === target) {
-            location.reload();
-            return;
-          }
-          if (now.panel.state === 'failed') {
-            v = now;
-            break;
-          }
-        } catch {
-          // restarting
-        }
+    if (error || !panelBehind || !target) return;
+    waiting = true;
+    // the panel downloads the release, then goes away while it restarts; wait
+    // for the new version (a Docker image can take a few minutes to pull)
+    for (let i = 0; i < 300; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      let now: UpdateView;
+      try {
+        now = norm(await get<UpdateView>('/update'));
+      } catch {
+        continue; // restarting, or the reverse proxy answers 502 meanwhile
       }
-      waiting = false;
+      if (now.panel.current === target) {
+        location.reload();
+        return;
+      }
+      if (now.panel.state === 'failed') {
+        // the download failed, or the new version did not start and the old one came back
+        v = now;
+        waiting = false;
+        return;
+      }
+      v = now;
     }
+    waiting = false;
+    error = `The panel did not come back as ${target} within 10 minutes. Reload this page; if the panel stays unreachable, look at its log (docker logs craterium) or run the installer again.`;
   }
 
   const when = (s: string | null) => (s ? new Date(s).toLocaleString() : 'never');
@@ -158,8 +166,9 @@
 
     {#if error}<p class="error"><Icon name="alert" size={24} /> {error}</p>{/if}
     <div class="row">
-      {#if waiting || v.panel.state === 'restarting'}
-        <Status state="starting" label="Restarting into the new version…" />
+      {#if waiting || v.panel.state === 'restarting' || v.panel.state === 'updating'}
+        <Status state="starting" label={v.panel.state === 'updating' ? 'Downloading and verifying…' : 'Restarting into the new version…'} />
+        <span class="small muted">Game servers keep running. This page reloads by itself.</span>
       {:else}
         <button class="btn btn--primary" disabled={!anything || !!busy} onclick={updateAll}>
           <Icon name="download" />

@@ -90,3 +90,20 @@ func TestRecreate(t *testing.T) {
 		t.Error("old container not removed")
 	}
 }
+
+func TestHelperError(t *testing.T) {
+	out := `time=2026-12-05T15:49:33Z level=INFO msg="update: stopping the old container" container=craterium
+time=2026-12-05T15:52:40Z level=ERROR msg="update failed, restoring the old container" err="the new container exited"
+craterium: the new container exited
+`
+	if got := helperError(out); got != "the new container exited" {
+		t.Errorf("got %q", got)
+	}
+	logged := `time=2026-12-05T15:52:40Z level=ERROR msg="update failed, restoring the old container" err="the new container is unhealthy"`
+	if got := helperError(logged); got != "the new container is unhealthy" {
+		t.Errorf("logged only: got %q", got)
+	}
+	if got := helperError("time=x level=INFO msg=ok\n"); got != "" {
+		t.Errorf("no error: got %q", got)
+	}
+}
