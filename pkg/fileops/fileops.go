@@ -377,6 +377,9 @@ func do(root *os.Root, op string, raw json.RawMessage) (any, error) {
 	case OpDiskUsage:
 		return diskUsage(root)
 
+	case OpWorldScan:
+		return ScanWorlds(rootFS{root})
+
 	case OpCoCGet:
 		st, _, err := readCoC(root)
 		return st, err

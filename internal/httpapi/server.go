@@ -263,6 +263,15 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/config", s.listConfig)
 			r.Get("/servers/{id}/config/doc", s.configDoc)
 			r.Get("/servers/{id}/coc", s.getCoC)
+			// worlds: everyone sees them; files.read or backups downloads; changing
+			// needs files.write, which operators have for worlds on native servers too
+			// (worlds.go checks both)
+			r.Get("/servers/{id}/worlds", s.listWorlds)
+			r.Get("/servers/{id}/worlds/download", s.downloadWorld)
+			r.With(s.stagedBody).Post("/servers/{id}/worlds/upload", s.uploadWorld)
+			r.Post("/servers/{id}/worlds/activate", s.activateWorld)
+			r.Post("/servers/{id}/worlds/reset", s.resetWorld)
+			r.Post("/servers/{id}/worlds/delete", s.deleteWorld)
 			// plugins and mods: everyone browses; installing, updating, toggling and
 			// removing need plugins (Docker only for non-admins, like files.write)
 			r.Get("/servers/{id}/addons", s.addonInfo)

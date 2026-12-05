@@ -28,6 +28,7 @@
   import CopyText from '#lib/components/CopyText.svelte';
   import Players from '#lib/components/Players.svelte';
   import BackupsTab from '#lib/components/BackupsTab.svelte';
+  import WorldsTab from '#lib/components/WorldsTab.svelte';
   import SchedulesTab from '#lib/components/SchedulesTab.svelte';
   import StatsTab from '#lib/components/StatsTab.svelte';
   import PluginsTab from '#lib/components/PluginsTab.svelte';
@@ -44,7 +45,7 @@
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'chat' | 'players' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
+  type Tab = 'console' | 'chat' | 'players' | 'files' | 'worlds' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
   let tab = $state<Tab>('console');
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
@@ -52,7 +53,7 @@
   // a remote node keeps the backups of its servers on its own disk
   const remote = $derived(!!node && !node.local);
   const hasFiles = $derived(!!server && server.install_state === 'installed');
-  const wide = $derived(tab === 'players' || tab === 'files' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules' || tab === 'plugins');
+  const wide = $derived(tab === 'players' || tab === 'files' || tab === 'worlds' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules' || tab === 'plugins');
 
   // settings form
   let fName = $state('');
@@ -224,6 +225,12 @@
       <button role="tab" aria-selected={tab === 'files'} class:on={tab === 'files'} onclick={() => (tab = 'files')}>
         <Icon name="folder" /> Files
       </button>
+      {#if server.kind !== 'proxy'}
+        <!-- its own tab: the most common admin task after the console; proxies have no worlds -->
+        <button role="tab" aria-selected={tab === 'worlds'} class:on={tab === 'worlds'} onclick={() => (tab = 'worlds')}>
+          <Icon name="world" /> Worlds
+        </button>
+      {/if}
       <button role="tab" aria-selected={tab === 'config'} class:on={tab === 'config'} onclick={() => (tab = 'config')}>
         <Icon name="sliders" /> Config
       </button>
@@ -301,6 +308,8 @@
       {:else if tab === 'files'}
         <FileManager serverID={server.id} running={isUp(server.state)} bind:openFile />
         {#if session.canOperate || server.rights.includes('sftp')}<SftpCard serverID={server.id} />{/if}
+      {:else if tab === 'worlds'}
+        <WorldsTab serverID={server.id} running={isUp(server.state)} />
       {:else if tab === 'config'}
         <ConfigTab serverID={server.id} running={isUp(server.state)} onraw={(p) => ((openFile = p), (tab = 'files'))} />
       {:else if tab === 'coc'}
@@ -568,7 +577,7 @@
     border-radius: var(--crt-radius-md) var(--crt-radius-md) 0 0;
     cursor: pointer;
   }
-  /* up to eleven tabs: below wide screens the icons go to save room; beyond
+  /* up to thirteen tabs: below wide screens the icons go to save room; beyond
      a phone they always wrap, since the width they get depends on the page
      layout, not just the window (a hidden overflow once hid Settings) */
   @media (max-width: 1540px) and (min-width: 701px) {

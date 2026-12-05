@@ -186,6 +186,7 @@
     restoring: 'Restoring files',
     starting: 'Starting the server',
     countdown: 'Counting down',
+    worlds: 'Changing world files',
   };
 
   const opLabel: Record<string, string> = {
@@ -194,6 +195,7 @@
     backup: 'Backing up',
     migrate: 'Changing the software',
     upload: 'Storing an uploaded backup',
+    world: 'Changing worlds',
   };
 
   function opText(op: BackupOperation) {

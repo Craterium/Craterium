@@ -41,8 +41,8 @@ func (r *Remote) FileOp(ctx context.Context, serverID, op string, params, out an
 		return err
 	}
 	timeout := callTimeout * 4 // extract and compress can take a while
-	if op == fileops.OpAddonFetch || op == fileops.OpAddonScan {
-		timeout = fileops.AddonFetchTimeout + callTimeout // a download, or hashing many jars
+	if op == fileops.OpAddonFetch || op == fileops.OpAddonScan || op == fileops.OpWorldScan {
+		timeout = fileops.AddonFetchTimeout + callTimeout // a download, hashing many jars, or measuring worlds
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

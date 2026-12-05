@@ -327,24 +327,21 @@ type scanned struct {
 	link string
 }
 
-// ScanImport reads an uploaded archive (size bytes of src) and checks it
-// without writing anything: the format, every name (no absolute paths, no
-// "..", nothing below a symlink, no duplicates), symlinks (none that leave
-// the folder), and the limits (so a zip bomb is refused before it is
-// unpacked). Hard links, devices and Craterium's own .craterium folder are
-// left out with a warning. A single top folder around a server is taken off.
-// Refusals wrap ErrImport.
-func ScanImport(src io.ReaderAt, size int64, lim ImportLimits) (*ImportPlan, error) {
+// scanEntries reads every entry of an archive and checks its name, its kind
+// and the limits. Entries that are left out (the root, macOS junk, hard
+// links, devices) have name ""; skipped counts the ones worth a warning.
+// peek, when set, sees each regular file (cleaned name, size, contents)
+// while the archive is read.
+func scanEntries(src io.ReaderAt, size int64, lim ImportLimits, peek func(name string, size int64, open func() (io.ReadCloser, error)) error) (string, []scanned, map[string]int, error) {
 	head := make([]byte, 512)
 	n, err := src.ReadAt(head, 0)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return "", nil, nil, err
 	}
 	format, err := detectFormat(head[:n])
 	if err != nil {
-		return nil, err
+		return "", nil, nil, err
 	}
-	p := &ImportPlan{Format: format, Warnings: []string{}, src: src, size: size, lim: lim}
 	isZip := format == FormatZip
 	var list []scanned
 	var total int64
@@ -366,6 +363,11 @@ func ScanImport(src io.ReaderAt, size int64, lim ImportLimits) (*ImportPlan, err
 				return refuse("it unpacks to more than %s", HumanBytes(lim.MaxBytes))
 			}
 			total += e.size
+			if peek != nil {
+				if err := peek(name, e.size, e.open); err != nil {
+					return err
+				}
+			}
 		case e.kind == kindLink:
 			s.link = e.link
 		case e.kind == kindHardLink:
@@ -383,8 +385,24 @@ func ScanImport(src io.ReaderAt, size int64, lim ImportLimits) (*ImportPlan, err
 		return nil
 	})
 	if err != nil {
+		return "", nil, nil, err
+	}
+	return format, list, skipped, nil
+}
+
+// ScanImport reads an uploaded archive (size bytes of src) and checks it
+// without writing anything: the format, every name (no absolute paths, no
+// "..", nothing below a symlink, no duplicates), symlinks (none that leave
+// the folder), and the limits (so a zip bomb is refused before it is
+// unpacked). Hard links, devices and Craterium's own .craterium folder are
+// left out with a warning. A single top folder around a server is taken off.
+// Refusals wrap ErrImport.
+func ScanImport(src io.ReaderAt, size int64, lim ImportLimits) (*ImportPlan, error) {
+	format, list, skipped, err := scanEntries(src, size, lim, nil)
+	if err != nil {
 		return nil, err
 	}
+	p := &ImportPlan{Format: format, Warnings: []string{}, src: src, size: size, lim: lim}
 	p.entries = len(list)
 	p.Strip = wrapper(list)
 
