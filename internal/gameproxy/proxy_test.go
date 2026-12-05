@@ -584,3 +584,17 @@ func TestReadPacketLarge(t *testing.T) {
 		t.Fatal("a truncated packet was accepted")
 	}
 }
+
+func TestWakeModeForSoftware(t *testing.T) {
+	for _, c := range []struct{ mode, sw, want string }{
+		{"limbo", "neoforge", "hold"},
+		{"limbo", "forge", "hold"},
+		{"kick", "neoforge", "kick"},
+		{"limbo", "fabric", "limbo"},
+		{"limbo", "paper", "limbo"},
+	} {
+		if got := WakeModeForSoftware(c.mode, c.sw); got != c.want {
+			t.Errorf("%s %s: %s", c.mode, c.sw, got)
+		}
+	}
+}

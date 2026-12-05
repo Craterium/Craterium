@@ -29,6 +29,10 @@
   });
 
   const proxyOff = $derived(server.players < 0);
+  // the limbo is a vanilla server: Forge and NeoForge clients with server-side mods refuse it
+  // (gameproxy.LimboUnsupported); the proxy holds those players instead
+  const noLimbo = $derived(server.software === 'forge' || server.software === 'neoforge');
+  const loaderName = $derived(server.software === 'forge' ? 'Forge' : 'NeoForge');
   const dirty = $derived(sleep !== server.sleep || wake !== server.wake_mode || idle !== server.idle_minutes || motd !== server.offline_motd || opLogs !== server.limbo_op_logs || mark !== server.limbo_watermark);
   const defaultMotd = $derived(sleep ? `&7${server.name} is sleeping.\n&aJoin to wake it up.` : `&c${server.name} is offline.`);
 
@@ -85,18 +89,23 @@
     <div class="field" role="radiogroup" aria-label="When a player joins a sleeping server">
       <span>When a player joins</span>
       {#each modes as m (m.id)}
-        <label class="mode" class:on={wake === m.id}>
-          <input type="radio" name="wake" value={m.id} bind:group={wake} />
+        <label class="mode" class:on={wake === m.id} class:off={m.id === 'limbo' && noLimbo}>
+          <input type="radio" name="wake" value={m.id} bind:group={wake} disabled={m.id === 'limbo' && noLimbo && wake !== 'limbo'} />
           <span>
-            <strong>{m.label}</strong>{#if m.id === 'limbo'} <span class="tag">Default</span>{/if}
+            <strong>{m.label}</strong>{#if m.id === 'limbo'} <span class="tag">{noLimbo ? 'Not for ' + loaderName : 'Default'}</span>{/if}
             <span class="hint block">{m.text}</span>
+            {#if m.id === 'limbo' && noLimbo}
+              <span class="hint block warn"
+                >{loaderName} clients with mods that need {loaderName} on the server refuse the limbo, which is a vanilla server.
+                Players of this server are held instead{wake === 'limbo' ? ' (this setting acts like Hold)' : ''}.</span>
+            {/if}
           </span>
         </label>
       {/each}
     </div>
 
-    <label class="toggle" class:off={wake !== 'limbo'}>
-      <input type="checkbox" role="switch" bind:checked={opLogs} disabled={wake !== 'limbo'} />
+    <label class="toggle" class:off={wake !== 'limbo' || noLimbo}>
+      <input type="checkbox" role="switch" bind:checked={opLogs} disabled={wake !== 'limbo' || noLimbo} />
       <span>
         <strong>Show ops the console while they wait</strong>
         <span class="hint block"
@@ -105,8 +114,8 @@
         >
       </span>
     </label>
-    <label class="toggle" class:off={wake !== 'limbo'}>
-      <input type="checkbox" role="switch" bind:checked={mark} disabled={wake !== 'limbo'} />
+    <label class="toggle" class:off={wake !== 'limbo' || noLimbo}>
+      <input type="checkbox" role="switch" bind:checked={mark} disabled={wake !== 'limbo' || noLimbo} />
       <span>
         <strong>Show "craterium.app" in the limbo</strong>
         <span class="hint block">A small line in the tab list and the waiting dialog.</span>
@@ -164,6 +173,13 @@
     border: 2px solid var(--crt-border);
     border-radius: var(--crt-radius-md);
     cursor: pointer;
+  }
+  .mode.off strong {
+    opacity: 0.6;
+  }
+  .hint.warn {
+    margin-top: 4px;
+    color: var(--crt-status-warning);
   }
   .mode.on {
     border-color: var(--crt-accent);

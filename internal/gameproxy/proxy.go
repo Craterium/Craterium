@@ -713,6 +713,24 @@ func WakeModeFor(mode string, bedrock bool) string {
 	return mode
 }
 
+// WakeModeForSoftware: Forge and NeoForge servers are held instead of sent
+// to the limbo. The limbo is a vanilla server, and a Forge or NeoForge client
+// with mods that need the loader on the server refuses to join one ("not
+// running NeoForge"). Passing the loader's handshake would mean claiming
+// every mod channel the client asks for and sending its registries, which
+// differ per mod pack and loader version.
+func WakeModeForSoftware(mode, software string) string {
+	if mode == "limbo" && LimboUnsupported(software) {
+		return "hold"
+	}
+	return mode
+}
+
+// LimboUnsupported: servers whose modded clients cannot join the limbo.
+func LimboUnsupported(software string) bool {
+	return software == "forge" || software == "neoforge"
+}
+
 // MinTransferProtocol is 1.20.5, the first version with the Transfer packet.
 const MinTransferProtocol = 766
 

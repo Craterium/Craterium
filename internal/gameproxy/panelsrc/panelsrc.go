@@ -142,7 +142,7 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 		State:       string(serverrt.StateUnknown),
 		Installed:   v.InstallState == store.InstallInstalled,
 		Sleep:       v.Sleep,
-		WakeMode:    v.WakeMode,
+		WakeMode:    gameproxy.WakeModeForSoftware(v.WakeMode, v.Software),
 		IdleMinutes: v.IdleMinutes,
 		OfflineMOTD: v.OfflineMOTD,
 		Bedrock:     v.Bedrock,
