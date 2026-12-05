@@ -187,6 +187,7 @@ export interface Server {
   idle_minutes: number;
   offline_motd: string;
   limbo_op_logs: boolean;
+  limbo_watermark: boolean;
   java_preset: '' | 'aikar' | 'zgc' | 'velocity';
   java_extra: string;
   /** started when the panel starts */

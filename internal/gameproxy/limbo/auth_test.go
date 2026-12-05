@@ -9,12 +9,14 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/hex"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Craterium/Craterium/internal/gameproxy"
 )
@@ -125,12 +127,16 @@ func encryptedLogin(t *testing.T, c *client) string {
 }
 
 func startWith(t *testing.T, protocol int32, target gameproxy.Target, ready chan error) (*client, chan struct{}) {
+	return startChecked(t, protocol, target, func() <-chan error { return ready }, nil)
+}
+
+func startChecked(t *testing.T, protocol int32, target gameproxy.Target, start func() <-chan error, check gameproxy.WakeCheck) (*client, chan struct{}) {
 	srv, cli := net.Pipe()
 	hs := gameproxy.Handshake{Protocol: protocol, Host: "play.example.com", Port: 25565, Intent: 2}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Run(context.Background(), srv, bufio.NewReader(srv), hs, target, ready)
+		Run(context.Background(), srv, bufio.NewReader(srv), hs, target, start, check)
 	}()
 	c := &client{t: t, c: cli, br: bufio.NewReader(cli)}
 	c.send(0x00, append(gameproxy.AppendString(nil, "Steve"), bytes.Repeat([]byte{0x11}, 16)...))
@@ -267,7 +273,7 @@ func TestNonOpSkipsEncryption(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Run(context.Background(), srv, bufio.NewReader(srv), gameproxy.Handshake{Protocol: proto, Host: "x", Port: 25565, Intent: 2}, gameproxy.Target{Name: "S", Console: cons}, ready)
+		Run(context.Background(), srv, bufio.NewReader(srv), gameproxy.Handshake{Protocol: proto, Host: "x", Port: 25565, Intent: 2}, gameproxy.Target{Name: "S", Console: cons}, func() <-chan error { return ready }, nil)
 	}()
 	c := &client{t: t, c: cli, br: bufio.NewReader(cli)}
 	c.send(0x00, append(gameproxy.AppendString(nil, "Alex"), make([]byte, 16)...))
@@ -275,5 +281,72 @@ func TestNonOpSkipsEncryption(t *testing.T) {
 		t.Fatalf("got 0x%02X, want login_finished without encryption", p.ID)
 	}
 	c.c.Close()
+	<-done
+}
+
+func TestWakeCheckVerifiesFirst(t *testing.T) {
+	joined := true
+	hashes := make(chan string, 2)
+	sessionServer(t, &joined, hashes)
+	proto := int32(774)
+	ids := protocols[proto]
+	for _, allow := range []bool{false, true} {
+		started := make(chan struct{}, 1)
+		ready := make(chan error, 1)
+		start := func() <-chan error {
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+			return ready
+		}
+		var asked [16]byte
+		check := func(_ context.Context, name string, uuid [16]byte) (bool, error) {
+			asked = uuid
+			return allow && name == "Steve", nil
+		}
+		c, done := startChecked(t, proto, gameproxy.Target{Name: "Survival"}, start, check)
+		encryptedLogin(t, c)
+		<-hashes
+		p := c.read()
+		if !allow {
+			if p.ID != 0x00 || !strings.Contains(string(p.Data), "whitelist") {
+				t.Fatalf("refused player got 0x%02X %q", p.ID, p.Data)
+			}
+			<-done
+			if len(started) != 0 {
+				t.Fatal("server started for a player the check refused")
+			}
+			continue
+		}
+		if p.ID != ids.LoginOK {
+			t.Fatalf("allowed player got 0x%02X", p.ID)
+		}
+		if hex.EncodeToString(asked[:]) != steveUUID {
+			t.Errorf("check got uuid %x, want the verified one", asked)
+		}
+		c.send(ids.LoginAck, nil)
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("server not started for an allowed player")
+		}
+		c.c.Close()
+		<-done
+	}
+}
+
+func TestWakeCheckWithoutMojang(t *testing.T) {
+	joined := false // hasJoined answers 204: not verified
+	hashes := make(chan string, 1)
+	sessionServer(t, &joined, hashes)
+	start := func() <-chan error { t.Error("server started without a verified account"); return make(chan error) }
+	check := func(context.Context, string, [16]byte) (bool, error) { return true, nil }
+	c, done := startChecked(t, 774, gameproxy.Target{Name: "Survival"}, start, check)
+	encryptedLogin(t, c)
+	<-hashes
+	if p := c.read(); p.ID != 0x00 || !strings.Contains(string(p.Data), "verified") {
+		t.Fatalf("got 0x%02X %q", p.ID, p.Data)
+	}
 	<-done
 }

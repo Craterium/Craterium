@@ -48,7 +48,7 @@ func start(t *testing.T, protocol int32, ready chan error) (*client, chan struct
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Run(context.Background(), srv, bufio.NewReader(srv), hs, gameproxy.Target{Name: "Survival"}, ready)
+		Run(context.Background(), srv, bufio.NewReader(srv), hs, gameproxy.Target{Name: "Survival"}, func() <-chan error { return ready }, nil)
 	}()
 	c := &client{t: t, c: cli, br: bufio.NewReader(cli)}
 	uuid := bytes.Repeat([]byte{0xAB}, 16)
@@ -174,7 +174,7 @@ func TestNBT(t *testing.T) {
 
 func TestDialogIsBareNBT(t *testing.T) {
 	// configuration-phase show_dialog has no registry-holder prefix
-	if b := dialogPayload("S", 0, []string{"[INFO] Done"}); b[0] != 10 {
+	if b := dialogPayload("S", 0, []string{"[INFO] Done"}, true); b[0] != 10 {
 		t.Fatalf("dialog starts with %#x, want a compound tag (0x0a)", b[0])
 	}
 }
@@ -257,5 +257,48 @@ func TestLoginPayloadLayouts(t *testing.T) {
 	}
 	if n := len(positionPayload(768, 0, 0, 0)); n != 1+6*8+2*4+4 {
 		t.Errorf("768 position: %d bytes", n)
+	}
+}
+
+func TestWatermarkInTabList(t *testing.T) {
+	for _, mark := range []bool{true, false} {
+		proto := int32(774)
+		ids := protocols[proto]
+		ready := make(chan error, 1)
+		srv, cli := net.Pipe()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			Run(context.Background(), srv, bufio.NewReader(srv), gameproxy.Handshake{Protocol: proto, Host: "x", Port: 25565, Intent: 2},
+				gameproxy.Target{Name: "Survival", Watermark: mark}, func() <-chan error { return ready }, nil)
+		}()
+		c := &client{t: t, c: cli, br: bufio.NewReader(cli)}
+		c.send(0x00, append(gameproxy.AppendString(nil, "Alex"), make([]byte, 16)...))
+		if p := c.read(); p.ID != ids.LoginOK {
+			t.Fatalf("login answer 0x%02X", p.ID)
+		}
+		c.send(ids.LoginAck, nil)
+		for c.read().ID != ids.Finish {
+		}
+		c.send(ids.FinishAck, nil)
+		// everything up to the first action bar is sent at once
+		var tab []byte
+		for {
+			p := c.read()
+			if p.ID == ids.PlayTabList {
+				tab = p.Data
+			}
+			if p.ID == ids.PlayActionBar {
+				break
+			}
+		}
+		if mark != bytes.Contains(tab, []byte(Watermark)) {
+			t.Errorf("watermark %v: tab list %q", mark, tab)
+		}
+		if mark && !bytes.Contains(tab, []byte("Survival")) {
+			t.Errorf("tab list header %q", tab)
+		}
+		c.c.Close()
+		<-done
 	}
 }

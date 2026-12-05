@@ -173,6 +173,10 @@ func worldLoop(w *writer, gone <-chan struct{}, ready <-chan error, done <-chan 
 	w.send(ids.PlayTitleTimes, binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, 10), 20*60*10), 10))
 	w.send(ids.PlaySubtitle, nbtComponent("Hang on, this takes a moment", "gray"))
 	w.send(ids.PlayTitle, nbtComponent("Starting "+t.Name, "gold"))
+	if t.Watermark {
+		// tab list: the server's name above, the watermark below
+		w.send(ids.PlayTabList, append(nbtComponent(t.Name, "gold"), nbtComponent(Watermark, "dark_gray")...))
+	}
 	bar := func() {
 		s := int(time.Since(start).Seconds())
 		w.send(ids.PlayActionBar, nbtComponent(fmt.Sprintf("Server starting · %d s · you join automatically", s), "yellow"))

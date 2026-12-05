@@ -377,15 +377,16 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name        *string `json:"name"`
-		Hostname    *string `json:"hostname"`
-		MemoryMB    *int    `json:"memory_mb"`
-		Sleep       *bool   `json:"sleep"`
-		WakeMode    *string `json:"wake_mode"`
-		IdleMinutes *int    `json:"idle_minutes"`
-		OfflineMOTD *string `json:"offline_motd"`
-		LimboOpLogs *bool   `json:"limbo_op_logs"`
-		Autostart   *bool   `json:"autostart"`
+		Name           *string `json:"name"`
+		Hostname       *string `json:"hostname"`
+		MemoryMB       *int    `json:"memory_mb"`
+		Sleep          *bool   `json:"sleep"`
+		WakeMode       *string `json:"wake_mode"`
+		IdleMinutes    *int    `json:"idle_minutes"`
+		OfflineMOTD    *string `json:"offline_motd"`
+		LimboOpLogs    *bool   `json:"limbo_op_logs"`
+		LimboWatermark *bool   `json:"limbo_watermark"`
+		Autostart      *bool   `json:"autostart"`
 		// DefaultServer makes this the proxy's default server (false: no default)
 		DefaultServer *bool `json:"default_server"`
 		// runtime; changing it needs a stopped server
@@ -454,7 +455,10 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sleep, wake, idle, motd, opLogs := v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.LimboOpLogs
+	sleep, wake, idle, motd, opLogs, mark := v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.LimboOpLogs, v.LimboWatermark
+	if in.LimboWatermark != nil {
+		mark = *in.LimboWatermark
+	}
 	if in.LimboOpLogs != nil {
 		opLogs = *in.LimboOpLogs
 	}
@@ -546,8 +550,8 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if sleep != v.Sleep || wake != v.WakeMode || idle != v.IdleMinutes || motd != v.OfflineMOTD || opLogs != v.LimboOpLogs {
-		if err := s.store.UpdateServerSleep(r.Context(), v.ID, sleep, wake, idle, motd, opLogs); err != nil {
+	if sleep != v.Sleep || wake != v.WakeMode || idle != v.IdleMinutes || motd != v.OfflineMOTD || opLogs != v.LimboOpLogs || mark != v.LimboWatermark {
+		if err := s.store.UpdateServerSleep(r.Context(), v.ID, sleep, wake, idle, motd, opLogs, mark); err != nil {
 			s.internal(w, r, err)
 			return
 		}

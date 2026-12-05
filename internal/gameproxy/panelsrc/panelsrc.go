@@ -143,6 +143,7 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 		IdleMinutes: v.IdleMinutes,
 		OfflineMOTD: v.OfflineMOTD,
 		Bedrock:     v.Bedrock,
+		Watermark:   v.LimboWatermark,
 	}
 	rt := s.nodes.For(v.NodeID)
 	if rt == nil {
@@ -153,6 +154,7 @@ func (s *Source) target(v *store.Server) gameproxy.Target {
 	t.ProxyProtocol = rt.ProxyProtocol(v.ID)
 	spec := v.Spec()
 	t.Dial = func(ctx context.Context) (net.Conn, error) { return rt.DialGame(ctx, spec) }
+	t.Access = access{rt: rt, id: v.ID}
 	if v.LimboOpLogs {
 		t.Console = opConsole{rt: rt, id: v.ID}
 	}
