@@ -127,6 +127,11 @@ type Proxy struct {
 type SFTP struct {
 	Enabled bool   `toml:"enabled"`
 	Addr    string `toml:"addr"`
+	// PublicHost is the host name or IP the UI tells people to connect to.
+	// Empty: the panel's own host name. Set it when that name does not reach
+	// port 2022, e.g. behind Cloudflare's proxy or a tunnel, which only pass
+	// web traffic.
+	PublicHost string `toml:"public_host"`
 }
 
 type Log struct {
@@ -267,6 +272,8 @@ func (c *Config) Validate() error {
 	if c.SFTP.Enabled {
 		if _, _, err := net.SplitHostPort(c.SFTP.Addr); err != nil {
 			errs = append(errs, fmt.Errorf("sftp.addr %q: %w", c.SFTP.Addr, err))
+		} else if h := c.SFTP.PublicHost; h != "" && (strings.ContainsAny(h, "/: ") && net.ParseIP(h) == nil) {
+			errs = append(errs, fmt.Errorf("sftp.public_host %q: a host name or IP only, without scheme or port", h))
 		} else if c.SFTP.Addr == c.Server.Addr || (c.Proxy.Enabled && c.SFTP.Addr == c.Proxy.Addr) {
 			errs = append(errs, errors.New("sftp.addr must differ from server.addr and proxy.addr"))
 		}

@@ -22,6 +22,8 @@ export interface ServerSftp {
   username?: string;
   has_password: boolean;
   host?: string;
+  /** host comes from sftp.public_host, not the panel's own address */
+  host_set?: boolean;
   port?: number;
   fingerprint?: string;
   host_key?: string;

@@ -59,6 +59,7 @@ type sftpView struct {
 	Username       string        `json:"username,omitempty"`
 	HasPassword    bool          `json:"has_password"`
 	Host           string        `json:"host,omitempty"`
+	HostSet        bool          `json:"host_set"` // from sftp.public_host, not the panel's address
 	Port           int           `json:"port,omitempty"`
 	Fingerprint    string        `json:"fingerprint,omitempty"`
 	HostKey        string        `json:"host_key,omitempty"`
@@ -106,7 +107,9 @@ func (s *Server) sftpView(r *http.Request, v *store.Server, a *store.SFTPAccount
 		out.HostKey = s.sftp.HostKey()
 		out.Sessions = s.sftp.Sessions(v.ID)
 	}
-	if u, err := url.Parse(s.publicURL(r)); err == nil {
+	if h := s.cfg.SFTP.PublicHost; h != "" {
+		out.Host, out.HostSet = h, true
+	} else if u, err := url.Parse(s.publicURL(r)); err == nil {
 		out.Host = u.Hostname()
 	}
 	if a != nil {

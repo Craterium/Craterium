@@ -50,3 +50,17 @@ func TestValidate(t *testing.T) {
 		t.Fatal("invalid config accepted")
 	}
 }
+
+func TestSFTPPublicHost(t *testing.T) {
+	for _, h := range []string{"sftp.example.com", "203.0.113.7", "2001:db8::1"} {
+		c, err := Load("", []string{"CRATERIUM_SFTP_PUBLIC_HOST=" + h})
+		if err != nil || c.SFTP.PublicHost != h {
+			t.Errorf("%s: %v %q", h, err, c.SFTP.PublicHost)
+		}
+	}
+	for _, h := range []string{"sftp://x.example.com", "x.example.com:2022", "a b"} {
+		if _, err := Load("", []string{"CRATERIUM_SFTP_PUBLIC_HOST=" + h}); err == nil {
+			t.Errorf("%s accepted", h)
+		}
+	}
+}

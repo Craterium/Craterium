@@ -121,6 +121,20 @@
           <dt>Sessions</dt>
           <dd>{#if s.sessions > 0}<Status state="running" label="{s.sessions} open" />{:else}<span class="muted">none open</span>{/if}</dd>
         </dl>
+        <details class="help">
+          <summary>FileZilla keeps saying "Connecting…"?</summary>
+          <ul class="small">
+            <li>Pick <strong>SFTP</strong> as the protocol (or type <code>sftp://</code> before the host). Plain FTP does not work on this port.</li>
+            <li>Open <code>{s.port}/tcp</code> in the firewall of the machine the panel runs on (and the router or provider firewall, if any).</li>
+            {#if !s.host_set}
+              <li>
+                If <code>{s.host || "the panel's address"}</code> goes through Cloudflare's proxy (orange cloud) or a tunnel, only web traffic gets through.
+                Connect to the server's IP or a DNS-only name instead, and set <code>public_host</code> under <code>[sftp]</code> in the config
+                (<code>CRATERIUM_SFTP_PUBLIC_HOST</code> in Docker) so this card shows it.
+              </li>
+            {/if}
+          </ul>
+        </details>
         {#if ready}
           <CopyBlock label="Terminal" text={sftpCommand(s)} />
           <p class="hint">
@@ -259,5 +273,14 @@
     font-family: var(--crt-font-mono);
     font-size: var(--crt-type-code-size);
     resize: vertical;
+  }
+  .help {
+    margin: var(--crt-space-2) 0;
+  }
+  .help ul {
+    margin: 4px 0 0;
+    padding-left: 20px;
+    display: grid;
+    gap: 4px;
   }
 </style>
