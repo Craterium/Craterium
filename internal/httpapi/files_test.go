@@ -20,6 +20,7 @@ import (
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/fileops"
+	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -32,7 +33,7 @@ type filesPanel struct {
 	srv           *Server
 }
 
-func newFilesPanel(t *testing.T) *filesPanel {
+func newFilesPanel(t *testing.T, javas ...protocol.JavaRuntime) *filesPanel {
 	t.Helper()
 	ctx := context.Background()
 	dataDir := t.TempDir()
@@ -50,7 +51,7 @@ func newFilesPanel(t *testing.T) *filesPanel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt := serverrt.New(st, srv.API(), log, filepath.Join(dataDir, "servers"), nil, srv.CrateriumAPIURL)
+	rt := serverrt.New(st, srv.API(), log, filepath.Join(dataDir, "servers"), javas, srv.CrateriumAPIURL)
 	srv.SetRuntime(rt, node.ID)
 	reg := srv.Nodes()
 	bk := backup.New(st, func(id string) backup.Node { return reg.For(id) }, log)

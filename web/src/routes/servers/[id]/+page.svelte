@@ -38,6 +38,8 @@
   import DiskQuota from '#lib/components/DiskQuota.svelte';
   import { usageLabel } from '#lib/quota.ts';
   import { has } from '#lib/access.ts';
+  import MigrateDialog from '#lib/components/MigrateDialog.svelte';
+  import type { MigrationView } from '#lib/migrate.ts';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
@@ -83,6 +85,10 @@
   let showLog = $state(false);
   let dismissed = $state(false);
   let starting = $state(false);
+  // changing the software or version (admins; MigrateDialog)
+  let migrateOpen = $state(false);
+  let migration = $state<MigrationView | null>(null);
+  let migrationLoaded = false;
 
   // the install screen shows while installing, on failure, and once right after a fresh install
   const installView = $derived(
@@ -109,6 +115,10 @@
       server = await get<Server>('/servers/' + id);
       if (!node || node.id !== server.node_id) node = await get<Node>('/nodes/' + server.node_id).catch(() => null);
       if (!fName) resetForm();
+      if (session.isAdmin && (!migrationLoaded || migration?.running)) {
+        migrationLoaded = true;
+        migration = await get<MigrationView>(`/servers/${id}/migrate`).catch(() => migration);
+      }
     } catch (e) {
       error = message(e);
     }
@@ -183,6 +193,19 @@
   </div>
 
   {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
+  {#if migration?.running && !migrateOpen}
+    <p class="note migrating" role="status">
+      <Icon name="transfer" />
+      <span>Changing to {migration.migration?.to_software} {migration.migration?.to_version}…</span>
+      <button class="btn btn--ghost btn--sm" onclick={() => (migrateOpen = true)}>Show progress</button>
+    </p>
+  {:else if migration?.migration?.status === 'failed' && server.install_state === 'failed' && !migrateOpen}
+    <p class="error">
+      <Icon name="alert" size={24} />
+      <span class="grow">Changing to {migration.migration.to_software} {migration.migration.to_version} failed. The backup taken first can put everything back.</span>
+      <button class="btn btn--ghost btn--sm" onclick={() => (migrateOpen = true)}>Details</button>
+    </p>
+  {/if}
   {#if server.install_state === 'failed' && server.install_error}
     <p class="error"><Icon name="alert" size={24} /> Install failed: {server.install_error}</p>
   {/if}
@@ -336,6 +359,29 @@
           </div>
         </form>
 
+        {#if session.isAdmin}
+          <section class="card">
+            <div class="row">
+              <div class="grow">
+                <h2>Software</h2>
+                <p class="small muted">
+                  {server.software} {server.mc_version}{server.build ? ` · build ${server.build}` : ''}{server.java_major ? ` · Java ${server.java_major}` : ''}
+                </p>
+                <p class="small muted">
+                  Move to another Minecraft version, or from Paper to Purpur, Fabric to a newer Fabric and so on. Craterium shows what changes first and backs the
+                  server up before it changes anything.
+                </p>
+              </div>
+              <button
+                class="btn btn--secondary"
+                disabled={server.state === 'installing' || server.install_state !== 'installed' || !!migration?.running}
+                onclick={() => (migrateOpen = true)}
+              >
+                <Icon name="transfer" /> Change version or software
+              </button>
+            </div>
+          </section>
+        {/if}
         {#if session.isAdmin}<RuntimeSettings {server} hasDocker={!!node?.info.docker?.available} cpus={node?.info.cpus} onsaved={(s) => (server = s)} />{/if}
         {#if session.isAdmin}<JavaFlags {server} onsaved={(s) => (server = s)} />{/if}
         {#if session.isAdmin}<ExtraPorts {server} onsaved={(s) => (server = s)} />{/if}
@@ -451,6 +497,10 @@
     {/snippet}
   </Modal>
 
+  {#if session.isAdmin}
+    <MigrateDialog bind:open={migrateOpen} bind:job={migration} {server} onfinished={() => ((tab = 'console'), load())} />
+  {/if}
+
   <Modal bind:open={deleteOpen} title="Delete {server.name}?" icon="trash">
     <p>This stops the server and deletes all of its files, including every world, every backup and its database, if it has one. There is no undo.</p>
     {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
@@ -474,6 +524,12 @@
 {/if}
 
 <style>
+  .migrating {
+    border-color: var(--crt-status-info);
+  }
+  .migrating span {
+    flex: 1;
+  }
   .disk-warn {
     color: var(--crt-status-warning);
   }

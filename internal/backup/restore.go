@@ -21,6 +21,12 @@ func SafetyNote(b *store.Backup) string {
 // swap fails, the server keeps its files. It fails at once with ErrBusy while
 // another task runs for the server, or while it installs.
 func (s *Service) StartRestore(srv *store.Server, b *store.Backup, by string) error {
+	return s.StartRestoreThen(srv, b, by, nil)
+}
+
+// StartRestoreThen is StartRestore with done called once the restore finished
+// (err nil: the files were replaced), before the server is started again.
+func (s *Service) StartRestoreThen(srv *store.Server, b *store.Backup, by string, done func(err error)) error {
 	if b.ServerID != srv.ID {
 		return Refusal("the backup belongs to another server")
 	}
@@ -58,14 +64,17 @@ func (s *Service) StartRestore(srv *store.Server, b *store.Backup, by string) er
 	}
 	go func() {
 		defer unlock()
-		s.restore(context.Background(), n, srv, b, by, release)
+		s.restore(context.Background(), n, srv, b, by, release, done)
 	}()
 	return nil
 }
 
-func (s *Service) restore(ctx context.Context, n Node, srv *store.Server, b *store.Backup, by string, release func()) {
+func (s *Service) restore(ctx context.Context, n Node, srv *store.Server, b *store.Backup, by string, release func(), done func(error)) {
 	id := srv.ID
 	released := false
+	if done == nil {
+		done = func(error) {}
+	}
 	defer func() {
 		if !released {
 			release()
@@ -74,6 +83,7 @@ func (s *Service) restore(ctx context.Context, n Node, srv *store.Server, b *sto
 	fail := func(wasRunning bool, err error) {
 		s.log.Warn("restore failed", "server", id, "backup", b.ID, "err", err)
 		n.Note(id, "\x1b[31mRestore failed:\x1b[0m %v. The server files were not changed.", err)
+		done(err)
 		release()
 		released = true
 		if wasRunning {
@@ -126,6 +136,7 @@ func (s *Service) restore(ctx context.Context, n Node, srv *store.Server, b *sto
 	}
 	s.log.Info("backup restored", "server", id, "backup", b.ID, "safety", sb.ID)
 	n.Note(id, "Restored. The files from before are in the safety backup \"%s\".", sb.Note)
+	done(nil)
 	release()
 	released = true
 	if wasRunning {

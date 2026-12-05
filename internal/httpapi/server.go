@@ -107,6 +107,7 @@ type Server struct {
 	uploads *uploadStore // chunked uploads (uploads.go)
 
 	router http.Handler // what Handler built; MCP tools call the API through it (mcp.go)
+	mig    *migrations  // software changes (migrate.go)
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -134,6 +135,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		netw:         newNetworkState(),
 		heads:        players.NewHeads(),
 		uploads:      newUploadStore(cfg.Data.Dir),
+		mig:          newMigrations(),
 	}
 	s.playerSvc = s.newPlayers()
 	return s, nil
@@ -372,6 +374,11 @@ func (s *Server) Handler() http.Handler {
 				r.Delete("/servers/{id}/access/{user}", s.deleteAccess)
 				r.Delete("/servers/{id}", s.deleteServer)
 				r.Post("/servers/{id}/reinstall", s.reinstallServer)
+				// change the software or Minecraft version (migrate.go)
+				r.Get("/servers/{id}/migrate", s.migrateStatus)
+				r.Get("/servers/{id}/migrate/plan", s.migratePlanHandler)
+				r.Post("/servers/{id}/migrate/plan", s.migratePlanHandler)
+				r.Post("/servers/{id}/migrate", s.migrateApplyHandler)
 
 				r.Post("/nodes", s.createNode)
 				r.Patch("/nodes/{id}", s.renameNode)

@@ -179,6 +179,9 @@
     uploading: 'Uploading to S3',
     storing: 'Checking and storing',
     stopping: 'Stopping the server',
+    backup: 'Backing up',
+    installing: 'Installing the new software',
+    plugins: 'Updating plugins and mods',
     safety: 'Taking a safety backup',
     restoring: 'Restoring files',
     starting: 'Starting the server',
@@ -189,6 +192,7 @@
     restore: 'Restoring a backup',
     restart: 'Scheduled restart',
     backup: 'Backing up',
+    migrate: 'Changing the software',
     upload: 'Storing an uploaded backup',
   };
 

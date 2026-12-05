@@ -432,45 +432,14 @@ func (s *Server) addonInstall(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	name := jarName(ver.File.Name, ver.ProjectID, ver.Number)
-	// the file's size comes from the API and is checked by its hash, so this
-	// check is exact; an update frees the jar it replaces
-	grow := ver.File.Size
-	if replace != "" {
-		grow -= existingSize(ctx, rt, v.ID, p.Dir+"/"+replace)
-	}
-	qres, err := s.quota.Reserve(ctx, v, max(grow, 0))
+	u := userFrom(r)
+	res, err := s.fetchAddon(ctx, v, rt, p, in.Source, ver, replace, u.ID)
 	if quotaProblem(w, err) {
 		return
 	}
-	var res fileops.AddonFetchResult
-	if err := rt.FileOp(ctx, v.ID, fileops.OpAddonFetch, fileops.AddonFetchParams{
-		Dir: p.Dir, Name: name, URL: ver.File.URL, Size: ver.File.Size,
-		SHA1: ver.File.SHA1, SHA256: ver.File.SHA256, SHA512: ver.File.SHA512, Replace: replace,
-	}, &res); err != nil {
-		qres.Done(0)
+	if err != nil {
 		s.addonError(w, r, err)
 		return
-	}
-	if res.Already {
-		qres.Done(0)
-	}
-	u := userFrom(r)
-	if replace != "" {
-		_ = s.store.DeleteAddonInstall(ctx, v.ID, p.Dir, strings.TrimSuffix(replace, ".disabled"))
-	}
-	if err := s.store.PutAddonInstall(ctx, &store.AddonInstall{
-		ServerID: v.ID, Dir: p.Dir, File: strings.TrimSuffix(res.Name, ".disabled"), Source: in.Source, ProjectID: ver.ProjectID,
-		VersionID: ver.ID, VersionName: ver.Number, SHA512: res.SHA512, SHA256: res.SHA256, InstalledBy: u.ID,
-	}); err != nil {
-		s.log.Warn("addon record", "server", v.ID, "err", err)
-	}
-	action, detail := "addon.install", fmt.Sprintf("%s %s %s -> %s/%s", in.Source, ver.ProjectID, ver.Number, p.Dir, res.Name)
-	if replace != "" {
-		action, detail = "addon.update", detail+" (replaced "+replace+")"
-	}
-	if !res.Already || replace != "" {
-		s.store.Audit(ctx, u.ID, action, v.ID, detail)
 	}
 
 	// required dependencies that are not there yet
@@ -499,6 +468,58 @@ func (s *Server) addonInstall(w http.ResponseWriter, r *http.Request) {
 		"restart_needed": restartNeeded(rt, v.ID),
 		"deps":           deps,
 	})
+}
+
+// fetchAddon has the server's node download a version's jar into p.Dir and
+// check its hash, replacing the jar replace when set (an update), then records
+// and audits the install. A quota that the jar does not fit fails with
+// *quota.Error.
+func (s *Server) fetchAddon(ctx context.Context, v *store.Server, rt nodes.Runtime, p addons.Platform, source string, ver *addons.Version, replace, userID string) (fileops.AddonFetchResult, error) {
+	var res fileops.AddonFetchResult
+	switch {
+	case ver.File == nil:
+		return res, &addons.Error{Status: http.StatusUnprocessableEntity, Message: "This version has no file for this server."}
+	case ver.File.External != "" || ver.File.URL == "":
+		return res, &addons.Error{Status: http.StatusUnprocessableEntity, Message: "This version is hosted outside " + sourceName(source) + "; download it from the project page and upload it in Files."}
+	}
+	name := jarName(ver.File.Name, ver.ProjectID, ver.Number)
+	// the file's size comes from the API and is checked by its hash, so this
+	// check is exact; an update frees the jar it replaces
+	grow := ver.File.Size
+	if replace != "" {
+		grow -= existingSize(ctx, rt, v.ID, p.Dir+"/"+replace)
+	}
+	qres, err := s.quota.Reserve(ctx, v, max(grow, 0))
+	if err != nil {
+		return res, err
+	}
+	if err := rt.FileOp(ctx, v.ID, fileops.OpAddonFetch, fileops.AddonFetchParams{
+		Dir: p.Dir, Name: name, URL: ver.File.URL, Size: ver.File.Size,
+		SHA1: ver.File.SHA1, SHA256: ver.File.SHA256, SHA512: ver.File.SHA512, Replace: replace,
+	}, &res); err != nil {
+		qres.Done(0)
+		return res, err
+	}
+	if res.Already {
+		qres.Done(0)
+	}
+	if replace != "" {
+		_ = s.store.DeleteAddonInstall(ctx, v.ID, p.Dir, strings.TrimSuffix(replace, ".disabled"))
+	}
+	if err := s.store.PutAddonInstall(ctx, &store.AddonInstall{
+		ServerID: v.ID, Dir: p.Dir, File: strings.TrimSuffix(res.Name, ".disabled"), Source: source, ProjectID: ver.ProjectID,
+		VersionID: ver.ID, VersionName: ver.Number, SHA512: res.SHA512, SHA256: res.SHA256, InstalledBy: userID,
+	}); err != nil {
+		s.log.Warn("addon record", "server", v.ID, "err", err)
+	}
+	action, detail := "addon.install", fmt.Sprintf("%s %s %s -> %s/%s", source, ver.ProjectID, ver.Number, p.Dir, res.Name)
+	if replace != "" {
+		action, detail = "addon.update", detail+" (replaced "+replace+")"
+	}
+	if !res.Already || replace != "" {
+		s.store.Audit(ctx, userID, action, v.ID, detail)
+	}
+	return res, nil
 }
 
 func sourceName(s string) string {

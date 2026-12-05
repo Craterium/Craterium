@@ -282,7 +282,7 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	if b == nil {
 		return
 	}
-	if err := s.bk.StartRestore(v, b, userFrom(r).ID); err != nil {
+	if err := s.bk.StartRestoreThen(v, b, userFrom(r).ID, s.afterRestore(v, b, userFrom(r).ID)); err != nil {
 		s.backupError(w, r, err)
 		return
 	}

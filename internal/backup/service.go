@@ -364,6 +364,32 @@ func (s *Service) Run(ctx context.Context, req Request) (*store.Backup, error) {
 	return b, s.run(ctx, n, req, b)
 }
 
+// RunLocked takes a backup and waits for it, for a task that already holds the
+// server's lock (TryLock or Lock), such as a software change that must back the
+// server up before it touches its files. The task's step reads "backup".
+func (s *Service) RunLocked(ctx context.Context, req Request) (*store.Backup, error) {
+	n, err := s.node(req.Server.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	s.SetStep(req.Server.ID, "backup")
+	b, err := s.begin(ctx, n, req)
+	if err != nil {
+		return nil, err
+	}
+	return b, s.run(ctx, n, req, b)
+}
+
+// CheckSpace reports whether a backup of the server would fit on its node's
+// disk (nil when it fits or nothing is known).
+func (s *Service) CheckSpace(ctx context.Context, srv *store.Server) error {
+	n, err := s.node(srv.NodeID)
+	if err != nil {
+		return err
+	}
+	return s.checkBackupSpace(ctx, n, srv.ID)
+}
+
 // begin checks the limit and inserts the row. The caller holds the server lock.
 func (s *Service) begin(ctx context.Context, n Node, req Request) (*store.Backup, error) {
 	switch st, _ := n.Status(req.Server.ID); st {
