@@ -31,7 +31,12 @@ func (fp *filesPanel) waitBackups(t *testing.T) backupList {
 		if c := fp.viewer.do("GET", "/api/v1/servers/"+fp.id+"/backups", nil, &l); c != 200 {
 			t.Fatalf("list: %d", c)
 		}
-		if l.Operation == nil {
+		// the lock is released just before the row is marked done
+		running := false
+		for _, b := range l.Backups {
+			running = running || b.Status == "running"
+		}
+		if l.Operation == nil && !running {
 			return l
 		}
 	}
