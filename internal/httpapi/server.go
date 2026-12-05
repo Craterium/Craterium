@@ -75,6 +75,8 @@ type Server struct {
 	netw    *networkState // player limits and the DNS check (network.go)
 
 	liveMetrics atomic.Pointer[LiveMetrics] // see SetServerMetrics
+	promOnce    sync.Once                   // /metrics handler, built on first use
+	promHandler http.Handler
 
 	bk    *backup.Service     // nil without a local node
 	sched *schedule.Scheduler // nil without a local node

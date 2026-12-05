@@ -34,15 +34,7 @@ func TestPrometheusMetrics(t *testing.T) {
 		t.Fatalf("wrong token: %d", code)
 	}
 	code, body := get("0123456789abcdef-token")
-	if code != 200 || !strings.Contains(body, `craterium_build_info{version="test"} 1`) || !strings.Contains(body, "# TYPE craterium_server_up gauge") {
+	if code != 200 || !strings.Contains(body, `craterium_build_info{version="test"} 1`) || !strings.Contains(body, "go_goroutines") {
 		t.Fatalf("%d\n%s", code, body)
-	}
-}
-
-func TestPromEscape(t *testing.T) {
-	var b strings.Builder
-	(&promWriter{b: &b}).sample("x", 1.5, "name", "a \"b\"\\\nc")
-	if got := b.String(); got != "x{name=\"a \\\"b\\\"\\\\\\nc\"} 1.5\n" {
-		t.Fatalf("%q", got)
 	}
 }
