@@ -35,6 +35,9 @@ type Runtime interface {
 	Kill(id string) error
 	Delete(ctx context.Context, id string) error
 	Command(id, line string) error
+	// CommandEcho is Command with echo shown in the console instead of the
+	// command ("" = the command).
+	CommandEcho(id, line, echo string) error
 	Note(id, format string, a ...any)
 	// WaitStopped blocks until the server stopped (true) or d passed (false).
 	WaitStopped(id string, d time.Duration) bool

@@ -108,6 +108,9 @@ type IDParams struct {
 type Command struct {
 	ID   string `json:"id"`
 	Line string `json:"line"`
+	// Echo is shown in the console instead of the command (serverrt.Manager.CommandEcho);
+	// "" or an agent from before it shows "> line".
+	Echo string `json:"echo,omitempty"`
 }
 
 type Note struct {

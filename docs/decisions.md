@@ -160,14 +160,23 @@ After v1: MCP server, companion plugin/mod, CurseForge API.
 
 Decided with the user: the global roles stay exactly as they were; an admin can **add** rights for one user on one server. Grants never remove anything. Code: `internal/httpapi/access.go` (`roleHas`, `s.can`, `s.need`), `internal/store/access.go`, migration **00012**, UI `AccessSettings.svelte`, `web/src/lib/access.ts`.
 
-- **Rights** (stable ids): `view`, `console`, `power`, `files.read`, `files.write`, `config` (config editor and Code of Conduct), `players`, `plugins`, `backups` (take, download, restore, ignore list), `schedules`, `settings` (name, hostname, autostart, sleep), `sftp`, `database`.
+- **Rights** (stable ids): `view`, `console`, `chat` (send in-game chat; added in 00023, which gives it to every console grant), `power`, `files.read`, `files.write`, `config` (config editor and Code of Conduct), `players`, `plugins`, `backups` (take, download, restore, ignore list), `schedules`, `settings` (name, hostname, autostart, sleep), `sftp`, `database`.
 - **Roles:** admin = every right. Operator = everything except `settings`; `files.write`, `plugins` and `sftp` only on Docker servers. Viewer = `view`, `files.read`.
 - **Always admin-only** (no right covers them): create, delete, reinstall and import servers, memory, runtime and Docker limits, the default server, Bedrock per server, deleting backups, reading the Floodgate key, the Access list itself.
 - **Native servers:** `files.write`, `plugins` and `sftp` cannot be granted there (422 with the reason; see "Security model"). A grant made while the server ran in Docker stays stored but does not count while it runs natively.
 - **One check:** every per-server route uses `s.need(right)` or `s.can(r, server, right)`; the console socket re-checks with `s.userCan` before commands and every 30 s, so a changed grant closes it and the client reconnects with the new rights.
 - **Storage:** the `server_members` table from 00001 (never written before) holds the grants, `permissions` = comma-separated right ids; rows cascade with their server and user.
 - **API:** `GET /servers/{id}/access`, `PUT|DELETE /servers/{id}/access/{user}` (admins, audited `server.access`); `rights` in every server JSON (the UI hides actions with it); `grants` per user in `GET /users`.
-- **UI presets:** Moderator (view, console, players), Operator (+ power, config, backups, schedules, files.read), Manager (+ files.write, plugins, settings, sftp, database). Rights the user's role already gives are not stored.
+- **UI presets:** Moderator (view, console, chat, players), Operator (+ power, config, backups, schedules, files.read), Manager (+ files.write, plugins, settings, sftp, database). Rights the user's role already gives are not stored.
+
+## Chat tab (2026-12-05)
+
+In-game chat on the server page, separate from the console. Code: `internal/chat` (parser, tellraw, sanitising), `internal/httpapi/chat.go`, `web/src/lib/components/Chat.svelte`.
+
+- **Read on the panel, from the console stream:** `GET /servers/{id}/chat` is a WebSocket sending `history` (parsed from the console history), then `message` and `state` events. Parsing happens on the panel, so remote nodes need nothing new, and the console protocol is unchanged. Reading needs `view`, like the console.
+- **Formats:** Paper/Spigot/Purpur, vanilla, Fabric/Quilt and Forge/NeoForge log prefixes at INFO from the server thread, Spigot's chat thread or the Minecraft logger; `<Name> text` (ranks before the name dropped), `[Not Secure]`, `/say` (`[Server]`, `[Rcon]`, `[@]`, or a player seen before; plugin lines like `[LuckPerms] …` look the same and are skipped), `/me`, joins, leaves, deaths, advancements, 26.x `System chat:`. Chat plugins' `Name: text` only on Spigot's `Async Chat Thread`. Missing a line beats showing a log line as chat.
+- **Sending:** `POST /servers/{id}/chat` needs the `chat` right. One line, at most 256 characters, no control, format or line-separator characters, no `§`; the display name is cleaned the same way. Sent as `tellraw @a` with one JSON compound whose `extra` holds three plain `text` parts (`[Panel] `, `<name> `, the message), so input can only be text. One message a second per user, burst five. Each message is audited as `server.chat`, like console commands. Proxies have no chat (409, tab hidden).
+- **Echo:** the console shows the message (`[time] [Panel] <name> text`), not the tellraw JSON (`serverrt.Manager.CommandEcho`, `nodeapi.Command.Echo`); the chat tab reads that line back. Agents from before it print the tellraw command instead, and their panel messages do not appear in the tab.
 
 ## Privacy (GDPR)
 

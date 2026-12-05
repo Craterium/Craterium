@@ -7,6 +7,7 @@ import type { Role } from './api.ts';
 export type Right =
   | 'view'
   | 'console'
+  | 'chat'
   | 'power'
   | 'files.read'
   | 'files.write'
@@ -29,6 +30,7 @@ export interface RightInfo {
 export const RIGHTS: RightInfo[] = [
   { id: 'view', label: 'View', hint: 'See the server, its status and stats' },
   { id: 'console', label: 'Console', hint: 'Send console commands' },
+  { id: 'chat', label: 'Chat', hint: 'Send in-game chat from the panel (everyone can read it)' },
   { id: 'power', label: 'Power', hint: 'Start, stop, restart and kill' },
   { id: 'files.read', label: 'Read files', hint: 'Browse and download files' },
   { id: 'files.write', label: 'Write files', hint: 'Edit, upload, rename and delete files' },
@@ -47,7 +49,7 @@ export const rightLabel = (r: string) => RIGHTS.find((x) => x.id === r)?.label ?
 /** rights that run code as the panel's own user on a native server: admins only there */
 export const CODE_RIGHTS: Right[] = ['files.write', 'plugins', 'sftp'];
 
-const moderator: Right[] = ['view', 'console', 'players'];
+const moderator: Right[] = ['view', 'console', 'chat', 'players'];
 const operator: Right[] = [...moderator, 'power', 'config', 'backups', 'schedules', 'files.read'];
 const manager: Right[] = [...operator, 'files.write', 'plugins', 'settings', 'sftp', 'database'];
 

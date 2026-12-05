@@ -10,6 +10,8 @@
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import Console from '#lib/components/Console.svelte';
+  import Chat from '#lib/components/Chat.svelte';
+  import { hasChat } from '#lib/chat.ts';
   import PowerButtons from '#lib/components/PowerButtons.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import InstallProgress, { type InstallStep } from '#lib/components/InstallProgress.svelte';
@@ -40,7 +42,7 @@
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'players' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
+  type Tab = 'console' | 'chat' | 'players' | 'files' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
   let tab = $state<Tab>('console');
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
@@ -189,6 +191,9 @@
     <button role="tab" aria-selected={tab === 'console'} class:on={tab === 'console'} onclick={() => (tab = 'console')}>
       <Icon name="console" /> Console
     </button>
+    {#if hasChat(server)}
+      <button role="tab" aria-selected={tab === 'chat'} class:on={tab === 'chat'} onclick={() => (tab = 'chat')}><Icon name="chat" /> Chat</button>
+    {/if}
     {#if hasFiles}
       <button role="tab" aria-selected={tab === 'players'} class:on={tab === 'players'} onclick={() => (tab = 'players')}><Icon name="users" /> Players</button>
     {/if}
@@ -231,7 +236,7 @@
   </div>
 
   <div class="cols" class:wide>
-    <div class="main" class:fixed={tab === 'console'} class:fill={tab === 'files'}>
+    <div class="main" class:fixed={tab === 'console' || tab === 'chat'} class:fill={tab === 'files'}>
       {#if tab === 'console'}
         {#if installView}
           <InstallProgress
@@ -266,6 +271,8 @@
         <div class="console-wrap" class:hidden={installView && !showLog} class:short={installView}>
           <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
         </div>
+      {:else if tab === 'chat'}
+        <Chat serverID={server.id} />
       {:else if tab === 'players'}
         <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} rights={server.rights} bedrock={server.bedrock} />
       {:else if tab === 'files'}

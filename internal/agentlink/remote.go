@@ -330,6 +330,10 @@ func (r *Remote) Command(id, line string) error {
 	return r.call(nodeapi.CallCommand, nodeapi.Command{ID: id, Line: line})
 }
 
+func (r *Remote) CommandEcho(id, line, echo string) error {
+	return r.call(nodeapi.CallCommand, nodeapi.Command{ID: id, Line: line, Echo: echo})
+}
+
 func (r *Remote) Note(id, format string, a ...any) {
 	text := fmt.Sprintf(format, a...)
 	if err := r.call(nodeapi.CallNote, nodeapi.Note{ID: id, Text: text}); err != nil {

@@ -55,6 +55,7 @@ type Server struct {
 	accountLimit *auth.Limiter
 	hashSlots    chan struct{} // concurrent password checks during login
 	setupLimit   *auth.Limiter
+	chatLimit    *auth.Limiter // chat messages per user
 
 	mu        sync.Mutex
 	setupCode string
@@ -119,6 +120,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		accountLimit: auth.NewLimiter(100, 10*time.Second),
 		hashSlots:    make(chan struct{}, 4),
 		setupLimit:   auth.NewLimiter(5, time.Minute),
+		chatLimit:    auth.NewLimiter(5, time.Second),
 		ceremonies:   newCeremonyStore(),
 		totpSetup:    &pendingTOTP{m: map[string]pendingSecret{}},
 		netw:         newNetworkState(),
@@ -217,6 +219,8 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers", s.listServers)
 			r.Get("/servers/{id}", s.getServer)
 			r.Get("/servers/{id}/console", s.console)
+			r.Get("/servers/{id}/chat", s.chatSocket)
+			r.With(s.need(store.RightChat)).Post("/servers/{id}/chat", s.sendChat)
 			r.With(s.need(store.RightConsole)).Post("/servers/{id}/logs/share", s.shareLog)
 			r.Get("/servers/{id}/metrics", s.serverMetrics)
 			r.Get("/servers/{id}/disk", s.getDisk)

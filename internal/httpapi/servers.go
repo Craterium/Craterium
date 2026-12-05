@@ -7,7 +7,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -765,36 +764,14 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 	}
 	u := userFrom(r)
 	canWrite := s.can(r, v, store.RightConsole)
-	ss, _ := r.Context().Value(ctxSession).(*store.Session)
-	if ss == nil {
-		problem(w, http.StatusUnauthorized, "Sign in first.")
-		return
-	}
-	// a socket stays open for hours: logout, a password change, a demotion or a
-	// deleted user must end it (security review M2). Checked before every
-	// command and on every ping.
 	// a changed role or grant closes the socket; the console reconnects with
 	// the new rights
-	allowed := func() bool {
-		cur, err := s.store.SessionByHash(context.WithoutCancel(r.Context()), ss.TokenHash)
-		if err != nil || cur.MFAPending || cur.UserID != u.ID {
-			return false
-		}
-		now, err := s.store.UserByID(context.WithoutCancel(r.Context()), u.ID)
-		if err != nil {
-			return false
-		}
-		return s.userCan(context.WithoutCancel(r.Context()), now, v, store.RightConsole) == canWrite
+	allowed := s.socketCheck(w, r, v, store.RightConsole, canWrite)
+	if allowed == nil {
+		return
 	}
-
-	var patterns []string
-	for _, o := range append(s.allowedOrigins(r), requestOrigin(r)) {
-		if pu, err := url.Parse(o); err == nil {
-			patterns = append(patterns, pu.Host)
-		}
-	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: patterns})
-	if err != nil {
+	ws := s.acceptSocket(w, r)
+	if ws == nil {
 		return
 	}
 	defer ws.CloseNow()

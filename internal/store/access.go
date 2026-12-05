@@ -16,6 +16,7 @@ import (
 const (
 	RightView       = "view"
 	RightConsole    = "console"
+	RightChat       = "chat" // send in-game chat from the panel (reading needs view)
 	RightPower      = "power"
 	RightFilesRead  = "files.read"
 	RightFilesWrite = "files.write"
@@ -31,7 +32,7 @@ const (
 
 // Rights lists every right in display order.
 var Rights = []string{
-	RightView, RightConsole, RightPower, RightFilesRead, RightFilesWrite, RightConfig,
+	RightView, RightConsole, RightChat, RightPower, RightFilesRead, RightFilesWrite, RightConfig,
 	RightPlayers, RightPlugins, RightBackups, RightSchedules, RightSettings, RightSFTP, RightDatabase,
 }
 

@@ -81,6 +81,8 @@ func (ap *accessPanel) probe(t *testing.T, c *testPanel, right string) bool {
 		code = c.do("GET", base+"/files", nil, nil)
 	case store.RightConsole:
 		return ap.consoleCanWrite(t, c)
+	case store.RightChat:
+		code = c.do("POST", base+"/chat", map[string]string{"text": ""}, nil)
 	case store.RightPower:
 		code = c.do("POST", base+"/power", map[string]string{"action": "nap"}, nil)
 	case store.RightFilesWrite:
@@ -125,13 +127,13 @@ func set(xs ...string) map[string]bool {
 var roleTable = map[string]map[string]map[string]bool{
 	"native": {
 		store.RoleAdmin: set(store.Rights...),
-		store.RoleOperator: set(store.RightView, store.RightConsole, store.RightPower, store.RightFilesRead, store.RightConfig,
+		store.RoleOperator: set(store.RightView, store.RightConsole, store.RightChat, store.RightPower, store.RightFilesRead, store.RightConfig,
 			store.RightPlayers, store.RightBackups, store.RightSchedules, store.RightDatabase),
 		store.RoleViewer: set(store.RightView, store.RightFilesRead),
 	},
 	"docker": {
 		store.RoleAdmin: set(store.Rights...),
-		store.RoleOperator: set(store.RightView, store.RightConsole, store.RightPower, store.RightFilesRead, store.RightFilesWrite,
+		store.RoleOperator: set(store.RightView, store.RightConsole, store.RightChat, store.RightPower, store.RightFilesRead, store.RightFilesWrite,
 			store.RightConfig, store.RightPlayers, store.RightPlugins, store.RightBackups, store.RightSchedules, store.RightSFTP, store.RightDatabase),
 		store.RoleViewer: set(store.RightView, store.RightFilesRead),
 	},

@@ -494,11 +494,22 @@ func (m *Manager) wait(id string, d time.Duration) bool {
 	}
 }
 
-// Command writes a console command to the server.
+// Command writes a console command to the server. The console shows it as
+// "> line".
 func (m *Manager) Command(id, line string) error {
+	return m.CommandEcho(id, line, "")
+}
+
+// CommandEcho writes a console command to the server and shows echo in the
+// console instead of the command ("" = "> line"). The chat tab uses it so a
+// message shows as chat, not as the tellraw JSON that carries it.
+func (m *Manager) CommandEcho(id, line, echo string) error {
 	line = strings.TrimSpace(strings.ReplaceAll(line, "\n", " "))
 	if line == "" {
 		return nil
+	}
+	if echo == "" {
+		echo = "\x1b[38;2;148;157;148m> " + line + "\x1b[0m"
 	}
 	i := m.inst(id)
 	i.mu.Lock()
@@ -511,7 +522,7 @@ func (m *Manager) Command(id, line string) error {
 	if stdin == nil {
 		return errors.New("this server was reconnected after a panel restart and cannot receive commands on this OS; restart it to get the console back")
 	}
-	i.line("\x1b[38;2;148;157;148m> " + line + "\x1b[0m")
+	i.line(strings.ReplaceAll(echo, "\n", " "))
 	_, err := fmt.Fprint(stdin, line+"\n")
 	return err
 }
