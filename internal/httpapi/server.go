@@ -70,6 +70,7 @@ type Server struct {
 	upd       *updater.Updater // nil: updates off
 
 	proxy   ProxyState // nil when the built-in proxy is off
+	proxyLn ProxyListener
 	players func(serverID string) int
 	netw    *networkState // player limits and the DNS check (network.go)
 
@@ -303,6 +304,7 @@ func (s *Server) Handler() http.Handler {
 				r.Put("/update/settings", s.putUpdateSettings)
 				r.Get("/settings", s.getSettings)
 				r.Put("/settings", s.putSettings)
+				r.Put("/settings/proxy-port", s.putProxyPort)
 				r.Post("/settings/craterium-api/test", s.testCrateriumAPI)
 				r.Get("/settings/backups", s.getBackupSettings)
 				r.Put("/settings/backups", s.putBackupSettings)

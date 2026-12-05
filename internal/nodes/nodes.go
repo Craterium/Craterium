@@ -189,6 +189,14 @@ func (r *Registry) For(nodeID string) Runtime {
 	return nil
 }
 
+// LocalID is the panel's own node, or "" without one.
+func (r *Registry) LocalID() string {
+	if r == nil || r.local == nil {
+		return ""
+	}
+	return r.localID
+}
+
 // IsLocal reports whether nodeID is the panel's own node.
 func (r *Registry) IsLocal(nodeID string) bool {
 	return r != nil && nodeID == r.localID && r.local != nil

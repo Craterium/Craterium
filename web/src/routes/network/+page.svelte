@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { get, message } from '#lib/api.ts';
+  import { get, put, message } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
   import { routeState, wakeLabel, dnsInfo, type NetworkView, type NetworkRoute } from '#lib/network.ts';
   import Icon from '#lib/components/Icon.svelte';
@@ -10,10 +10,36 @@
   import BedrockBadge from '#lib/components/BedrockBadge.svelte';
   import NetworkBedrock from '#lib/components/NetworkBedrock.svelte';
   import { acceptsBedrock } from '#lib/bedrock.ts';
+  import Modal from '#lib/components/Modal.svelte';
 
   let net = $state<NetworkView | null>(null);
   let error = $state('');
   let busy = $state(false);
+
+  // the proxy's port (admins)
+  let portOpen = $state(false);
+  let portValue = $state(25565);
+  let portBusy = $state(false);
+  let portError = $state('');
+  function openPort() {
+    portValue = net?.port ?? 25565;
+    portError = '';
+    portOpen = true;
+  }
+  async function savePort(e: SubmitEvent) {
+    e.preventDefault();
+    portBusy = true;
+    portError = '';
+    try {
+      await put('/settings/proxy-port', { port: Number(portValue) });
+      portOpen = false;
+      await load();
+    } catch (err) {
+      portError = message(err);
+    } finally {
+      portBusy = false;
+    }
+  }
 
   async function load() {
     busy = true;
@@ -53,7 +79,10 @@
       <span class="k">Proxy</span>
       {#if net.proxy_enabled}
         <span class="v"><Status state="running" label="Listening" /></span>
-        <span class="ips">{net.listen}</span>
+        <span class="ips">
+          {net.listen}
+          {#if session.isAdmin}<button class="linkish small" onclick={openPort}>Change port</button>{/if}
+        </span>
       {:else}
         <span class="v"><Status state="stopped" label="Off" /></span>
         <span class="small muted">proxy.enabled = false</span>
@@ -78,6 +107,10 @@
       {/if}
     </div>
   </section>
+
+  {#if net.port_warning}
+    <p class="error" role="alert"><Icon name="alert" size={24} /> {net.port_warning}</p>
+  {/if}
 
   {#if !net.proxy_enabled}
     <p class="note"><Icon name="info" size={24} /> The built-in proxy is off, so these routes are not served. Players connect to each server's own port.</p>
@@ -227,7 +260,40 @@
   <p class="muted">Loading…</p>
 {/if}
 
+<Modal bind:open={portOpen} title="Minecraft port" icon="network">
+  <form id="port-form" class="stack" onsubmit={savePort}>
+    <label class="field">
+      <span>Port players connect to (TCP)</span>
+      <input type="number" min="1" max="65535" bind:value={portValue} required />
+      <span class="hint">
+        The proxy switches at once; players already online stay connected. Open the new port in your firewall and router
+        (port forwarding). Players type the address with <code>:port</code> unless it is 25565.
+        {#if net && net.default_port}The default from the config file is {net.default_port}.{/if}
+      </span>
+    </label>
+  </form>
+  {#if portError}<p class="error" role="alert"><Icon name="alert" size={24} /> {portError}</p>{/if}
+  {#snippet actions()}
+    {#if net && net.default_port && net.port !== net.default_port}
+      <button type="button" class="btn btn--ghost" onclick={() => (portValue = net!.default_port)}>Use {net.default_port}</button>
+    {/if}
+    <span class="spacer"></span>
+    <button type="button" class="btn btn--ghost" onclick={() => (portOpen = false)}>Cancel</button>
+    <button form="port-form" class="btn btn--primary" disabled={portBusy}>Save</button>
+  {/snippet}
+</Modal>
+
 <style>
+  .linkish {
+    margin-left: 6px;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--crt-accent);
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
+  }
   .strip {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));

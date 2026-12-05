@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -95,8 +96,8 @@ func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView
 		sv.Players = s.players(v.ID)
 		if v.Hostname != "" {
 			sv.Address = v.Hostname
-			if _, port, err := net.SplitHostPort(s.cfg.Proxy.Addr); err == nil && port != "25565" {
-				sv.Address += ":" + port
+			if port := s.proxyPort(); port != 0 && port != 25565 {
+				sv.Address += ":" + strconv.Itoa(port)
 			}
 		}
 	}

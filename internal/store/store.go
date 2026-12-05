@@ -110,8 +110,11 @@ const (
 	SettingPublicURL    = "public_url"
 	// SettingDefaultServer is the server id the game proxy uses for players who
 	// connect by IP or by a name no server claims ("" = refuse them).
-	SettingDefaultServer  = "proxy_default_server"
-	SettingCrateriumAPI   = "craterium_api_url"
+	SettingDefaultServer = "proxy_default_server"
+	SettingCrateriumAPI  = "craterium_api_url"
+	// SettingProxyPort is the game proxy's port chosen in the web interface;
+	// it overrides proxy.addr's port ("" = use proxy.addr).
+	SettingProxyPort      = "proxy_port"
 	SettingOnboardingDone = "onboarding_done"
 )
 

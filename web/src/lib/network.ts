@@ -51,6 +51,10 @@ export interface NetworkView {
   proxy_enabled: boolean;
   listen: string;
   port: number;
+  /** proxy.addr's port; port differs when an admin picked another here */
+  default_port: number;
+  /** why the port picked here is not in use */
+  port_warning?: string;
   /** total over every server; -1 when the proxy is off */
   players: number;
   panel: PanelAddrs;

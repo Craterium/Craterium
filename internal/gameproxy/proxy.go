@@ -157,6 +157,12 @@ func (p *Proxy) Serve(ctx context.Context, ln net.Listener) error {
 	return acceptLoop(ctx, ln, func(c net.Conn) { p.handle(ctx, c) })
 }
 
+// Accept takes players from one more listener, for a proxy already running
+// Serve. Closing ln stops it; players who came in through it stay connected.
+func (p *Proxy) Accept(ctx context.Context, ln net.Listener) error {
+	return acceptLoop(ctx, ln, func(c net.Conn) { p.handle(ctx, c) })
+}
+
 // ServeGeyser accepts the connections of the panel's own Geyser (Bedrock
 // players) until ctx ends. ln must listen on a loopback address: only Geyser,
 // running on this host or in the panel's network namespace, may reach it.

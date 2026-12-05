@@ -585,6 +585,10 @@ func (s *Server) putPhpMyAdmin(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, err.Error()+".")
 		return
 	}
+	if in.Enabled && s.proxyLn != nil && in.EffectivePort(s.cfg.Server.Addr) == s.proxyPort() {
+		problem(w, http.StatusConflict, fmt.Sprintf("Port %d is the Minecraft proxy's port.", s.proxyPort()))
+		return
+	}
 	if err := phpmyadmin.SaveSettings(r.Context(), s.store, in); err != nil {
 		s.internal(w, r, err)
 		return

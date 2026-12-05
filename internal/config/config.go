@@ -86,7 +86,8 @@ type CrateriumAPI struct {
 // Proxy is the built-in Minecraft proxy that routes players by hostname.
 type Proxy struct {
 	Enabled bool `toml:"enabled"`
-	// Addr is where players connect, normally the Minecraft default port.
+	// Addr is where players connect, normally the Minecraft default port. A
+	// port chosen in the web interface (Network) overrides this port.
 	Addr string `toml:"addr"`
 }
 

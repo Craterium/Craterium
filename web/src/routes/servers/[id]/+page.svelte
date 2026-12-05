@@ -181,9 +181,12 @@
       <button role="tab" aria-selected={tab === 'config'} class:on={tab === 'config'} onclick={() => (tab = 'config')}>
         <Icon name="sliders" /> Config
       </button>
-      <button role="tab" aria-selected={tab === 'plugins'} class:on={tab === 'plugins'} onclick={() => (tab = 'plugins')}>
-        <Icon name={addonLabel(server.software) === 'Mods' ? 'mods' : 'plugin'} /> {addonLabel(server.software)}
-      </button>
+      {#if server.software !== 'vanilla'}
+        <!-- vanilla loads neither plugins nor mods -->
+        <button role="tab" aria-selected={tab === 'plugins'} class:on={tab === 'plugins'} onclick={() => (tab = 'plugins')}>
+          <Icon name={addonLabel(server.software) === 'Mods' ? 'mods' : 'plugin'} /> {addonLabel(server.software)}
+        </button>
+      {/if}
       {#if server.kind !== 'proxy'}
         <button role="tab" aria-selected={tab === 'coc'} class:on={tab === 'coc'} onclick={() => (tab = 'coc')}>
           <Icon name="shield" /> Code of Conduct
@@ -433,9 +436,10 @@
     gap: 4px;
     margin-bottom: var(--crt-space-4);
     border-bottom: 2px solid var(--crt-border);
-    /* five tabs do not fit a phone: scroll them instead of widening the page */
+    /* wider screens wrap (below); a phone scrolls, with a visible scrollbar
+       so the tabs past the edge are not hidden */
     overflow-x: auto;
-    scrollbar-width: none;
+    scrollbar-width: thin;
   }
   .tabs button {
     flex: none;
@@ -456,14 +460,15 @@
     border-radius: var(--crt-radius-md) var(--crt-radius-md) 0 0;
     cursor: pointer;
   }
-  /* ten tabs: below wide screens the icons go, so every label fits without
-     scrolling; where even that is too wide they wrap (phones keep scrolling) */
+  /* up to eleven tabs: below wide screens the icons go to save room; beyond
+     a phone they always wrap, since the width they get depends on the page
+     layout, not just the window (a hidden overflow once hid Settings) */
   @media (max-width: 1540px) and (min-width: 701px) {
     .tabs button :global(svg) {
       display: none;
     }
   }
-  @media (max-width: 1300px) and (min-width: 701px) {
+  @media (min-width: 701px) {
     .tabs {
       flex-wrap: wrap;
       overflow-x: visible;

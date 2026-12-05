@@ -406,6 +406,10 @@ type networkView struct {
 	ProxyEnabled bool   `json:"proxy_enabled"`
 	Listen       string `json:"listen"`
 	Port         int    `json:"port"`
+	// DefaultPort is proxy.addr's port; Port differs when an admin chose
+	// another in the web interface.
+	DefaultPort int    `json:"default_port"`
+	PortWarning string `json:"port_warning,omitempty"`
 	// Players is the total over every server (-1 when the proxy is off).
 	Players  int            `json:"players"`
 	Panel    panelAddrs     `json:"panel"`
@@ -475,9 +479,9 @@ func (s *Server) network(w http.ResponseWriter, r *http.Request) {
 	defID := s.defaultServer()
 	s.loadPlayerLimits(ctx, list)
 
-	out := networkView{ProxyEnabled: s.proxy != nil, Listen: s.cfg.Proxy.Addr, Players: -1, Routes: []networkRoute{}, Unrouted: []routeServer{}}
-	if _, port, err := net.SplitHostPort(s.cfg.Proxy.Addr); err == nil {
-		out.Port, _ = strconv.Atoi(port)
+	out := networkView{ProxyEnabled: s.proxy != nil, Listen: s.proxyAddr(), Port: s.proxyPort(), Players: -1, Routes: []networkRoute{}, Unrouted: []routeServer{}}
+	if s.proxyLn != nil {
+		out.DefaultPort, out.PortWarning = s.proxyLn.DefaultPort(), s.proxyLn.Warning()
 	}
 	if out.ProxyEnabled {
 		out.Players = 0
