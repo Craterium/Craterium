@@ -195,6 +195,20 @@ func TestOnboardingLoginAndAgent(t *testing.T) {
 		t.Fatalf("node not online: %+v", nodes)
 	}
 
+	// the overview carries the newest sample and the last hour
+	sec := time.Now().Unix()
+	for i, at := range []int64{sec - 30*60, sec - 5} {
+		m := store.NodeMetric{At: at, CPU: float64(10 * (i + 1)), MemUsed: 1 << 30, MemTotal: 4 << 30, DiskUsed: 5 << 30, DiskTotal: 50 << 30}
+		if err := p.srv.store.AddNodeMetric(context.Background(), created.Node.ID, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var list []nodeListView
+	p.do("GET", "/api/v1/nodes", nil, &list)
+	if len(list) != 1 || len(list[0].History) != 2 || list[0].Usage == nil || list[0].Usage.CPU != 20 || list[0].ServerUsage == nil {
+		t.Fatalf("overview: %+v", list)
+	}
+
 	// rotating the token kicks the agent
 	p.do("POST", "/api/v1/nodes/"+created.Node.ID+"/token", nil, nil)
 	deadline := time.Now().Add(2 * time.Second)

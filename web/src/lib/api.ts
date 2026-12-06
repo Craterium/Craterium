@@ -120,6 +120,16 @@ export interface Node {
   local: boolean;
 }
 
+/** a node in the overview (GET /nodes) */
+export interface NodeListItem extends Node {
+  /** the newest sample; null when none came in the last two minutes */
+  usage: NodeMetric | null;
+  /** the last hour, one point a minute */
+  history: NodeMetric[];
+  /** the newest sample of each running server on the node, by server id */
+  server_usage: Record<string, { t: number; cpu: number | null; mem_used: number | null; mem_limit: number | null; players: number | null }>;
+}
+
 export interface NodeMetric {
   t: number;
   cpu: number;

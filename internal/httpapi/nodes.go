@@ -64,15 +64,48 @@ func validNodeName(name string) bool {
 	return name != "" && utf8.RuneCountInString(name) <= 48
 }
 
+// nodeListView is a node in the overview, with what the cards show: the
+// newest sample, the last hour and the live usage of its running servers.
+type nodeListView struct {
+	nodeView
+	// Usage is the newest sample, nil when none came in the last two minutes.
+	Usage *store.NodeMetric `json:"usage"`
+	// History is the last hour, one point a minute.
+	History []store.NodeMetric `json:"history"`
+	// ServerUsage is the newest sample of each running server on the node.
+	ServerUsage map[string]store.ServerSample `json:"server_usage"`
+}
+
 func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 	nodes, err := s.store.Nodes(r.Context())
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	out := make([]nodeView, 0, len(nodes))
+	var servers []*store.Server
+	lm := s.liveMetrics.Load()
+	if lm != nil {
+		servers, _ = s.store.Servers(r.Context())
+	}
+	out := make([]nodeListView, 0, len(nodes))
 	for _, n := range nodes {
-		out = append(out, s.viewNode(n))
+		v := nodeListView{nodeView: s.viewNode(n), History: []store.NodeMetric{}, ServerUsage: map[string]store.ServerSample{}}
+		if h, err := s.store.NodeMetrics(r.Context(), n.ID, time.Now().Add(-time.Hour), 60); err == nil {
+			v.History = h
+		}
+		// the newest raw sample (History averages over a minute)
+		if l, err := s.store.NodeMetrics(r.Context(), n.ID, time.Now().Add(-2*time.Minute), 1); err == nil && len(l) > 0 {
+			v.Usage = &l[len(l)-1]
+		}
+		for _, sv := range servers {
+			if sv.NodeID != n.ID {
+				continue
+			}
+			if smp, ok := (*lm).Latest(sv.ID); ok {
+				v.ServerUsage[sv.ID] = smp
+			}
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
