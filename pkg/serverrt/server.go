@@ -28,6 +28,9 @@ type Server struct {
 	// ExtraPorts are opened besides Port (a plugin's web map, voice chat):
 	// Docker publishes each on the host under the same number.
 	ExtraPorts []Port `json:"extra_ports,omitempty"`
+	// NoPluginPorts turns off forwarding the ports a plugin opens in a Docker
+	// container to the host (see forward.go); extra ports are still published.
+	NoPluginPorts bool `json:"no_plugin_ports,omitempty"`
 	// JVMArgs go after -Xmx: a flag preset and an admin's extra flags (see
 	// jvmflags.go). With -XX:+AlwaysPreTouch the heap starts at full size.
 	JVMArgs []string `json:"jvm_args,omitempty"`

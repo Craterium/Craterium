@@ -214,6 +214,8 @@ export interface Server {
   bedrock: boolean;
   /** ports opened besides the game port (a web map, voice chat); Docker publishes them */
   extra_ports: ExtraPort[];
+  /** Docker: ports plugins open are forwarded from the host */
+  plugin_ports: boolean;
   /** the signed-in user's rights on this server: role plus grants (access.ts) */
   rights: Right[];
   /** disk quota of the server folder in MB, 0 = unlimited (admins change it) */

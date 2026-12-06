@@ -407,6 +407,8 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		DockerRelaxed *bool    `json:"docker_relaxed"`
 		// ExtraPorts replaces the list; applies at the next start
 		ExtraPorts *[]serverrt.Port `json:"extra_ports"`
+		// PluginPorts forwards the ports plugins open in Docker from the host
+		PluginPorts *bool `json:"plugin_ports"`
 		// Java flags; admins only (a flag can load code into the JVM)
 		JavaPreset *string `json:"java_preset"`
 		JavaExtra  *string `json:"java_extra"`
@@ -440,12 +442,13 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		memChanged := in.MemoryMB != nil && *in.MemoryMB != v.MemoryMB
 		defChanged := in.DefaultServer != nil && *in.DefaultServer != (s.defaultServer() == v.ID)
 		// extra ports open ports on the host to the internet
-		portsChanged := in.ExtraPorts != nil && !slices.Equal(*in.ExtraPorts, v.ExtraPorts)
+		portsChanged := in.ExtraPorts != nil && !slices.Equal(*in.ExtraPorts, v.ExtraPorts) ||
+			in.PluginPorts != nil && *in.PluginPorts != v.PluginPorts
 		javaChanged := in.JavaPreset != nil && *in.JavaPreset != v.JavaPreset || in.JavaExtra != nil && *in.JavaExtra != v.JavaExtra
 		// the quota is what a hosting admin sells; an operator raising it would defeat it
 		quotaChanged := in.DiskQuotaMB != nil && *in.DiskQuotaMB != v.DiskQuotaMB || in.DiskStopMinutes != nil && *in.DiskStopMinutes != v.DiskStopMinutes
 		if runtimeChanged || memChanged || defChanged || portsChanged || javaChanged || quotaChanged {
-			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, Java flags, extra ports, the disk quota and the default server.")
+			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, Java flags, ports, the disk quota and the default server.")
 			return
 		}
 	}
@@ -623,6 +626,13 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.store.Audit(r.Context(), userFrom(r).ID, "server.disk_quota", v.ID, fmt.Sprintf("%d MB, stop after %d min", quotaMB, stopMin))
+	}
+	if in.PluginPorts != nil && *in.PluginPorts != v.PluginPorts {
+		if err := s.store.SetPluginPorts(r.Context(), v.ID, *in.PluginPorts); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		s.store.Audit(r.Context(), userFrom(r).ID, "server.plugin_ports", v.ID, fmt.Sprint(*in.PluginPorts))
 	}
 	if in.ExtraPorts != nil {
 		if err := s.store.SetExtraPorts(r.Context(), v.ID, *in.ExtraPorts); err != nil {

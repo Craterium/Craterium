@@ -7,6 +7,7 @@
 
   // a form copy, filled once: the page reloads the server every 5 s
   let rows = $state<ExtraPort[]>([]);
+  let auto = $state(true);
   let busy = $state(false);
   let saved = $state(false);
   let error = $state('');
@@ -15,10 +16,12 @@
     if (loadedFor === server.id) return;
     loadedFor = server.id;
     rows = (server.extra_ports ?? []).map((p) => ({ ...p }));
+    auto = server.plugin_ports ?? true;
   });
 
   const key = (l: ExtraPort[]) => JSON.stringify(l.map((p) => [Number(p.port), p.protocol, (p.name ?? '').trim()]));
-  const dirty = $derived(key(rows) !== key(server.extra_ports ?? []));
+  const dirty = $derived(key(rows) !== key(server.extra_ports ?? []) || auto !== (server.plugin_ports ?? true));
+  const docker = $derived(server.runtime === 'docker');
   const running = $derived(server.state === 'running' || server.state === 'starting');
   // where players reach a port: the server's hostname, else this panel's host
   const host = $derived(server.hostname || (typeof location !== 'undefined' ? location.hostname : ''));
@@ -40,9 +43,11 @@
     try {
       const s = await patch<Server>('/servers/' + server.id, {
         extra_ports: rows.map((p) => ({ port: Number(p.port), protocol: p.protocol, name: (p.name ?? '').trim() })),
+        plugin_ports: auto,
       });
       onsaved(s);
       rows = s.extra_ports.map((p) => ({ ...p }));
+      auto = s.plugin_ports;
       saved = true;
       setTimeout(() => (saved = false), 2000);
     } catch (err) {
@@ -54,11 +59,28 @@
 </script>
 
 <form class="card" onsubmit={save}>
-  <h2><Icon name="network" /> Extra ports</h2>
+  <h2><Icon name="network" /> Plugin ports</h2>
   <p class="small muted">
-    For plugins and mods that open their own port, like a web map or voice chat. Players reach them directly, not through the
-    Minecraft proxy. Set the same port in the plugin's config.
+    For plugins and mods that open their own port, like a web map or voice chat. Players reach them directly, under the same
+    number, not through the Minecraft proxy.
   </p>
+
+  {#if docker}
+    <label class="toggle auto">
+      <input type="checkbox" role="switch" bind:checked={auto} />
+      <span>
+        <strong>Open plugin ports automatically</strong>
+        <span class="hint block">
+          While the server runs, every port a plugin listens on is opened on the node under the same number, TCP and UDP, a few
+          seconds after the plugin opens it. The console says which. Turn it off to open only the ports listed below.
+        </span>
+      </span>
+    </label>
+    <p class="small muted">
+      Listed ports are published by Docker at the next start{running ? ' (restart the server)' : ''}: they are reserved for this
+      server, and plugins see the players' real addresses on them.{auto ? ' Listing them is optional.' : ''}
+    </p>
+  {/if}
 
   {#if rows.length}
     <div class="ports">
@@ -102,12 +124,10 @@
   <p class="note small">
     <Icon name="info" />
     <span>
-      {#if server.runtime === 'docker'}
-        Docker publishes these ports on all of the node's addresses at the next start{running ? ' (restart the server)' : ''}.
-      {:else}
+      {#if !docker}
         A native server opens its ports itself; this list keeps other servers off them.
       {/if}
-      Open them in the node's firewall and, from outside your network, forward them on your router.
+      Open the ports in the node's firewall and, from outside your network, forward them on your router.
     </span>
   </p>
 
@@ -133,6 +153,9 @@
   .port .reach {
     grid-column: 1 / -1;
     margin-top: -4px;
+  }
+  .auto {
+    margin-bottom: var(--crt-space-3);
   }
   .row.wrap {
     flex-wrap: wrap;

@@ -317,6 +317,10 @@ func (p *Proxy) serveConn(ctx context.Context, conn net.Conn, br *bufio.Reader, 
 	}()
 
 	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
+	if !bedrock && looksHTTP(br) {
+		p.serveHTTP(conn, br, client, ip) // a plugin's web page or resource pack (http.go)
+		return
+	}
 	maxHost := 255 + 64
 	if bedrock {
 		// Floodgate appends its encrypted player data to the hostname
@@ -460,15 +464,7 @@ func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target,
 			who, _ = ParseLoginStart(hs.Protocol, pkt.Data)
 		}
 	}
-	var backend net.Conn
-	var err error
-	if t.Dial != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), dialTimeout+10*time.Second)
-		backend, err = t.Dial(ctx)
-		cancel()
-	} else {
-		backend, err = net.DialTimeout("tcp", t.Addr, dialTimeout)
-	}
+	backend, err := p.dial(t)
 	if err != nil {
 		if hs.Intent != IntentStatus {
 			conn.Write(LoginDisconnect(t.Name + " is not reachable right now. Try again in a moment."))

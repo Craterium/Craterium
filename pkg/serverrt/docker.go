@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -285,7 +286,17 @@ func (m *Manager) startDocker(s *Server, i *instance, args []string, proxyProtoc
 	}
 	name := containerName(s.ID)
 	_ = dc.Remove(ctx, name, true) // left over from a crash or a killed panel
-	cfg := m.containerConfig(s, image, own, user, append([]string{"java"}, args...), true)
+	spec := s
+	var learned []Port
+	if m.pluginPorts(s) {
+		// ports plugins opened in earlier runs: Docker publishes them now
+		if learned = m.learnedToPublish(s); len(learned) > 0 {
+			c := *s
+			c.ExtraPorts = append(slices.Clone(s.ExtraPorts), learned...)
+			spec = &c
+		}
+	}
+	cfg := m.containerConfig(spec, image, own, user, append([]string{"java"}, args...), true)
 	id, err := dc.Create(ctx, name, cfg)
 	if err != nil {
 		return fail(err)
@@ -308,6 +319,10 @@ func (m *Manager) startDocker(s *Server, i *instance, args []string, proxyProtoc
 		_ = att.CopyOutput(logf)
 	}()
 	if err := dc.Start(ctx, id); err != nil {
+		if len(learned) > 0 {
+			// one of them was taken in the meantime: the next start goes without
+			_ = os.Remove(m.learnedPath(s.ID))
+		}
 		att.Close()
 		<-copied
 		_ = dc.Remove(context.Background(), id, true)
@@ -348,6 +363,9 @@ func (m *Manager) startDocker(s *Server, i *instance, args []string, proxyProtoc
 	tailed := make(chan struct{})
 	go m.tail(s.ID, i, 0, done, tailed)
 	go m.waitContainer(s, i, id, copied, tailed)
+	if m.pluginPorts(s) {
+		go m.watchPorts(s, i, id, done)
+	}
 	return nil
 }
 
@@ -483,6 +501,9 @@ func (m *Manager) adoptDocker(s *Server, i *instance, pf pidfile) {
 	tailed := make(chan struct{})
 	go m.tail(s.ID, i, offset, done, tailed)
 	go m.waitContainer(s, i, id, copied, tailed)
+	if m.pluginPorts(s) {
+		go m.watchPorts(s, i, id, done)
+	}
 }
 
 // runOnce runs a command to completion in a fresh container (installers) and

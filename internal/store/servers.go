@@ -66,7 +66,10 @@ type Server struct {
 	DiskStopMinutes int `json:"disk_stop_minutes"`
 	// ExtraPorts are ports the server opens besides Port.
 	ExtraPorts []serverrt.Port `json:"extra_ports"`
-	CreatedAt  time.Time       `json:"created_at"`
+	// PluginPorts forwards the ports a plugin opens in the server's Docker
+	// container from the host (see pkg/serverrt/forward.go).
+	PluginPorts bool      `json:"plugin_ports"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // Wake modes: what the proxy does with a player who joins a sleeping server.
@@ -76,14 +79,14 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, limbo_watermark, limbo_world, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, limbo_watermark, limbo_world, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, plugin_ports, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	var extra string
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.LimboWatermark, &v.LimboWorld, &v.JavaPreset, &v.JavaExtra, &v.DiskQuotaMB, &v.DiskStopMinutes, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.LimboWatermark, &v.LimboWorld, &v.JavaPreset, &v.JavaExtra, &v.DiskQuotaMB, &v.DiskStopMinutes, &v.PluginPorts, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -150,6 +153,9 @@ func (s *Store) CreateServer(ctx context.Context, v *Server, eulaBy string) erro
 	if isUnique(err) {
 		return ErrConflict
 	}
+	if err == nil {
+		v.PluginPorts = true // the column's default
+	}
 	return err
 }
 
@@ -210,6 +216,11 @@ func (s *Store) SetExtraPorts(ctx context.Context, id string, ports []serverrt.P
 	return s.execOne(ctx, `UPDATE servers SET extra_ports = ?, updated_at = ? WHERE id = ?`, string(b), now(), id)
 }
 
+// SetPluginPorts turns forwarding the ports a server's plugins open on or off.
+func (s *Store) SetPluginPorts(ctx context.Context, id string, on bool) error {
+	return s.execOne(ctx, `UPDATE servers SET plugin_ports = ?, updated_at = ? WHERE id = ?`, on, now(), id)
+}
+
 // UsedPorts returns the ports taken on a node: game ports, databases and
 // every server's extra ports (either protocol).
 func (s *Store) UsedPorts(ctx context.Context, nodeID string) (map[int]bool, error) {
@@ -254,7 +265,7 @@ func (v *Server) Spec() *serverrt.Server {
 		ID: v.ID, Name: v.Name, Runtime: v.Runtime, Software: v.Software, Kind: v.Kind,
 		MCVersion: v.MCVersion, Build: v.Build, MemoryMB: v.MemoryMB, Port: v.Port, JavaMajor: v.JavaMajor,
 		Launch: v.Launch, InstallState: v.InstallState, CPULimit: v.CPULimit, DockerImage: v.DockerImage,
-		DockerRelaxed: v.DockerRelaxed, Autostart: v.Autostart, ExtraPorts: v.ExtraPorts,
+		DockerRelaxed: v.DockerRelaxed, Autostart: v.Autostart, ExtraPorts: v.ExtraPorts, NoPluginPorts: !v.PluginPorts,
 		JVMArgs: v.JVMArgs(),
 	}
 }

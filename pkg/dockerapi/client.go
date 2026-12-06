@@ -279,6 +279,7 @@ type Container struct {
 	State struct {
 		Status     string
 		Running    bool
+		Pid        int // the container's init process on the host, 0 when stopped
 		ExitCode   int
 		StartedAt  time.Time
 		FinishedAt time.Time
