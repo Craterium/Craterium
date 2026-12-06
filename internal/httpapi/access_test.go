@@ -378,3 +378,87 @@ func TestAccessConsoleRecheck(t *testing.T) {
 		return
 	}
 }
+
+// TestRestrictedUser: a restricted operator sees no server until one is
+// assigned to them; then the operator role counts there.
+func TestRestrictedUser(t *testing.T) {
+	ap := newAccessPanel(t)
+	op, opID := ap.clients[store.RoleOperator], ap.userIDs[store.RoleOperator]
+	base := "/api/v1/servers/" + ap.id
+
+	if c := ap.admin.do("PATCH", "/api/v1/users/"+ap.userIDs[store.RoleAdmin], map[string]any{"restricted": true}, nil); c != 422 {
+		t.Fatalf("restricting an admin: %d", c)
+	}
+	var u struct {
+		Role       string `json:"role"`
+		Restricted bool   `json:"restricted"`
+	}
+	if c := ap.admin.do("PATCH", "/api/v1/users/"+opID, map[string]any{"restricted": true}, &u); c != 200 || !u.Restricted || u.Role != store.RoleOperator {
+		t.Fatalf("restrict: %d %+v", c, u)
+	}
+
+	var list []map[string]any
+	if c := op.do("GET", "/api/v1/servers", nil, &list); c != 200 || len(list) != 0 {
+		t.Fatalf("list before assignment: %d %d servers", c, len(list))
+	}
+	for _, p := range []string{base, base + "/files", base + "/backups", base + "/players", base + "/worlds", base + "/logs"} {
+		if c := op.do("GET", p, nil, nil); c != 404 {
+			t.Fatalf("GET %s before assignment: %d", p, c)
+		}
+	}
+	if c := op.do("POST", base+"/power", map[string]string{"action": "nap"}, nil); c != 404 {
+		t.Fatalf("power before assignment: %d", c)
+	}
+	var ev struct {
+		Items []map[string]any `json:"items"`
+	}
+	if c := op.do("GET", "/api/v1/events", nil, &ev); c != 200 || len(ev.Items) != 0 {
+		t.Fatalf("events before assignment: %d %v", c, ev.Items)
+	}
+	var nodes []map[string]any
+	if c := op.do("GET", "/api/v1/nodes", nil, &nodes); c != 200 || len(nodes) != 0 {
+		t.Fatalf("nodes before assignment: %d %v", c, nodes)
+	}
+	// the console is a server route too
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, res, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(op.url, "http")+base+"/console",
+		&websocket.DialOptions{HTTPClient: op.c, HTTPHeader: http.Header{"Origin": {op.url}}}); err == nil || res == nil || res.StatusCode != 404 {
+		t.Fatalf("console before assignment: %v", err)
+	}
+
+	// assigned with just "view": the operator role's rights count here
+	if c := ap.admin.do("PUT", base+"/access/"+opID, map[string]any{"rights": []string{"view"}}, nil); c != 200 {
+		t.Fatalf("assign: %d", c)
+	}
+	if c := op.do("GET", "/api/v1/servers", nil, &list); c != 200 || len(list) != 1 {
+		t.Fatalf("list after assignment: %d %d servers", c, len(list))
+	}
+	var sv struct {
+		Rights []string `json:"rights"`
+	}
+	if c := op.do("GET", base, nil, &sv); c != 200 || !slices.Contains(sv.Rights, store.RightPower) || slices.Contains(sv.Rights, store.RightSettings) {
+		t.Fatalf("server after assignment: %d %v", c, sv.Rights)
+	}
+	if !ap.probe(t, op, store.RightPower) {
+		t.Fatal("power refused after assignment")
+	}
+	if c := op.do("GET", "/api/v1/nodes", nil, &nodes); c != 200 || len(nodes) != 1 {
+		t.Fatalf("nodes after assignment: %d %v", c, nodes)
+	}
+
+	// unassigned again: gone
+	if c := ap.admin.do("DELETE", base+"/access/"+opID, nil, nil); c != 204 {
+		t.Fatalf("unassign: %d", c)
+	}
+	if c := op.do("GET", base, nil, nil); c != 404 {
+		t.Fatalf("server after unassignment: %d", c)
+	}
+	// lifting the restriction gives the plain role back
+	if c := ap.admin.do("PATCH", "/api/v1/users/"+opID, map[string]any{"restricted": false}, nil); c != 200 {
+		t.Fatalf("unrestrict: %d", c)
+	}
+	if c := op.do("GET", base, nil, nil); c != 200 {
+		t.Fatalf("server after unrestrict: %d", c)
+	}
+}

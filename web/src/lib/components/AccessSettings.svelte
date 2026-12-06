@@ -23,7 +23,7 @@
   const roleLabel: Record<Role, string> = { admin: 'Admin', operator: 'Operator', viewer: 'Viewer' };
   const locked = $derived(new Set<Right>(access?.native_locked ?? []));
   const candidates = $derived(users.filter((u) => u.role !== 'admin' && !access?.grants.some((g) => g.user_id === u.id)));
-  const target = $derived(editing ? { role: editing.role } : users.find((u) => u.id === userID));
+  const target = $derived(editing ? { role: editing.role, restricted: editing.restricted } : users.find((u) => u.id === userID));
   const fromRole = $derived(new Set<Right>(target ? (access?.role_rights[target.role] ?? []) : []));
 
   async function load() {
@@ -78,7 +78,10 @@
     dialogError = '';
     try {
       // rights the role gives are not stored: they would only matter after a demotion
-      const rights = normalize(chosen.filter((r) => !fromRole.has(r)));
+      let rights = normalize(chosen.filter((r) => !fromRole.has(r)));
+      // for a restricted user the grant is the assignment itself: "view" keeps
+      // them on this server with just their role's rights
+      if (rights.length === 0 && target?.restricted) rights = ['view'];
       if (rights.length === 0 && editing) await del(accessPath(server.id, userID));
       else if (rights.length === 0) throw new Error('Pick at least one right the user does not have yet.');
       else await put<Grant>(accessPath(server.id, userID), { rights });
@@ -116,7 +119,8 @@
     {/if}
   </header>
   <p class="small muted">
-    Everyone has the rights of their role on every server. Here you give a user extra rights on {server.name} only; grants never take anything away. Admins have every right.
+    Everyone has the rights of their role on every server, except users limited to their assigned servers: they see {server.name} only once they are
+    listed here. Here you give a user extra rights on {server.name} only; grants never take anything away. Admins have every right.
   </p>
   {#if locked.size > 0}
     <p class="note small">
@@ -136,6 +140,7 @@
             <strong>{g.display_name || g.username}</strong>
             <span class="muted small">@{g.username}</span>
             <span class="role">{roleLabel[g.role]}</span>
+            {#if g.restricted}<span class="role" title="Sees only assigned servers; this server is one">assigned</span>{/if}
           </div>
           <div class="chips">
             {#each g.rights as r (r)}
@@ -162,11 +167,14 @@
       <label class="field">
         <span>User</span>
         <select bind:value={userID} onchange={() => applyPreset(PRESETS[0].rights)}>
-          {#each candidates as u (u.id)}<option value={u.id}>{u.display_name || u.username} (@{u.username}, {roleLabel[u.role]})</option>{/each}
+          {#each candidates as u (u.id)}<option value={u.id}>{u.display_name || u.username} (@{u.username}, {roleLabel[u.role]}{u.restricted ? ', assigned servers only' : ''})</option>{/each}
         </select>
       </label>
+      {#if target?.restricted}
+        <p class="small muted">This user sees only assigned servers. Adding them here assigns {server.name}: their role's rights count here, plus what you tick.</p>
+      {/if}
     {:else}
-      <p class="small muted">Global role: {roleLabel[editing.role]}</p>
+      <p class="small muted">Global role: {roleLabel[editing.role]}{editing.restricted ? ' — sees only assigned servers; remove them here to unassign ' + server.name : ''}</p>
     {/if}
     <div class="field">
       <span class="label">Preset</span>

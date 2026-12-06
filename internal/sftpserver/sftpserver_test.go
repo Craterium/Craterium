@@ -345,7 +345,7 @@ func TestRoles(t *testing.T) {
 	a, pw := e.enable(e.docker, e.op)
 	c, _ := e.sftp(a.Username, ssh.Password(pw))
 	// the operator becomes a viewer: the login stops working, open sessions close
-	if err := e.st.UpdateUserRole(e.ctx, e.op.ID, store.RoleViewer); err != nil {
+	if err := e.st.UpdateUserRole(e.ctx, e.op.ID, store.RoleViewer, false); err != nil {
 		t.Fatal(err)
 	}
 	e.svc.check(e.ctx)
@@ -353,7 +353,7 @@ func TestRoles(t *testing.T) {
 	if _, err := e.dial(a.Username, ssh.Password(pw)); err == nil {
 		t.Error("login works after the operator lost the role")
 	}
-	e.st.UpdateUserRole(e.ctx, e.op.ID, store.RoleOperator)
+	e.st.UpdateUserRole(e.ctx, e.op.ID, store.RoleOperator, false)
 	// a login an operator made, on a server that is now native: refused
 	if err := e.st.UpdateServerRuntime(e.ctx, e.docker.ID, "native", 0, "", false); err != nil {
 		t.Fatal(err)

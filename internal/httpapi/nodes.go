@@ -72,6 +72,9 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]nodeView, 0, len(nodes))
 	for _, n := range nodes {
+		if !s.nodeVisible(r, n.ID) {
+			continue
+		}
 		out = append(out, s.viewNode(n))
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -79,7 +82,7 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getNode(w http.ResponseWriter, r *http.Request) {
 	n, err := s.store.Node(r.Context(), chi.URLParam(r, "id"))
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && !s.nodeVisible(r, n.ID) {
 		problem(w, http.StatusNotFound, "Node not found.")
 		return
 	}
@@ -208,6 +211,10 @@ var metricRanges = map[string]struct {
 }
 
 func (s *Server) nodeMetrics(w http.ResponseWriter, r *http.Request) {
+	if !s.nodeVisible(r, chi.URLParam(r, "id")) {
+		problem(w, http.StatusNotFound, "Node not found.")
+		return
+	}
 	rg, ok := metricRanges[r.URL.Query().Get("range")]
 	if !ok {
 		rg = metricRanges["1h"]
@@ -218,4 +225,19 @@ func (s *Server) nodeMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"step": rg.step, "points": list})
+}
+
+// nodeVisible reports whether the signed-in user may see node id: everyone
+// who sees every server; a restricted user (or server-limited token) only the
+// nodes their servers run on.
+func (s *Server) nodeVisible(r *http.Request, id string) bool {
+	if !s.limited(r) {
+		return true
+	}
+	list, err := s.store.ServersOnNode(r.Context(), id)
+	if err != nil {
+		s.log.Warn("list servers of node", "node", id, "err", err)
+		return false
+	}
+	return len(s.visibleServers(r, list)) > 0
 }

@@ -334,10 +334,18 @@ func TestPanelInboxVisibility(t *testing.T) {
 	ctx := context.Background()
 	admin := store.NewUser("alice", "Alice", store.RoleAdmin, "x")
 	viewer := store.NewUser("victor", "Victor", store.RoleViewer, "x")
-	for _, u := range []*store.User{admin, viewer} {
+	// restricted to assigned servers: hears nothing until one is assigned
+	outsider := store.NewUser("olga", "Olga", store.RoleOperator, "x")
+	outsider.Restricted = true
+	member := store.NewUser("mia", "Mia", store.RoleViewer, "x")
+	member.Restricted = true
+	for _, u := range []*store.User{admin, viewer, outsider, member} {
 		if err := e.st.CreateUser(ctx, u); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := e.st.SetGrant(ctx, e.srv.ID, member.ID, []string{store.RightView}); err != nil {
+		t.Fatal(err)
 	}
 	e.svc.seed(ctx)
 	e.svc.seed(ctx) // once only
@@ -363,6 +371,12 @@ func TestPanelInboxVisibility(t *testing.T) {
 	v := waitInbox(viewer.ID, 1)
 	if len(a) != 2 || len(v) != 1 || v[0].Title != "Survival crashed" || v[0].Link != "/servers/"+e.srv.ID {
 		t.Fatalf("admin %+v\nviewer %+v", a, v)
+	}
+	if m := waitInbox(member.ID, 1); len(m) != 1 {
+		t.Fatalf("assigned restricted user: %+v", m)
+	}
+	if o, _ := e.st.Notifications(ctx, outsider.ID, "", 50); len(o) != 0 {
+		t.Fatalf("unassigned restricted user got %+v", o)
 	}
 	if n, _ := e.st.UnreadNotifications(ctx, admin.ID); n != 2 {
 		t.Fatalf("unread %d", n)

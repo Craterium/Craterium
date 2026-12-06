@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { get, post, patch, del, message, type User, type Role } from '#lib/api.ts';
+  import { get, post, put, patch, del, message, type User, type Role, type Server } from '#lib/api.ts';
   import { session } from '#lib/session.svelte.ts';
   import { ago } from '#lib/format.ts';
-  import { rightLabel } from '#lib/access.ts';
+  import { rightLabel, accessPath } from '#lib/access.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import PasswordMeter from '#lib/components/PasswordMeter.svelte';
@@ -12,7 +12,13 @@
   let error = $state('');
 
   let createOpen = $state(false);
-  let form = $state({ username: '', display_name: '', role: 'operator' as Role, password: '' });
+  const blank = () => ({ username: '', display_name: '', role: 'operator' as Role, restricted: false, servers: [] as string[], password: '' });
+  let form = $state(blank());
+  let servers = $state<Pick<Server, 'id' | 'name'>[]>([]);
+  // "Assigned servers" of a restricted user
+  let assigning = $state<User | null>(null);
+  let assignOpen = $state(false);
+  let assigned = $state<string[]>([]);
   let deleting = $state<User | null>(null);
   let deleteOpen = $state(false);
   let busy = $state(false);
@@ -23,13 +29,13 @@
 
   const roles: { id: Role; label: string; text: string }[] = [
     { id: 'admin', label: 'Admin', text: 'Everything, including users, nodes and settings.' },
-    { id: 'operator', label: 'Operator', text: 'Runs every server: start, stop, console, files and config. Cannot create or delete servers, or manage users, nodes, bans and settings.' },
-    { id: 'viewer', label: 'Viewer', text: 'Sees every server, its console and files. Cannot change anything.' },
+    { id: 'operator', label: 'Operator', text: 'Runs servers: start, stop, console, files and config. Cannot create or delete servers, or manage users, nodes, bans and settings.' },
+    { id: 'viewer', label: 'Viewer', text: 'Sees servers, their console and files. Cannot change anything.' },
   ];
 
   async function load() {
     try {
-      users = await get<User[]>('/users');
+      [users, servers] = await Promise.all([get<User[]>('/users'), get<Server[]>('/servers')]);
     } catch (e) {
       error = message(e);
     }
@@ -48,24 +54,55 @@
     }
   }
 
-  async function setRole(u: User, role: Role) {
+  async function setRole(u: User, role: Role, restricted = u.restricted) {
     error = '';
     try {
-      await patch('/users/' + u.id, { role });
+      await patch('/users/' + u.id, { role, restricted: role !== 'admin' && restricted });
       await load();
     } catch (e) {
       error = message(e);
       await load();
     }
   }
+
+  /** assign puts a restricted user on exactly the servers in ids */
+  async function assign(u: User, ids: string[]) {
+    const had = new Set((u.grants ?? []).map((g) => g.server_id));
+    for (const id of ids) if (!had.has(id)) await put(accessPath(id, u.id), { rights: ['view'] });
+    for (const id of had) if (!ids.includes(id)) await del(accessPath(id, u.id));
+  }
+  function openAssign(u: User) {
+    assigning = u;
+    assigned = (u.grants ?? []).map((g) => g.server_id);
+    dialogError = '';
+    assignOpen = true;
+  }
 </script>
+
+{#snippet serverPicker(bind: string[], set: (ids: string[]) => void)}
+  {#if servers.length === 0}
+    <p class="small muted">No servers yet.</p>
+  {:else}
+    <div class="picker">
+      {#each servers as v (v.id)}
+        <label class="pick">
+          <input type="checkbox" checked={bind.includes(v.id)} onchange={(e) => set(e.currentTarget.checked ? [...bind, v.id] : bind.filter((x) => x !== v.id))} />
+          {v.name}
+        </label>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
 
 <div class="page-head">
   <div>
     <h1>Users</h1>
-    <p class="muted">People who can sign in to this panel. A role applies to every server; extra rights on one server are given in that server's Settings tab, under Access.</p>
+    <p class="muted">
+      People who can sign in to this panel. A role applies to every server, or only to the servers assigned to a user when they are limited to those. Extra
+      rights on one server are given in that server's Settings tab, under Access.
+    </p>
   </div>
-  <button class="btn btn--primary" onclick={() => ((form = { username: '', display_name: '', role: 'operator', password: '' }), (createOpen = true))}>
+  <button class="btn btn--primary" onclick={() => ((form = blank()), (dialogError = ''), (createOpen = true))}>
     <Icon name="plus" /> Add user
   </button>
 </div>
@@ -74,7 +111,7 @@
 
 <div class="card wrap">
   <table class="table">
-    <thead><tr><th>User</th><th>Role</th><th>Extra rights</th><th class="opt">2FA</th><th class="opt">Added</th><th></th></tr></thead>
+    <thead><tr><th>User</th><th>Role</th><th>Servers</th><th class="opt">2FA</th><th class="opt">Added</th><th></th></tr></thead>
     <tbody>
       {#each users as u (u.id)}
         <tr>
@@ -86,11 +123,27 @@
             <select value={u.role} onchange={(e) => setRole(u, e.currentTarget.value as Role)} disabled={u.id === session.me?.user.id} aria-label="Role">
               {#each roles as r (r.id)}<option value={r.id}>{r.label}</option>{/each}
             </select>
+            {#if u.role !== 'admin'}
+              <label class="limit small" title="Sees only the servers assigned to them">
+                <input type="checkbox" checked={u.restricted} disabled={u.id === session.me?.user.id} onchange={(e) => setRole(u, u.role, e.currentTarget.checked)} />
+                Assigned only
+              </label>
+            {/if}
           </td>
           <td class="grants">
             {#if u.role === 'admin'}
               <span class="muted small">all servers</span>
+            {:else if u.restricted}
+              {#each u.grants ?? [] as g (g.server_id)}
+                <a class="grant small" href="/servers/{g.server_id}"
+                  ><strong>{g.server_name}</strong> {g.rights.filter((r) => r !== 'view').map(rightLabel).join(', ')}</a
+                >
+              {:else}
+                <span class="muted small">none yet: sees no server</span>
+              {/each}
+              <button class="btn btn--ghost btn--sm" onclick={() => openAssign(u)}><Icon name="edit" /> Assign servers</button>
             {:else if u.grants?.length}
+              <span class="muted small block">all servers, plus:</span>
               {#each u.grants as g (g.server_id)}
                 <a class="grant small" href="/servers/{g.server_id}"><strong>{g.server_name}</strong> {g.rights.map(rightLabel).join(', ')}</a>
               {/each}
@@ -127,7 +180,9 @@
     onsubmit={(e) => (
       e.preventDefault(),
       act(async () => {
-        await post('/users', form);
+        const restricted = form.role !== 'admin' && form.restricted;
+        const u = await post<User>('/users', { username: form.username, display_name: form.display_name, role: form.role, restricted, password: form.password });
+        if (restricted) await assign({ ...u, grants: [] }, form.servers);
         createOpen = false;
         await load();
       })
@@ -147,6 +202,21 @@
         </label>
       {/each}
     </fieldset>
+    {#if form.role !== 'admin'}
+      <label class="check">
+        <input type="checkbox" bind:checked={form.restricted} />
+        <span>
+          <strong>Only servers assigned to them</strong>
+          <span class="small muted block">They see no other server, not even in lists, events or notifications. Their role's rights count on the servers you pick.</span>
+        </span>
+      </label>
+      {#if form.restricted}
+        <div class="field">
+          <span class="label">Assigned servers</span>
+          {@render serverPicker(form.servers, (ids) => (form.servers = ids))}
+        </div>
+      {/if}
+    {/if}
     <label class="field">
       <span>Initial password</span>
       <input type="password" bind:value={form.password} autocomplete="new-password" required />
@@ -157,6 +227,33 @@
   {#snippet actions()}
     <button class="btn btn--ghost" onclick={() => (createOpen = false)}>Cancel</button>
     <button form="user-form" class="btn btn--primary" disabled={busy}>Add user</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={assignOpen} title="Servers of {assigning?.display_name || assigning?.username}" icon="key">
+  <p class="small muted">
+    {assigning?.display_name || assigning?.username} sees only these servers, with the rights of their role ({roles.find((r) => r.id === assigning?.role)?.label}). Unticking a
+    server also removes any extra rights given there.
+  </p>
+  {@render serverPicker(assigned, (ids) => (assigned = ids))}
+  {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
+  {#snippet actions()}
+    <button class="btn btn--ghost" onclick={() => (assignOpen = false)}>Cancel</button>
+    <button
+      class="btn btn--primary"
+      disabled={busy}
+      onclick={() =>
+        act(async () => {
+          try {
+            await assign(assigning!, assigned);
+            assignOpen = false;
+          } finally {
+            await load();
+          }
+        })}
+    >
+      Save
+    </button>
   {/snippet}
 </Modal>
 
@@ -271,6 +368,43 @@
     border-color: var(--crt-accent);
   }
   .role input {
+    accent-color: var(--crt-accent);
+  }
+  .limit {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    margin-left: 8px;
+    white-space: nowrap;
+  }
+  .check {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--crt-space-3);
+    align-items: start;
+  }
+  .block {
+    display: block;
+  }
+  .picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 4px var(--crt-space-3);
+    max-height: 240px;
+    overflow-y: auto;
+    padding: var(--crt-space-2);
+    border: 2px solid var(--crt-border);
+    border-radius: var(--crt-radius-md);
+  }
+  .pick {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-height: 32px;
+  }
+  .pick input,
+  .check input,
+  .limit input {
     accent-color: var(--crt-accent);
   }
 </style>

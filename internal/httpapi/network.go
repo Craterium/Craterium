@@ -470,6 +470,7 @@ func (s *Server) network(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	list = s.visibleServers(r, list)
 	e, err := s.settings(ctx)
 	if err != nil {
 		s.internal(w, r, err)
@@ -593,6 +594,18 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	if q.Before != "" && !store.ValidAuditCursor(q.Before) {
 		problem(w, http.StatusUnprocessableEntity, "Bad cursor.")
 		return
+	}
+	if s.limited(r) {
+		// only the servers this user can see; deleted ones are gone for them
+		all, err := s.store.Servers(r.Context())
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		q.Targets = []string{}
+		for _, v := range s.visibleServers(r, all) {
+			q.Targets = append(q.Targets, v.ID)
+		}
 	}
 	list, err := s.store.QueryAudit(r.Context(), q)
 	if err != nil {

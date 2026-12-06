@@ -59,11 +59,19 @@ func grantHas(grant []string, v *store.Server, right string) bool {
 	return !slices.Contains(codeRights, right) || v.Runtime == "docker"
 }
 
-// effectiveRights lists what role plus grant give on v, in store.Rights order.
-func effectiveRights(role string, v *store.Server, grant []string) []string {
+// roleCounts reports whether u's role gives rights on a server where u has
+// grant: always, unless u is restricted to assigned servers and has no grant
+// there. Admins are never restricted.
+func roleCounts(u *store.User, grant []string) bool {
+	return !u.Restricted || u.Role == store.RoleAdmin || len(grant) > 0
+}
+
+// effectiveRights lists what role plus grant give u on v, in store.Rights order.
+func effectiveRights(u *store.User, v *store.Server, grant []string) []string {
 	out := []string{}
+	byRole := roleCounts(u, grant)
 	for _, r := range store.Rights {
-		if roleHas(role, v, r) || grantHas(grant, v, r) {
+		if byRole && roleHas(u.Role, v, r) || grantHas(grant, v, r) {
 			out = append(out, r)
 		}
 	}
@@ -79,7 +87,7 @@ func (s *Server) userCan(ctx context.Context, u *store.User, v *store.Server, ri
 	if t := tokenFromCtx(ctx); t != nil && t.UserID == u.ID && !t.Allows(v.ID, right) {
 		return false
 	}
-	if roleHas(u.Role, v, right) {
+	if !u.Restricted && roleHas(u.Role, v, right) || u.Role == store.RoleAdmin {
 		return true
 	}
 	g, err := s.store.GrantFor(ctx, v.ID, u.ID)
@@ -87,7 +95,7 @@ func (s *Server) userCan(ctx context.Context, u *store.User, v *store.Server, ri
 		s.log.Warn("read grant", "server", v.ID, "user", u.ID, "err", err)
 		return false
 	}
-	return grantHas(g, v, right)
+	return roleCounts(u, g) && roleHas(u.Role, v, right) || grantHas(g, v, right)
 }
 
 // can reports whether the signed-in user has right on server v.
@@ -108,7 +116,7 @@ func (s *Server) rightsOn(r *http.Request, v *store.Server) []string {
 			s.log.Warn("read grant", "server", v.ID, "user", u.ID, "err", err)
 		}
 	}
-	out := effectiveRights(u.Role, v, g)
+	out := effectiveRights(u, v, g)
 	if t := tokenFrom(r); t != nil {
 		out = slices.DeleteFunc(out, func(x string) bool { return !t.Allows(v.ID, x) })
 	}
@@ -160,6 +168,7 @@ type grantView struct {
 	Username    string   `json:"username"`
 	DisplayName string   `json:"display_name"`
 	Role        string   `json:"role"`
+	Restricted  bool     `json:"restricted"`
 	Rights      []string `json:"rights"`
 	// Effective: role plus grant on this server as it runs now
 	Effective []string  `json:"effective"`
@@ -192,12 +201,12 @@ func (s *Server) listAccess(w http.ResponseWriter, r *http.Request) {
 		if u == nil {
 			continue
 		}
-		out = append(out, grantView{UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role,
-			Rights: g.Rights, Effective: effectiveRights(u.Role, v, g.Rights), UpdatedAt: g.UpdatedAt})
+		out = append(out, grantView{UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, Restricted: u.Restricted,
+			Rights: g.Rights, Effective: effectiveRights(u, v, g.Rights), UpdatedAt: g.UpdatedAt})
 	}
 	roles := map[string][]string{}
 	for _, role := range []string{store.RoleAdmin, store.RoleOperator, store.RoleViewer} {
-		roles[role] = effectiveRights(role, v, nil)
+		roles[role] = effectiveRights(&store.User{Role: role}, v, nil)
 	}
 	locked := []string{}
 	if v.Runtime != "docker" {
@@ -282,5 +291,58 @@ func (s *Server) setAccess(w http.ResponseWriter, r *http.Request, v *store.Serv
 		return
 	}
 	writeJSON(w, http.StatusOK, grantView{UserID: target.ID, Username: target.Username, DisplayName: target.DisplayName, Role: target.Role,
-		Rights: rights, Effective: effectiveRights(target.Role, v, rights), UpdatedAt: time.Now().UTC()})
+		Restricted: target.Restricted, Rights: rights, Effective: effectiveRights(target, v, rights), UpdatedAt: time.Now().UTC()})
+}
+
+// serverVisible guards every /api/v1/servers/{id}/... route: a user who
+// cannot view that server gets the same 404 as for an id that does not
+// exist, so restricted users learn nothing about other servers. Routes that
+// need more than view still check it themselves.
+func (s *Server) serverVisible(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := serverIDFromPath(r.URL.Path)
+		if id == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		v, err := s.store.Server(r.Context(), id)
+		if err != nil {
+			next.ServeHTTP(w, r) // the handler answers: 404 for an unknown id
+			return
+		}
+		if !s.can(r, v, store.RightView) {
+			problem(w, http.StatusNotFound, "Server not found.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// serverIDFromPath returns {id} of /api/v1/servers/{id}[/...], or "".
+func serverIDFromPath(p string) string {
+	rest, ok := strings.CutPrefix(p, "/api/v1/servers/")
+	if !ok {
+		return ""
+	}
+	id, _, _ := strings.Cut(rest, "/")
+	return id
+}
+
+// visibleServers keeps the servers of list the signed-in user can view.
+func (s *Server) visibleServers(r *http.Request, list []*store.Server) []*store.Server {
+	return slices.DeleteFunc(slices.Clone(list), func(v *store.Server) bool { return !s.can(r, v, store.RightView) })
+}
+
+// limited reports whether the signed-in user may not see every server (a
+// restricted user, or an API token limited to some servers).
+func (s *Server) limited(r *http.Request) bool {
+	u := userFrom(r)
+	if u == nil {
+		return true
+	}
+	if u.Restricted && u.Role != store.RoleAdmin {
+		return true
+	}
+	t := tokenFrom(r)
+	return t != nil && len(t.Servers) > 0
 }

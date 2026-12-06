@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -11,6 +12,8 @@ import (
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/store"
 )
+
+const restrictedAdmin = "Admins see every server; only operators and viewers can be limited to their assigned servers."
 
 type userView struct {
 	*store.User
@@ -65,6 +68,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		Username    string `json:"username"`
 		DisplayName string `json:"display_name"`
 		Role        string `json:"role"`
+		Restricted  bool   `json:"restricted"`
 		Password    string `json:"password"`
 	}
 	if !decode(w, r, &in) {
@@ -82,6 +86,9 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	case !store.ValidRole(in.Role):
 		problem(w, http.StatusUnprocessableEntity, "Role must be admin, operator or viewer.")
 		return
+	case in.Restricted && in.Role == store.RoleAdmin:
+		problem(w, http.StatusUnprocessableEntity, restrictedAdmin)
+		return
 	}
 	if err := auth.CheckPasswordPolicy(in.Password); err != nil {
 		problem(w, http.StatusUnprocessableEntity, capitalize(err.Error())+".")
@@ -93,6 +100,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := store.NewUser(in.Username, in.DisplayName, in.Role, hash)
+	u.Restricted = in.Restricted
 	if err := s.store.CreateUser(r.Context(), u); errors.Is(err, store.ErrConflict) {
 		problem(w, http.StatusConflict, "That username is taken.")
 		return
@@ -107,13 +115,10 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var in struct {
-		Role string `json:"role"`
+		Role       string `json:"role"`
+		Restricted *bool  `json:"restricted"` // unchanged when left out
 	}
 	if !decode(w, r, &in) {
-		return
-	}
-	if !store.ValidRole(in.Role) {
-		problem(w, http.StatusUnprocessableEntity, "Role must be admin, operator or viewer.")
 		return
 	}
 	target, err := s.store.UserByID(r.Context(), id)
@@ -124,15 +129,38 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	if in.Role == "" {
+		in.Role = target.Role
+	}
+	restricted := target.Restricted
+	if in.Restricted != nil {
+		restricted = *in.Restricted
+	}
+	if in.Role == store.RoleAdmin {
+		if in.Restricted != nil && *in.Restricted {
+			problem(w, http.StatusUnprocessableEntity, restrictedAdmin)
+			return
+		}
+		restricted = false
+	}
+	if !store.ValidRole(in.Role) {
+		problem(w, http.StatusUnprocessableEntity, "Role must be admin, operator or viewer.")
+		return
+	}
 	if target.Role == store.RoleAdmin && in.Role != store.RoleAdmin && !s.otherAdminExists(w, r) {
 		return
 	}
-	if err := s.store.UpdateUserRole(r.Context(), id, in.Role); err != nil {
+	if err := s.store.UpdateUserRole(r.Context(), id, in.Role, restricted); err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	s.store.Audit(r.Context(), userFrom(r).ID, "user.role", id, in.Role)
-	target.Role = in.Role
+	if in.Role != target.Role {
+		s.store.Audit(r.Context(), userFrom(r).ID, "user.role", id, in.Role)
+	}
+	if restricted != target.Restricted {
+		s.store.Audit(r.Context(), userFrom(r).ID, "user.restricted", id, strconv.FormatBool(restricted))
+	}
+	target.Role, target.Restricted = in.Role, restricted
 	writeJSON(w, http.StatusOK, userView{User: target, TOTP: target.TOTPEnabled()})
 }
 

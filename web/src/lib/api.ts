@@ -83,6 +83,8 @@ export interface User {
   username: string;
   display_name: string;
   role: Role;
+  /** sees only the servers assigned to them (a grant on that server) */
+  restricted: boolean;
   created_at: string;
   totp?: boolean;
   /** extra rights on single servers (GET /users only) */

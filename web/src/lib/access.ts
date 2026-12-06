@@ -83,6 +83,8 @@ export interface Grant {
   username: string;
   display_name: string;
   role: Role;
+  /** sees only the servers assigned to them; a grant is that assignment */
+  restricted: boolean;
   /** what was granted */
   rights: Right[];
   /** role plus grant on the server as it runs now */

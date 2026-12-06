@@ -29,7 +29,10 @@ type AuditEntry struct {
 type AuditQuery struct {
 	Actions []string // required: only these actions
 	Target  string   // "" = any target
-	Before  string   // a Cursor: only entries older than that one
+	// Targets, when not nil, limits the entries to these targets (empty:
+	// none at all)
+	Targets []string
+	Before  string // a Cursor: only entries older than that one
 	Limit   int
 }
 
@@ -74,6 +77,15 @@ func (s *Store) QueryAudit(ctx context.Context, q AuditQuery) ([]AuditEntry, err
 	if q.Target != "" {
 		where += ` AND a.target = ?`
 		args = append(args, q.Target)
+	}
+	if q.Targets != nil {
+		if len(q.Targets) == 0 {
+			return []AuditEntry{}, nil
+		}
+		where += ` AND a.target IN (?` + strings.Repeat(", ?", len(q.Targets)-1) + `)`
+		for _, t := range q.Targets {
+			args = append(args, t)
+		}
 	}
 	if q.Before != "" {
 		at, row, err := parseCursor(q.Before)

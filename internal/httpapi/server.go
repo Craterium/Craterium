@@ -212,6 +212,7 @@ func (s *Server) Handler() http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireUser)
+			r.Use(s.serverVisible) // 404 for servers the user cannot view (access.go)
 
 			r.Route("/account", func(r chi.Router) {
 				r.Post("/password", s.changePassword)

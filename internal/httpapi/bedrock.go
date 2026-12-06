@@ -613,7 +613,7 @@ func (s *Server) bedrockConnectList(w http.ResponseWriter, r *http.Request) {
 	}
 	e, _ := s.settings(ctx)
 	out := []bcServer{}
-	for _, v := range list {
+	for _, v := range s.visibleServers(r, list) {
 		if !v.Bedrock || v.Hostname == "" {
 			continue
 		}

@@ -19,10 +19,13 @@ const (
 func ValidRole(r string) bool { return r == RoleAdmin || r == RoleOperator || r == RoleViewer }
 
 type User struct {
-	ID             string    `json:"id"`
-	Username       string    `json:"username"`
-	DisplayName    string    `json:"display_name"`
-	Role           string    `json:"role"`
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"`
+	// Restricted users see only the servers they are assigned to (a grant);
+	// their role's rights apply on those servers only. Never set on admins.
+	Restricted     bool      `json:"restricted"`
 	PasswordHash   string    `json:"-"`
 	WebAuthnHandle []byte    `json:"-"`
 	TOTPSecret     string    `json:"-"`
@@ -32,12 +35,12 @@ type User struct {
 
 func (u *User) TOTPEnabled() bool { return u.TOTPSecret != "" }
 
-const userCols = `id, username, display_name, role, password_hash, webauthn_handle, COALESCE(totp_secret, ''), totp_last_step, created_at`
+const userCols = `id, username, display_name, role, restricted, password_hash, webauthn_handle, COALESCE(totp_secret, ''), totp_last_step, created_at`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var created int64
-	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.PasswordHash, &u.WebAuthnHandle, &u.TOTPSecret, &u.TOTPLastStep, &created)
+	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.Restricted, &u.PasswordHash, &u.WebAuthnHandle, &u.TOTPSecret, &u.TOTPLastStep, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -71,8 +74,8 @@ type execer interface {
 
 func (s *Store) createUser(ctx context.Context, db execer, u *User) error {
 	t := u.CreatedAt.Unix()
-	_, err := db.ExecContext(ctx, `INSERT INTO users (id, username, display_name, password_hash, role, webauthn_handle, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, u.ID, u.Username, u.DisplayName, u.PasswordHash, u.Role, u.WebAuthnHandle, t, t)
+	_, err := db.ExecContext(ctx, `INSERT INTO users (id, username, display_name, password_hash, role, restricted, webauthn_handle, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, u.ID, u.Username, u.DisplayName, u.PasswordHash, u.Role, u.Restricted, u.WebAuthnHandle, t, t)
 	if isUnique(err) {
 		return ErrConflict
 	}
@@ -132,8 +135,10 @@ func (s *Store) ListUsers(ctx context.Context) ([]*User, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) UpdateUserRole(ctx context.Context, id, role string) error {
-	return s.execOne(ctx, `UPDATE users SET role = ?, updated_at = ? WHERE id = ?`, role, now(), id)
+// UpdateUserRole sets the role and whether the user is restricted to their
+// assigned servers.
+func (s *Store) UpdateUserRole(ctx context.Context, id, role string, restricted bool) error {
+	return s.execOne(ctx, `UPDATE users SET role = ?, restricted = ?, updated_at = ? WHERE id = ?`, role, restricted, now(), id)
 }
 
 func (s *Store) UpdatePassword(ctx context.Context, id, hash string) error {

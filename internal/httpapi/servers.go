@@ -138,7 +138,7 @@ func (s *Server) listServers(w http.ResponseWriter, r *http.Request) {
 	out := make([]serverView, 0, len(list))
 	t := tokenFrom(r)
 	for _, v := range list {
-		if t != nil && !t.AllowsServer(v.ID) {
+		if t != nil && !t.AllowsServer(v.ID) || !s.can(r, v, store.RightView) {
 			continue
 		}
 		out = append(out, s.viewServerFor(r, v, names))

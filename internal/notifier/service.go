@@ -560,11 +560,38 @@ func (s *Service) client(allowPrivate bool) *http.Client {
 
 // ---- in-panel inbox ----
 
-func (s *Service) visible(u *store.User, info EventInfo, m Message) bool {
+func (s *Service) visible(ctx context.Context, u *store.User, info EventInfo, m Message) bool {
 	if s.Visible != nil {
 		return s.Visible(u, info, m)
 	}
-	return !info.AdminOnly || u.Role == store.RoleAdmin
+	if info.AdminOnly && u.Role != store.RoleAdmin {
+		return false
+	}
+	if !u.Restricted || u.Role == store.RoleAdmin {
+		return true
+	}
+	// a restricted user hears only about the servers assigned to them, and
+	// about a node only when one of those runs on it
+	assigned := func(serverID string) bool {
+		g, err := s.st.GrantFor(ctx, serverID, u.ID)
+		return err == nil && len(g) > 0
+	}
+	switch {
+	case m.ServerID != "":
+		return assigned(m.ServerID)
+	case m.NodeID != "":
+		list, err := s.st.ServersOnNode(ctx, m.NodeID)
+		if err != nil {
+			return false
+		}
+		for _, v := range list {
+			if assigned(v.ID) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
 
 func (s *Service) sendPanel(ctx context.Context, c *store.NotifyChannel, m Message) error {
@@ -578,7 +605,7 @@ func (s *Service) sendPanel(ctx context.Context, c *store.NotifyChannel, m Messa
 		if c.Config["audience"] == "admins" && u.Role != store.RoleAdmin {
 			continue
 		}
-		if s.visible(u, info, m) {
+		if s.visible(ctx, u, info, m) {
 			ids = append(ids, u.ID)
 		}
 	}
