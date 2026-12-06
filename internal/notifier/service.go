@@ -521,6 +521,8 @@ func (s *Service) sendOnce(c *store.NotifyChannel, m Message) error {
 		return s.sendWebhook(ctx, c, m)
 	case store.ChannelEmail:
 		return s.sendEmail(ctx, c, m)
+	case store.ChannelPushover:
+		return s.sendPushover(ctx, c, m)
 	}
 	return permanent(fmt.Errorf("unknown channel type %q", c.Type))
 }

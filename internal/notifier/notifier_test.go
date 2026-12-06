@@ -708,3 +708,37 @@ func TestSecretsKeptAndMasked(t *testing.T) {
 		t.Fatal("secret of another type accepted")
 	}
 }
+
+func TestPushover(t *testing.T) {
+	e := newEnv(t)
+	r := newReceiver(t)
+	old := pushoverAPI
+	pushoverAPI = r.srv.URL + "/1/messages.json"
+	t.Cleanup(func() { pushoverAPI = old })
+	token, user := strings.Repeat("a", 30), strings.Repeat("u", 30)
+
+	c := &store.NotifyChannel{}
+	if err := Apply(c, ChannelInput{Type: store.ChannelPushover, Name: ptr("p"), Secrets: map[string]string{"token": "short", "user": user}}); err == nil {
+		t.Fatal("a short token was accepted")
+	}
+	if err := Apply(&store.NotifyChannel{}, ChannelInput{Type: store.ChannelPushover, Name: ptr("p"), Config: map[string]string{"device": "phone,bad device"},
+		Secrets: map[string]string{"token": token, "user": user}}); err == nil {
+		t.Fatal("a bad device was accepted")
+	}
+
+	e.channel(store.ChannelPushover, ChannelInput{AllowPrivate: yes(), Config: map[string]string{"device": "phone"},
+		Secrets: map[string]string{"token": token, "user": user}})
+	e.svc.handle(context.Background(), notify.Event{Type: notify.NodeDiskLow, NodeID: e.srv.NodeID, Message: "95% full"})
+	var p struct {
+		Token, User, Title, Message, Device string
+		Priority                            int
+		Timestamp                           int64
+	}
+	if err := json.Unmarshal(r.wait(t, 1)[0], &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Token != token || p.User != user || p.Device != "phone" || p.Title != "Disk almost full on local" || p.Message != "95% full" || p.Priority != 0 || p.Timestamp == 0 {
+		t.Fatalf("pushover payload: %+v", p)
+	}
+}
+func ptr[T any](v T) *T { return &v }

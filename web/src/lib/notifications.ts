@@ -24,7 +24,7 @@ export interface InboxPage {
   more: boolean;
 }
 
-export type ChannelType = 'panel' | 'discord' | 'ntfy' | 'webhook' | 'email';
+export type ChannelType = 'panel' | 'discord' | 'ntfy' | 'pushover' | 'webhook' | 'email';
 
 export interface EventInfo {
   type: string;
@@ -94,6 +94,7 @@ export const channelTypes: { type: ChannelType; label: string; icon: string; blu
   { type: 'panel', label: 'In-panel', icon: 'bell', blurb: 'The bell in the panel, per user.' },
   { type: 'discord', label: 'Discord', icon: 'chat', blurb: 'A webhook into a Discord channel.' },
   { type: 'ntfy', label: 'ntfy', icon: 'phone', blurb: 'Push to phones through ntfy.sh or your own ntfy server.' },
+  { type: 'pushover', label: 'Pushover', icon: 'phone', blurb: 'Push to phones through Pushover (hosted service).' },
   { type: 'webhook', label: 'Webhook', icon: 'link', blurb: 'JSON POST to any URL, optionally signed (HMAC-SHA256).' },
   { type: 'email', label: 'Email', icon: 'mail', blurb: 'Through your SMTP server.' },
 ];
@@ -162,6 +163,7 @@ export function blankInput(type: ChannelType, events: EventInfo[]): ChannelInput
     panel: { audience: 'all' },
     discord: { username: '' },
     ntfy: { server: 'https://ntfy.sh' },
+    pushover: { device: '' },
     webhook: {},
     email: { host: '', port: '', security: 'starttls', username: '', from: '', to: '' },
   }[type];

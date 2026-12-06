@@ -200,6 +200,39 @@ func (s *Service) sendNtfy(ctx context.Context, c *store.NotifyChannel, m Messag
 	return postJSON(ctx, s.client(c.AllowPrivate), ntfyServer(c)+"/", b, h)
 }
 
+// ---- Pushover ----
+
+// pushoverAPI is Pushover's message endpoint (a variable for the tests).
+var pushoverAPI = "https://api.pushover.net/1/messages.json"
+
+// Pushover priorities: -1 quiet, 0 normal, 1 high (bypasses quiet hours).
+// Emergency (2) needs acknowledging and is never used.
+var pushoverPriority = map[notify.Severity]int{notify.Info: -1, notify.Success: -1, notify.Warning: 0, notify.Error: 1}
+
+func (s *Service) sendPushover(ctx context.Context, c *store.NotifyChannel, m Message) error {
+	body := m.Body
+	if body == "" {
+		body = m.Title
+	}
+	p := map[string]any{
+		"token":     c.Secrets["token"],
+		"user":      c.Secrets["user"],
+		"title":     clip(m.Title, 250),
+		"message":   clip(body, 1024),
+		"priority":  pushoverPriority[m.Severity],
+		"timestamp": m.At.Unix(),
+	}
+	if d := strings.TrimSpace(c.Config["device"]); d != "" {
+		p["device"] = d
+	}
+	if (strings.HasPrefix(m.Link, "https://") || strings.HasPrefix(m.Link, "http://")) && len(m.Link) <= 512 {
+		p["url"], p["url_title"] = m.Link, "Open in Craterium"
+	}
+	b, _ := json.Marshal(p)
+	// Pushover is one fixed host; private targets only matter for the tests
+	return postJSON(ctx, s.client(c.AllowPrivate), pushoverAPI, b, nil)
+}
+
 // ---- generic webhook ----
 
 // WebhookPayload is the body of a generic webhook (version 1).

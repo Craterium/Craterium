@@ -17,11 +17,12 @@ import (
 // fields lists the settings of each channel type: config keys are shown
 // again, secret keys are write-only.
 var fields = map[string]struct{ config, secrets []string }{
-	store.ChannelPanel:   {config: []string{"audience"}},
-	store.ChannelDiscord: {config: []string{"username"}, secrets: []string{"url"}},
-	store.ChannelNtfy:    {config: []string{"server"}, secrets: []string{"topic", "token"}},
-	store.ChannelWebhook: {secrets: []string{"url", "hmac"}},
-	store.ChannelEmail:   {config: []string{"host", "port", "security", "username", "from", "to"}, secrets: []string{"password"}},
+	store.ChannelPanel:    {config: []string{"audience"}},
+	store.ChannelDiscord:  {config: []string{"username"}, secrets: []string{"url"}},
+	store.ChannelNtfy:     {config: []string{"server"}, secrets: []string{"topic", "token"}},
+	store.ChannelWebhook:  {secrets: []string{"url", "hmac"}},
+	store.ChannelEmail:    {config: []string{"host", "port", "security", "username", "from", "to"}, secrets: []string{"password"}},
+	store.ChannelPushover: {config: []string{"device"}, secrets: []string{"token", "user"}},
 }
 
 // ChannelInput is a create or an edit from the API. Nil and missing fields
@@ -40,6 +41,13 @@ type ChannelInput struct {
 }
 
 var ntfyTopicRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// Pushover keys (application token, user or group key) are 30 letters and
+// digits; device names up to 25 of letters, digits, _ and -, comma separated.
+var (
+	pushoverKeyRe    = regexp.MustCompile(`^[A-Za-z0-9]{30}$`)
+	pushoverDeviceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,25}(,[A-Za-z0-9_-]{1,25})*$`)
+)
 
 // Apply merges in into c (a new channel when c.ID is empty) and validates it.
 func Apply(c *store.NotifyChannel, in ChannelInput) error {
@@ -147,6 +155,16 @@ func validate(c *store.NotifyChannel) error {
 		}
 		if !ntfyTopicRe.MatchString(c.Secrets["topic"]) {
 			return errors.New("enter the ntfy topic (letters, digits, - and _)")
+		}
+	case store.ChannelPushover:
+		if !pushoverKeyRe.MatchString(c.Secrets["token"]) {
+			return errors.New("enter the API token of your Pushover application (30 letters and digits)")
+		}
+		if !pushoverKeyRe.MatchString(c.Secrets["user"]) {
+			return errors.New("enter your Pushover user or group key (30 letters and digits)")
+		}
+		if d := strings.TrimSpace(c.Config["device"]); d != "" && !pushoverDeviceRe.MatchString(d) {
+			return errors.New("device names are letters, digits, _ and -, separated by commas")
 		}
 	case store.ChannelEmail:
 		host := c.Config["host"]

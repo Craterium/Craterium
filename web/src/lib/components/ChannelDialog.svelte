@@ -203,6 +203,26 @@
         </span>
         <span class="hint">On ntfy.sh anyone who knows the topic can read it: pick a long, random one, or use a token on your own server.</span>
       </label>
+    {:else if type === 'pushover'}
+      <div class="grid2">
+        <label class="field">
+          <span>User or group key</span>
+          <input bind:value={f.secrets.user} placeholder={placeholder('user', '30 letters and digits')} required={!secrets.user?.set} autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>Application API token</span>
+          <input type="password" bind:value={f.secrets.token} placeholder={placeholder('token', '30 letters and digits')} required={!secrets.token?.set} autocomplete="new-password" />
+        </label>
+      </div>
+      <span class="hint">
+        The user key is on your Pushover dashboard. For the token, create an application there (Your Applications, Create an Application). Errors arrive with high
+        priority, warnings normal, the rest quietly. Pushover is a hosted service; ntfy is the self-hosted alternative.
+      </span>
+      <label class="field">
+        <span>Devices <span class="hint">(optional)</span></span>
+        <input bind:value={f.config.device} placeholder="All devices" spellcheck="false" />
+        <span class="hint">Device names, separated by commas.</span>
+      </label>
     {:else if type === 'webhook'}
       <label class="field">
         <span>URL</span>
@@ -265,7 +285,7 @@
       </div>
     {/if}
 
-    {#if type !== 'panel'}
+    {#if type !== 'panel' && type !== 'pushover'}
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={f.allow_private} />
         <span>

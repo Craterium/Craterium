@@ -16,6 +16,8 @@ const (
 	ChannelNtfy    = "ntfy"
 	ChannelWebhook = "webhook"
 	ChannelEmail   = "email"
+	// ChannelPushover: Pushover (pushover.net), a hosted push service
+	ChannelPushover = "pushover"
 )
 
 // NotifyChannel is a place notifications go. Config is shown to admins;
