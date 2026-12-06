@@ -6,12 +6,14 @@
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import CodeEditor from './CodeEditor.svelte';
+  import { uploadQueue, etaText } from '#lib/uploads.svelte.ts';
 
   let {
     serverID,
     running = false,
     openFile = $bindable(''),
-  }: { serverID: string; running?: boolean; openFile?: string } = $props();
+    onsftp,
+  }: { serverID: string; running?: boolean; openFile?: string; onsftp?: () => void } = $props();
   // serverID={server.id} is a getter over the whole server object, which the page
   // replaces on every 5 s poll; a derived compares values, so effects keyed on it
   // only re-run when the id really changes
@@ -286,74 +288,64 @@
     }
   }
 
-  // ---- uploads: button, drag and drop (files and folders), one request per file ----
-  interface Upload {
-    id: number;
-    path: string;
-    size: number;
-    loaded: number;
-    state: 'queued' | 'uploading' | 'done' | 'failed';
-    error?: string;
-    ctrl: AbortController;
-  }
-  let uploads = $state<Upload[]>([]);
-  let nextID = 0;
-  let pumping = false;
+  // ---- uploads: buttons, drag and drop (files and folders); the queue
+  // itself lives in uploads.svelte.ts so it survives tab and folder changes ----
+  const queue = $derived(uploadQueue(sid));
   let dragDepth = $state(0);
   let fileInput = $state<HTMLInputElement>();
-  const active = $derived(uploads.filter((u) => u.state === 'queued' || u.state === 'uploading').length);
+  let folderInput = $state<HTMLInputElement>();
+  let showList = $state(false);
+  // a listing refresh when a batch ends, if this folder is still open
+  $effect(() => queue.onSettled(() => refresh()));
+
+  // replacing files is confirmed first: an upload overwrites without asking
+  let pending = $state<{ file: File; path: string }[] | null>(null);
+  let clashes = $state<string[]>([]);
+  let replaceOpen = $state(false);
 
   function enqueue(list: { file: File; path: string }[]) {
-    for (const { file, path } of list) {
-      uploads.push({ id: nextID++, path, size: file.size, loaded: 0, state: 'queued', ctrl: new AbortController() });
-      blobs.set(nextID - 1, file);
+    if (!list.length) return;
+    // only what is visible can be checked without asking the node: files in this folder
+    const here = new Map(entries.map((e) => [e.path, e.type]));
+    const hit = results ? [] : list.filter((x) => here.get(x.path) === 'file').map((x) => x.path);
+    const dirHit = results ? [] : list.filter((x) => here.get(x.path) === 'dir').map((x) => x.path);
+    if (dirHit.length) {
+      notice = '';
+      error = `${dirHit[0]} is a folder here; a file cannot replace it. Rename one of them first.`;
+      list = list.filter((x) => !dirHit.includes(x.path));
     }
-    pump();
+    if (hit.length) {
+      pending = list;
+      clashes = hit;
+      replaceOpen = true;
+      return;
+    }
+    start(list);
   }
-  const blobs = new Map<number, File>();
-
-  // two uploads at a time: enough to fill a link, and kind to the panel's disk
-  async function pump() {
-    if (pumping) return;
-    pumping = true;
-    try {
-      const worker = async () => {
-        for (;;) {
-          const u = uploads.find((x) => x.state === 'queued');
-          if (!u) return;
-          u.state = 'uploading';
-          try {
-            await api.upload(u.path, blobs.get(u.id)!, (loaded) => (u.loaded = loaded), u.ctrl.signal);
-            u.state = 'done';
-            u.loaded = u.size;
-          } catch (e) {
-            u.state = 'failed';
-            u.error = message(e);
-          } finally {
-            blobs.delete(u.id);
-          }
-        }
-      };
-      await Promise.all([worker(), worker()]);
-    } finally {
-      pumping = false;
-      refresh();
+  function start(list: { file: File; path: string }[]) {
+    if (!list.length) return;
+    queue.add(list);
+    if (list.length > 300) {
+      notice = `${list.length} files queued. Many small files upload slowly: a .zip uploaded and then extracted here is much faster.`;
     }
   }
-  function cancel(u: Upload) {
-    if (u.state === 'queued') {
-      u.state = 'failed';
-      u.error = 'Cancelled.';
-      blobs.delete(u.id);
-    } else u.ctrl.abort();
-  }
-  function clearFinished() {
-    uploads = uploads.filter((u) => u.state === 'queued' || u.state === 'uploading');
+  function resolveClashes(replace: boolean) {
+    const list = pending ?? [];
+    start(replace ? list : list.filter((x) => !clashes.includes(x.path)));
+    pending = null;
+    clashes = [];
+    replaceOpen = false;
   }
 
   function onpick() {
     const list = Array.from(fileInput?.files ?? []).map((file) => ({ file, path: joinPath(dir, file.name) }));
     if (fileInput) fileInput.value = '';
+    enqueue(list);
+  }
+  function onpickFolder() {
+    // webkitRelativePath keeps the picked folder's own name: "plugins/x/config.yml"
+    const list = Array.from(folderInput?.files ?? []).map((file) => ({ file, path: joinPath(dir, file.webkitRelativePath || file.name) }));
+    if (folderInput) folderInput.value = '';
     enqueue(list);
   }
 
@@ -480,10 +472,13 @@
       {#if canWrite}
         <button class="btn btn--ghost btn--sm" onclick={() => show({ kind: 'mkdir', value: '' })}><Icon name="folder-plus" /> Folder</button>
         <button class="btn btn--ghost btn--sm" onclick={() => show({ kind: 'create', value: '' })}><Icon name="file-plus" /> File</button>
-        <button class="btn btn--secondary btn--sm" onclick={() => fileInput?.click()}><Icon name="upload" /> Upload</button>
+        <button class="btn btn--ghost btn--sm" onclick={() => folderInput?.click()} title="Upload a whole folder with what is in it"><Icon name="folder-open" /> Upload folder</button>
+        <button class="btn btn--secondary btn--sm" onclick={() => fileInput?.click()}><Icon name="upload" /> Upload files</button>
         <input type="file" multiple hidden bind:this={fileInput} onchange={onpick} />
+        <input type="file" multiple hidden webkitdirectory bind:this={folderInput} onchange={onpickFolder} />
       {/if}
     </div>
+    {@render uploadPanel()}
     {#if nativeLocked}
       <p class="note small"><Icon name="info" /> This server runs natively, as the panel's own user, so only admins can change its files: a plugin or jar placed here could take over the panel. An admin can switch it to Docker under Settings, Runtime.</p>
     {/if}
@@ -579,7 +574,9 @@
     </div>
 
     {#if canWrite}
-      <p class="small muted hint-line">Drop files or folders anywhere here to upload them into this folder. Click selects, Ctrl or ⌘ adds, Shift selects a range.</p>
+      <p class="small muted hint-line">
+        Drop files or folders anywhere here to upload them into this folder. Click selects, Ctrl or ⌘ adds, Shift selects a range.{#if onsftp}{' '}For big or many files, <button class="link" onclick={onsftp}>connect with SFTP</button>.{/if}
+      </p>
     {/if}
     {#if dragDepth > 0 && canWrite}
       <div class="dropzone" aria-hidden="true"><Icon name="upload" size={48} duotone /><strong>Drop to upload to {results ? 'the server folder' : dir === '.' ? 'the server folder' : dir}</strong></div>
@@ -587,28 +584,6 @@
   </section>
 {/if}
 
-{#if uploads.length}
-  <section class="uploads card" aria-label="Uploads" aria-live="polite">
-    <header class="row">
-      <strong class="grow">{active ? `Uploading ${active} file${active === 1 ? '' : 's'}` : 'Uploads finished'}</strong>
-      {#if !active}<button class="btn btn--ghost btn--sm" onclick={clearFinished}>Clear</button>{/if}
-    </header>
-    <ul>
-      {#each uploads as u (u.id)}
-        <li class:failed={u.state === 'failed'}>
-          <span class="up-name" title={u.path}>{u.path}</span>
-          <span class="bar"><span class="fill" style:width="{(u.size ? u.loaded / u.size : u.state === 'done' ? 1 : 0) * 100}%"></span></span>
-          <span class="small muted up-state">
-            {#if u.state === 'failed'}{u.error}{:else if u.state === 'done'}Done{:else if u.state === 'queued'}Waiting{:else}{bytes(u.loaded)} / {bytes(u.size)}{/if}
-          </span>
-          {#if u.state === 'queued' || u.state === 'uploading'}
-            <button class="btn btn--ghost btn--sm" onclick={() => cancel(u)} aria-label="Cancel {u.path}"><Icon name="close" /></button>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  </section>
-{/if}
 
 <Modal bind:open={dialogOpen} title={dialog ? titles[dialog.kind] : ''} icon={dialog?.kind === 'delete' ? 'trash' : 'folder'}>
   {#if dialog}
@@ -646,6 +621,91 @@
     <button form="file-dialog" class="btn {dialog?.kind === 'delete' ? 'btn--danger' : 'btn--primary'}" disabled={dialogBusy}>
       {dialog?.kind === 'delete' ? 'Delete' : dialog?.kind === 'extract' ? 'Extract' : dialog?.kind === 'compress' ? 'Compress' : dialog?.kind === 'rename' ? 'Rename' : 'Create'}
     </button>
+  {/snippet}
+</Modal>
+
+
+{#snippet uploadPanel()}
+  {#if queue.items.length}
+    {@const total = queue.totalBytes}
+    {@const pct = total ? Math.min(100, (queue.loadedBytes / total) * 100) : queue.active ? 0 : 100}
+    {@const n = queue.items.filter((u) => u.state !== 'cancelled').length}
+    <section class="uploads" class:bad={queue.failed > 0} aria-label="Uploads" aria-live="polite">
+      <div class="up-head">
+        <Icon name={queue.active ? 'upload' : queue.failed ? 'alert' : 'check'} />
+        <div class="up-sum">
+          <strong>
+            {#if queue.active}
+              Uploading {queue.done + 1 > n ? n : queue.done + 1} of {n} file{n === 1 ? '' : 's'}
+            {:else if queue.failed}
+              {queue.failed} upload{queue.failed === 1 ? '' : 's'} failed{queue.done ? `, ${queue.done} done` : ''}
+            {:else}
+              {queue.done} file{queue.done === 1 ? '' : 's'} uploaded
+            {/if}
+          </strong>
+          <span class="small muted">
+            {bytes(queue.loadedBytes)} of {bytes(total)}{#if queue.active && queue.rate > 0}{` · ${bytes(queue.rate)}/s · ${etaText(queue.eta)}`}{/if}
+          </span>
+        </div>
+        <span class="up-actions">
+          {#if queue.items.length > 1 || queue.failed}
+            <button class="btn btn--ghost btn--sm" onclick={() => (showList = !showList)} aria-expanded={showList}>
+              <Icon name={showList ? 'chevron-up' : 'chevron-down'} /> {showList ? 'Hide' : 'Details'}
+            </button>
+          {/if}
+          {#if queue.failed}<button class="btn btn--secondary btn--sm" onclick={() => queue.retry()}><Icon name="refresh" /> Retry failed</button>{/if}
+          {#if queue.active}
+            <button class="btn btn--ghost btn--sm" onclick={() => queue.cancelAll()}><Icon name="close" /> Cancel all</button>
+          {:else}
+            <button class="btn btn--ghost btn--sm" onclick={() => queue.clear()}>Clear</button>
+          {/if}
+        </span>
+      </div>
+      <span class="bar big" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(pct)}><span class="fill" style:width="{pct}%"></span></span>
+      {#if showList || queue.items.length === 1 || queue.failed}
+        <ul>
+          {#each queue.items as u (u.id)}
+            {#if showList || u.state === 'failed' || queue.items.length === 1}
+              <li class:failed={u.state === 'failed'} class:off={u.state === 'cancelled'}>
+                <span class="up-name" title={u.path}>{u.path}</span>
+                <span class="bar"><span class="fill" style:width="{(u.size ? u.loaded / u.size : u.state === 'done' ? 1 : 0) * 100}%"></span></span>
+                <span class="small muted up-state" title={u.error ?? ''}>
+                  {#if u.state === 'failed'}{u.error}{:else if u.state === 'done'}Done{:else if u.state === 'cancelled'}Cancelled{:else if u.state === 'queued'}Waiting · {bytes(u.size)}{:else}{bytes(u.loaded)} / {bytes(u.size)}{/if}
+                </span>
+                {#if u.state === 'queued' || u.state === 'uploading'}
+                  <button class="btn btn--ghost btn--sm" onclick={() => queue.cancel(u.id)} aria-label="Cancel {u.path}" title="Cancel"><Icon name="close" /></button>
+                {:else if u.state === 'failed'}
+                  <button class="btn btn--ghost btn--sm" onclick={() => queue.retry(u.id)} aria-label="Retry {u.path}" title="Retry"><Icon name="refresh" /></button>
+                {:else}
+                  <span></span>
+                {/if}
+              </li>
+            {/if}
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {/if}
+{/snippet}
+
+<Modal bind:open={replaceOpen} title="Replace existing files?" icon="upload">
+  <div class="stack">
+    <p>
+      {clashes.length === 1 ? `${clashes[0]} already exists` : `${clashes.length} of these files already exist`} in this folder. Uploading replaces
+      {clashes.length === 1 ? 'it' : 'them'}; there is no undo.
+    </p>
+    {#if clashes.length > 1}
+      <ul class="clash-list small">
+        {#each clashes.slice(0, 8) as c (c)}<li class="mono">{c}</li>{/each}
+        {#if clashes.length > 8}<li class="muted">and {clashes.length - 8} more</li>{/if}
+      </ul>
+    {/if}
+    {#if running}<p class="small muted">The server is running. Replacing a plugin or world file it has open can break it; stop it first.</p>{/if}
+  </div>
+  {#snippet actions()}
+    <button class="btn btn--ghost" onclick={() => ((replaceOpen = false), (pending = null))}>Cancel</button>
+    {#if (pending?.length ?? 0) > clashes.length}<button class="btn btn--secondary" onclick={() => resolveClashes(false)}>Skip existing</button>{/if}
+    <button class="btn btn--primary" onclick={() => resolveClashes(true)}>Replace</button>
   {/snippet}
 </Modal>
 
@@ -894,7 +954,30 @@
   }
 
   .uploads {
-    padding: var(--crt-space-3) var(--crt-space-4);
+    display: grid;
+    gap: var(--crt-space-2);
+    padding: var(--crt-space-3);
+    border: 2px solid var(--crt-accent);
+    border-radius: var(--crt-radius-md);
+    background: var(--crt-surface-1);
+  }
+  .uploads.bad {
+    border-color: var(--crt-status-error);
+  }
+  .up-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--crt-space-2) var(--crt-space-3);
+  }
+  .up-sum {
+    display: grid;
+    flex: 1;
+    min-width: 200px;
+  }
+  .up-actions {
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--crt-space-2);
   }
   .uploads ul {
@@ -903,14 +986,17 @@
     list-style: none;
     display: grid;
     gap: 6px;
-    max-height: 220px;
+    max-height: 240px;
     overflow-y: auto;
   }
   .uploads li {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(80px, 1fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 2fr) minmax(80px, 1fr) minmax(0, 1fr) 32px;
     align-items: center;
     gap: var(--crt-space-3);
+  }
+  .uploads li.off {
+    opacity: 0.55;
   }
   .up-name {
     overflow: hidden;
@@ -932,12 +1018,30 @@
     height: 10px;
     border: 2px solid var(--crt-border-strong);
   }
+  .bar.big {
+    height: 14px;
+  }
   .fill {
     display: block;
     height: 100%;
     background: var(--crt-accent);
+    transition: width 0.3s linear;
   }
-  .failed .bar {
+  .failed .bar,
+  .uploads.bad .bar.big {
     border-color: var(--crt-status-error);
+  }
+  .clash-list {
+    margin: 0;
+    padding-left: 20px;
+  }
+  @media (max-width: 560px) {
+    .uploads li {
+      grid-template-columns: minmax(0, 1fr) 32px;
+    }
+    .uploads li .bar,
+    .uploads li .up-state {
+      display: none;
+    }
   }
 </style>

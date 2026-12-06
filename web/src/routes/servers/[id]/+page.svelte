@@ -17,6 +17,7 @@
   import InstallProgress, { type InstallStep } from '#lib/components/InstallProgress.svelte';
   import FileManager from '#lib/components/FileManager.svelte';
   import SftpCard from '#lib/components/SftpCard.svelte';
+  import { uploadQueue } from '#lib/uploads.svelte.ts';
   import ConfigTab from '#lib/components/ConfigTab.svelte';
   import CodeOfConduct from '#lib/components/CodeOfConduct.svelte';
   import SleepSettings from '#lib/components/SleepSettings.svelte';
@@ -45,8 +46,11 @@
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'chat' | 'players' | 'files' | 'worlds' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
+  type Tab = 'console' | 'chat' | 'players' | 'files' | 'sftp' | 'worlds' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
   let tab = $state<Tab>('console');
+  // uploads keep going in other tabs; the Files tab shows how many are left
+  const uploads = $derived(server ? uploadQueue(server.id) : null);
+  const canSftp = $derived(!!server && (session.canOperate || server.rights.includes('sftp')));
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
   let node = $state<Node | null>(null);
@@ -223,8 +227,11 @@
     {/if}
     {#if hasFiles}
       <button role="tab" aria-selected={tab === 'files'} class:on={tab === 'files'} onclick={() => (tab = 'files')}>
-        <Icon name="folder" /> Files
+        <Icon name="folder" /> Files{#if uploads?.active}<span class="badge" title="{uploads.active} upload{uploads.active === 1 ? '' : 's'} running">{uploads.active}</span>{/if}
       </button>
+      {#if canSftp}
+        <button role="tab" aria-selected={tab === 'sftp'} class:on={tab === 'sftp'} onclick={() => (tab = 'sftp')}><Icon name="transfer" /> SFTP</button>
+      {/if}
       {#if server.kind !== 'proxy'}
         <!-- its own tab: the most common admin task after the console; proxies have no worlds -->
         <button role="tab" aria-selected={tab === 'worlds'} class:on={tab === 'worlds'} onclick={() => (tab = 'worlds')}>
@@ -306,8 +313,9 @@
       {:else if tab === 'players'}
         <PlayersTab serverID={server.id} serverState={server.state} kind={server.kind} rights={server.rights} bedrock={server.bedrock} />
       {:else if tab === 'files'}
-        <FileManager serverID={server.id} running={isUp(server.state)} bind:openFile />
-        {#if session.canOperate || server.rights.includes('sftp')}<SftpCard serverID={server.id} />{/if}
+        <FileManager serverID={server.id} running={isUp(server.state)} bind:openFile onsftp={canSftp ? () => (tab = 'sftp') : undefined} />
+      {:else if tab === 'sftp'}
+        <SftpCard serverID={server.id} />
       {:else if tab === 'worlds'}
         <WorldsTab serverID={server.id} running={isUp(server.state)} />
       {:else if tab === 'config'}
@@ -584,12 +592,28 @@
     .tabs button :global(svg) {
       display: none;
     }
+    .tabs {
+      gap: 0;
+    }
+    .tabs button {
+      padding: 8px 8px;
+    }
   }
   @media (min-width: 701px) {
     .tabs {
       flex-wrap: wrap;
       overflow-x: visible;
     }
+  }
+  .badge {
+    min-width: 20px;
+    padding: 0 5px;
+    font-size: var(--crt-type-label-size);
+    line-height: 18px;
+    text-align: center;
+    color: var(--crt-on-accent, #fff);
+    background: var(--crt-accent);
+    border-radius: var(--crt-radius-sm);
   }
   .tabs button.on {
     color: var(--crt-text);

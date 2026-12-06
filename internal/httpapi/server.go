@@ -235,6 +235,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/uploads", s.startUpload)
 			r.Put("/uploads/{id}", s.putUploadChunk)
 			r.Delete("/uploads/{id}", s.deleteUpload)
+			r.Get("/uploads/{id}", s.uploadResult)
 
 			r.Get("/software", s.software)
 			r.Get("/catalog/*", s.catalog)
