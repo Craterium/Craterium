@@ -186,6 +186,10 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.Audit(r.Context(), userFrom(r).ID, "user.deleted", id, target.Username)
+	// what they did stays in the log, but not their name or addresses
+	if err := s.store.AnonymizeUserAudit(r.Context(), id, target.Username); err != nil {
+		s.log.Warn("anonymize the audit log of a deleted user", "user", id, "err", err)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

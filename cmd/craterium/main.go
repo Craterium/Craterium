@@ -30,6 +30,7 @@ import (
 	"github.com/Craterium/Craterium/internal/notifier"
 	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/phpmyadmin"
+	"github.com/Craterium/Craterium/internal/privacy"
 	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/servermetrics"
@@ -260,6 +261,15 @@ func run() error {
 	sched.CanStart = dq.CheckStart
 	sched.Start(ctx)
 	srv.SetBackups(bk, sched)
+	// retention of personal data, player data export and erasure
+	priv := privacy.New(st, func(id string) privacy.Runtime {
+		if rt := reg.For(id); rt != nil {
+			return rt
+		}
+		return nil
+	}, log.With("component", "privacy"))
+	srv.SetPrivacy(priv)
+	go priv.Run(ctx)
 	// timed Minecraft bans of running servers are lifted by the panel
 	go srv.Players().Run(ctx, time.Minute)
 	upd := updater.New(st, log, version, dockerapi.SocketPath(cfg.LocalNode.DockerSocket))

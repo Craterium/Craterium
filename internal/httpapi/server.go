@@ -29,6 +29,7 @@ import (
 	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/phpmyadmin"
 	"github.com/Craterium/Craterium/internal/players"
+	"github.com/Craterium/Craterium/internal/privacy"
 	"github.com/Craterium/Craterium/internal/quota"
 	"github.com/Craterium/Craterium/internal/schedule"
 	"github.com/Craterium/Craterium/internal/sftpserver"
@@ -98,6 +99,7 @@ type Server struct {
 	sftp *sftpserver.Service // nil: SFTP is off (sftp.go)
 
 	notifier  *notifier.Service // nil: notifications off (notifications.go)
+	privacy   *privacy.Service  // nil: the privacy tools answer 503 (privacy.go)
 	notifyBus *notify.Bus
 	pma       *phpmyadmin.Service // nil without a local node (database.go)
 
@@ -225,6 +227,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/totp/disable", s.totpDisable)
 				r.Post("/notice/dismiss", s.dismissNotice)
 				// personal API tokens (tokens.go); tokens cannot reach /account
+				r.Get("/export", s.exportAccount) // the user's own data (privacy.go)
 				r.Get("/tokens", s.listMyTokens)
 				r.Post("/tokens", s.createToken)
 				r.Delete("/tokens/{id}", s.revokeMyToken)
@@ -406,6 +409,7 @@ func (s *Server) Handler() http.Handler {
 				r.Delete("/users/{id}", s.deleteUser)
 				r.Post("/users/{id}/totp/reset", s.resetUserTOTP)
 				r.Get("/tokens", s.listAllTokens)
+				s.privacyRoutes(r) // retention, player data export and erasure (privacy.go)
 				r.Delete("/tokens/{id}", s.revokeAnyToken)
 			})
 		})

@@ -122,6 +122,17 @@
   </section>
 
   <ApiTokens />
+
+  <section class="card">
+    <header class="row">
+      <Icon name="download" size={36} duotone />
+      <div class="grow">
+        <h2>Your data</h2>
+        <p class="small muted">Everything the panel keeps about your account as a JSON file: profile, sign-ins, passkeys, API tokens, rights and activity.</p>
+      </div>
+      <a class="btn btn--secondary btn--sm" href="/api/v1/account/export" download>Download</a>
+    </header>
+  </section>
 </div>
 
 <PasskeyDialog bind:open={passkeyOpen} onadded={load} />
