@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -319,8 +320,19 @@ func (s *Server) stagedBody(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// the work must not stop when the proxy gives up on this request
-		r = r.WithContext(context.WithoutCancel(r.Context()))
+		// the work must not stop when the proxy gives up on this request; chi
+		// reuses its route context once this request returns, so the handler
+		// gets a copy of its own (the URL parameters)
+		ctx := context.WithoutCancel(r.Context())
+		if rc := chi.RouteContext(ctx); rc != nil {
+			cp := chi.NewRouteContext()
+			cp.Routes, cp.RoutePath, cp.RouteMethod = rc.Routes, rc.RoutePath, rc.RouteMethod
+			cp.URLParams.Keys = slices.Clone(rc.URLParams.Keys)
+			cp.URLParams.Values = slices.Clone(rc.URLParams.Values)
+			cp.RoutePatterns = slices.Clone(rc.RoutePatterns)
+			ctx = context.WithValue(ctx, chi.RouteCtxKey, cp)
+		}
+		r = r.Clone(ctx)
 		go func() {
 			rec := &answerRecorder{h: http.Header{}, status: http.StatusOK}
 			defer func() {
