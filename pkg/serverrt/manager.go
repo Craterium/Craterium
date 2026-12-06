@@ -240,6 +240,14 @@ func (i *instance) note(format string, a ...any) {
 	i.line("\x1b[38;2;155;209;75m[craterium]\x1b[0m " + fmt.Sprintf(format, a...))
 }
 
+// setStateQuiet sets the state without an event (Restore, before anyone
+// subscribed); Status may read it at the same time.
+func (i *instance) setStateQuiet(s State) {
+	i.mu.Lock()
+	i.state = s
+	i.mu.Unlock()
+}
+
 func (i *instance) setState(s State) {
 	i.mu.Lock()
 	i.state = s
@@ -303,14 +311,14 @@ func (m *Manager) Restore(servers []*Server) {
 		i := m.inst(s.ID)
 		switch s.InstallState {
 		case InstallInstalled:
-			i.state = StateStopped
+			i.setStateQuiet(StateStopped)
 			m.migrateLegacyMeta(s.ID)
 			m.adopt(s, i)
 		case InstallFailed:
-			i.state = StateFailed
+			i.setStateQuiet(StateFailed)
 		default:
 			// an install was interrupted by a restart
-			i.state = StateFailed
+			i.setStateQuiet(StateFailed)
 			_ = m.st.SetInstallResult(context.Background(), s.ID, InstallFailed, "The install was interrupted by a panel restart. Reinstall to try again.",
 				s.MCVersion, s.Build, s.JavaMajor, s.Launch)
 		}
