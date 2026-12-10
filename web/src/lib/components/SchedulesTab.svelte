@@ -288,7 +288,7 @@
         <select bind:value={form.warn_seconds} disabled={isProxy}>
           {#each warnings as w (w.s)}<option value={w.s}>{w.label}</option>{/each}
         </select>
-        <span class="hint">{isProxy ? 'Proxies have no chat to warn in.' : 'Counts down with say before the server stops.'}</span>
+        <span class="hint">{isProxy ? 'Proxies have no chat to warn in.' : 'Counts down in chat before the server stops (the text is in Settings, Warnings in game). If nobody is online, it restarts at once.'}</span>
       </label>
     {:else}
       <label class="field">

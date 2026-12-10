@@ -97,6 +97,18 @@ Clone (optionally without worlds or plugins, to any node), one-way refresh of a 
 - Anonymising names and UUIDs inside player .dat files (NBT) and common plugin data files (Essentials userdata, LuckPerms YAML storage).
 - Not tried against a real agent with `backup.store` or a real Minecraft server: only the fake runtimes in `internal/httpapi/transfer_test.go` and the panel's own node in a browser.
 
+## Warnings before restarts and stops: done 2026-12-10
+
+Decisions in docs/decisions.md ("Warnings before restarts and stops"). Tested with Go tests (fake runtime, fast tick: marks, tellraw/action bar/say, skip when empty, early restart when everyone leaves, cancel, now during a countdown, the task lock against backups and copies, crash during a stop, texts), HTTP tests with a fake server process (power, bulk, schedules, settings, the share route), and in a browser on the built binary with a fake server jar (dialog, header chip and Cancel, bulk dialog, settings; desktop and phone width).
+
+**Still open here:**
+
+- **No real client yet:** check the chat and action bar messages on a real 1.21.x / 26.x server and that 1.12 gets `say`. Paper, Fabric and Forge all take vanilla `tellraw`; a server with a plugin that replaces `tellraw` or `title` is not covered.
+- A countdown does not survive a panel restart (it ends without acting).
+- The MCP `restart_server`/`stop_server` tools still act at once (no warning option).
+- On a phone the server list hides the state column, so its countdown note does not show there; the server page does.
+- Schedules have no "stop" kind; if one is added it should call `countdown.Run` with `countdown.Stop`.
+
 ## In progress: built-in proxy (started 2026-11-24)
 
 Decisions are in docs/decisions.md ("Networking"). Done and pushed:

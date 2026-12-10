@@ -14,6 +14,7 @@
   import AddSharedServer from '#lib/components/AddSharedServer.svelte';
   import { sharedStatusLabel } from '#lib/sharing.ts';
   import { acceptsBedrock } from '#lib/bedrock.ts';
+  import { WARN_CHOICES, clockLeft, confirmLabel, defaultWarn, loadWarn, saveWarn, warnLabel } from '#lib/countdown.ts';
   import {
     filterServers,
     sortServers,
@@ -114,7 +115,27 @@
     category: 'Category',
   };
 
-  async function run(action: string, extra: Record<string, string> = {}) {
+  // Restart and Stop ask how long to warn players first, like the server page
+  let warnAsk = $state<'restart' | 'stop'>('restart');
+  let warnOpen = $state(false);
+  let bulkWarn = $state(0);
+  const warnable = $derived(selectedServers.filter((s) => has(s, 'power') && s.state === 'running' && s.kind !== 'proxy' && !s.shared));
+  function askWarn(action: 'restart' | 'stop') {
+    if (!warnable.length) {
+      run(action);
+      return;
+    }
+    warnAsk = action;
+    bulkWarn = warnable.every((s) => s.players === 0) ? 0 : defaultWarn(-1, loadWarn());
+    warnOpen = true;
+  }
+  async function confirmWarn(e: SubmitEvent) {
+    e.preventDefault();
+    warnOpen = false;
+    await run(warnAsk, bulkWarn > 0 ? { warn_seconds: bulkWarn } : {});
+  }
+
+  async function run(action: string, extra: Record<string, string | number> = {}) {
     busy = action;
     try {
       const out = await post<{ results: Result[] }>('/servers/bulk', { ids: selected, action, ...extra });
@@ -288,6 +309,12 @@
                 <span class="sub">
                   <Players players={s.players} max={s.max_players} dim={!isUp(s.state)} />
                   {#if s.started_at}<span class="small muted">{ago(s.started_at)}</span>{/if}
+                  {#if s.countdown}
+                    <span class="small countdown" title={s.countdown.by ? `Started by ${s.countdown.by}` : ''}>
+                      <Icon name="clock" size={12} />
+                      {s.countdown.action === 'stop' ? 'stops' : 'restarts'} in {clockLeft(s.countdown.left)}
+                    </span>
+                  {/if}
                 </span>
               </div>
               <PowerButtons server={s} compact onchange={replace} onerror={(m) => (error = m)} />
@@ -306,13 +333,13 @@
       <button class="btn btn--secondary btn--sm" disabled={!!busy || !selectedServers.some((s) => has(s, 'power'))} onclick={() => run('start')}>
         <Icon name="play" /> Start
       </button>
-      <button class="btn btn--secondary btn--sm" disabled={!!busy || !selectedServers.some((s) => has(s, 'power'))} onclick={() => run('stop')}>
+      <button class="btn btn--secondary btn--sm" disabled={!!busy || !selectedServers.some((s) => has(s, 'power'))} onclick={() => askWarn('stop')}>
         <Icon name="stop" /> Stop
       </button>
       <button
         class="btn btn--secondary btn--sm"
         disabled={!!busy || !selectedServers.some((s) => has(s, 'power'))}
-        onclick={() => run('restart')}
+        onclick={() => askWarn('restart')}
       >
         <Icon name="restart" /> Restart
       </button>
@@ -337,6 +364,33 @@
 {/if}
 
 {#if session.isAdmin}<AddSharedServer bind:open={addSharedOpen} />{/if}
+
+<Modal bind:open={warnOpen} title={`${warnAsk === 'stop' ? 'Stop' : 'Restart'} ${selected.length} ${selected.length === 1 ? 'server' : 'servers'}`} icon={warnAsk === 'stop' ? 'stop' : 'restart'}>
+  <form id="bulk-warn" class="stack" onsubmit={confirmWarn}>
+    <fieldset class="stack warn">
+      <legend class="label">Warn players first</legend>
+      <div class="seg" role="radiogroup" aria-label="Warn players first">
+        {#each WARN_CHOICES as n (n)}
+          <button type="button" class:on={bulkWarn === n} role="radio" aria-checked={bulkWarn === n} onclick={() => ((bulkWarn = n), saveWarn(n))}>{warnLabel(n)}</button>
+        {/each}
+      </div>
+      <span class="hint">
+        {#if bulkWarn === 0}
+          Players are disconnected without a warning.
+        {:else}
+          Each running server counts down on its own; where nobody is online, or everyone leaves, it happens early. Proxies cannot warn
+          players and are left out: {warnAsk} them on their own.
+        {/if}
+      </span>
+    </fieldset>
+  </form>
+  {#snippet actions()}
+    <button class="btn btn--ghost" onclick={() => (warnOpen = false)}>Cancel</button>
+    <button form="bulk-warn" class={warnAsk === 'stop' ? 'btn btn--danger' : 'btn btn--primary'}>
+      <Icon name={warnAsk === 'stop' ? 'stop' : 'restart'} /> {confirmLabel(warnAsk, bulkWarn)}
+    </button>
+  {/snippet}
+</Modal>
 
 <Modal bind:open={commandOpen} title="Run a command" icon="terminal">
   <form id="bulk-command" class="stack" onsubmit={sendCommand}>
@@ -587,6 +641,23 @@
   }
   .small-empty {
     padding: var(--crt-space-6);
+  }
+  .countdown {
+    color: var(--crt-status-warning);
+    white-space: nowrap;
+  }
+  .countdown :global(.icon) {
+    vertical-align: -1px;
+  }
+  .warn {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    gap: var(--crt-space-2);
+  }
+  .warn .seg {
+    justify-self: start;
   }
   .bulk {
     position: sticky;

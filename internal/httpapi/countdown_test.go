@@ -57,7 +57,14 @@ func newCountdownPanel(t *testing.T) (*filesPanel, *countdown.Service) {
 	fp.srv.playerSvc.ListTTL = 0 // every check asks the console again
 	fp.srv.SetCountdown(cd)
 	fp.srv.sched.Countdown = cd
-	t.Cleanup(cd.Wait)
+	t.Cleanup(func() {
+		cd.Cancel(fp.id, "")
+		cd.Wait()
+		// servers outlive the panel: end the fake one with the test
+		if err := fp.srv.rt.Kill(fp.id); err == nil {
+			fp.srv.rt.WaitStopped(fp.id, 5*time.Second)
+		}
+	})
 	return fp, cd
 }
 

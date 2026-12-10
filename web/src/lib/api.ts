@@ -63,6 +63,7 @@ import type { Right, UserGrant } from './access.ts';
 import type { DiskStatus } from './quota.ts';
 import type { Progress } from './progress.ts';
 import type { AutoRestart, CrashBrief } from './crash.ts';
+import type { Countdown } from './countdown.ts';
 
 export interface Instance {
   name: string;
@@ -240,6 +241,13 @@ export interface Server {
   auto_restart: AutoRestart | null;
   /** the latest crash the panel analysed; null when none since it started */
   last_crash: CrashBrief | null;
+  /**
+   * a restart or stop that warns players first (countdown.ts); null when none.
+   * Missing when the panel that runs the server does not know warnings.
+   */
+  countdown?: Countdown | null;
+  /** set on a power answer that did something else than asked ("Nobody is online, so…") */
+  notice?: string;
   /** set when another panel runs this server and shares it with this one (sharing.ts) */
   shared?: SharedInfo;
   /** the server this one is a test copy of ("" = none; transfer.ts) */

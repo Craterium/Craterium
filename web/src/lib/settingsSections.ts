@@ -72,6 +72,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ['backups per server', 'retention', 'time zone', 'timezone', 'schedule', 's3', 'minio', 'garage', 'b2', 'r2', 'bucket', 'endpoint', 'access key', 'secret key', 'path style', 'orphaned', 'orphans', 'keep local'],
   },
   {
+    id: 'warnings',
+    label: 'Warnings in game',
+    icon: 'broadcast',
+    blurb: 'What players see before a restart or stop',
+    keywords: ['restart message', 'stop message', 'countdown', 'warning', 'warn players', 'tellraw', 'say', 'announcement', 'broadcast', 'before a restart', 'before a stop'],
+  },
+  {
     id: 'files',
     label: 'Secret files',
     icon: 'lock',

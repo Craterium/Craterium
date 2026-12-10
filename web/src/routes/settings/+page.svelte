@@ -10,6 +10,7 @@
   import PhpMyAdminCard from '#lib/components/PhpMyAdminCard.svelte';
   import OrphansCard from '#lib/components/OrphansCard.svelte';
   import SecretFilesCard from '#lib/components/SecretFilesCard.svelte';
+  import WarnSettingsCard from '#lib/components/WarnSettingsCard.svelte';
   import SsoSettings from '#lib/components/settings/SsoSettings.svelte';
   import { SETTINGS_SECTIONS, searchSections, sectionFromHash } from '#lib/settingsSections.ts';
 
@@ -313,6 +314,8 @@
         </form>
         <OrphansCard />
       {/if}
+      {:else if section === 'warnings'}
+        <WarnSettingsCard />
       {:else if section === 'files'}
         <SecretFilesCard />
       {/if}
