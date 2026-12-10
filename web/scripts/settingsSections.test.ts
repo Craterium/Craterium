@@ -16,6 +16,8 @@ test('finds sections by field names and keywords', () => {
   assert.equal(ids('Discord')[0], 'notifications');
   assert.equal(ids('geyser')[0], 'bedrock');
   assert.equal(ids('gdpr')[0], 'privacy');
+  assert.equal(ids('restart message')[0], 'warnings');
+  assert.equal(ids('countdown')[0], 'warnings');
   assert.deepEqual(ids('nothing like this'), []);
 });
 

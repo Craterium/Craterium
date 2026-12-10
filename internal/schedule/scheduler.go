@@ -1,10 +1,11 @@
 // Package schedule runs timed tasks per server: backups, restarts (with an
-// optional in-game countdown) and console commands, on cron expressions in the
+// optional in-game countdown, internal/countdown) and console commands, on cron expressions in the
 // panel's schedule time zone. One loop serves every schedule; the next run of
 // each is stored, so a restarted panel knows what it missed.
 package schedule
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	_ "time/tzdata" // time zones on hosts without zoneinfo (Windows, slim containers)
 
 	"github.com/Craterium/Craterium/internal/backup"
+	"github.com/Craterium/Craterium/internal/countdown"
 	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/serverrt"
@@ -27,6 +29,7 @@ import (
 type Runtime interface {
 	Status(id string) (serverrt.State, time.Time)
 	Command(id, line string) error
+	CommandEcho(id, line, echo string) error
 	CanCommand(id string) bool
 	Note(id, format string, a ...any)
 	Stop(id string) error
@@ -38,7 +41,7 @@ type Runtime interface {
 type Nodes func(nodeID string) Runtime
 
 // MaxWarnSeconds bounds the restart countdown.
-const MaxWarnSeconds = 30 * 60
+const MaxWarnSeconds = countdown.MaxSeconds
 
 // ErrRunning is returned by RunNow while the schedule is already running.
 var ErrRunning = errors.New("this schedule is running right now")
@@ -67,6 +70,10 @@ type Scheduler struct {
 	// CanStart refuses a scheduled restart before the server is stopped (its
 	// disk quota); nil allows all.
 	CanStart func(ctx context.Context, v *store.Server) error
+	// Countdown warns players before a scheduled restart (shared with the
+	// power buttons, so one countdown runs per server); nil: the scheduler
+	// makes its own.
+	Countdown *countdown.Service
 }
 
 // New creates a scheduler for the servers of every node.
@@ -381,9 +388,6 @@ func Commands(payload string) []string {
 	return out
 }
 
-// countdown marks, in seconds before the restart
-var countdown = []int{1800, 900, 600, 300, 120, 60, 30, 10, 5, 4, 3, 2, 1}
-
 func (s *Scheduler) restart(ctx context.Context, rt Runtime, srv *store.Server, v *store.Schedule) (string, error) {
 	if st, _ := rt.Status(srv.ID); st != serverrt.StateRunning {
 		return store.RunSkipped, errNotRunning
@@ -397,73 +401,36 @@ func (s *Scheduler) restart(ctx context.Context, rt Runtime, srv *store.Server, 
 	if st, _ := rt.Status(srv.ID); st != serverrt.StateRunning {
 		return store.RunSkipped, errNotRunning
 	}
-	if v.Name != "" {
+	by := v.Name
+	if by != "" {
 		rt.Note(srv.ID, "Scheduled restart (%s).", v.Name)
 	} else {
+		by = "a schedule"
 		rt.Note(srv.ID, "Scheduled restart.")
 	}
-	if warn := min(v.WarnSeconds, MaxWarnSeconds); warn > 0 && srv.Kind != "proxy" && rt.CanCommand(srv.ID) {
-		left := warn
-		marks := []int{warn}
-		for _, m := range countdown {
-			if m < warn {
-				marks = append(marks, m)
-			}
-		}
-		for _, m := range marks {
-			if err := sleep(ctx, time.Duration(left-m)*s.tick); err != nil {
-				return store.RunFailed, err
-			}
-			left = m
-			if err := rt.Command(srv.ID, "say "+RestartMessage(m)); err != nil {
-				break // stopped in the meantime; the state check below decides
-			}
-		}
-		if err := sleep(ctx, time.Duration(left)*s.tick); err != nil {
-			return store.RunFailed, err
-		}
-	}
-	if st, _ := rt.Status(srv.ID); st != serverrt.StateRunning {
-		return store.RunSkipped, errors.New("the server stopped during the countdown")
-	}
-	s.bk.SetStep(srv.ID, "stopping")
-	if err := rt.Stop(srv.ID); err != nil && !errors.Is(err, serverrt.ErrNotRunning) {
-		return store.RunFailed, err
-	}
-	if !rt.WaitStopped(srv.ID, s.stopTimeout) {
-		return store.RunFailed, fmt.Errorf("the server did not stop within %s", s.stopTimeout)
-	}
-	s.bk.SetStep(srv.ID, "starting")
-	fresh, err := s.st.Server(ctx, srv.ID) // settings may have changed meanwhile
-	if err != nil {
-		return store.RunFailed, err
-	}
-	return result(rt.Start(fresh.Spec()))
-}
-
-// RestartMessage is the in-game warning m seconds before a restart.
-func RestartMessage(m int) string {
+	res := s.countdown().Run(ctx, countdown.Request{Server: srv, Runtime: rt, Action: countdown.Restart,
+		Seconds: min(v.WarnSeconds, MaxWarnSeconds), Source: countdown.SourceSchedule, By: by})
 	switch {
-	case m >= 120 && m%60 == 0:
-		return fmt.Sprintf("Server restarts in %d minutes.", m/60)
-	case m == 60:
-		return "Server restarts in 1 minute."
-	case m == 1:
-		return "Server restarts in 1 second."
+	case errors.Is(res.Err, countdown.ErrCanceled):
+		if ctx.Err() != nil {
+			return store.RunFailed, ctx.Err()
+		}
+		return store.RunSkipped, fmt.Errorf("canceled during the countdown by %s", cmp.Or(res.By, "a user"))
+	case errors.Is(res.Err, countdown.ErrStopped):
+		return store.RunSkipped, res.Err
+	case res.Err != nil:
+		return store.RunFailed, res.Err
 	}
-	return fmt.Sprintf("Server restarts in %d seconds.", m)
+	return store.RunOK, nil
 }
 
-func sleep(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
-		return nil
+// countdown is the shared countdown service, or one of the scheduler's own.
+func (s *Scheduler) countdown() *countdown.Service {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Countdown == nil {
+		s.Countdown = countdown.New(s.st, s.bk, s.log)
+		s.Countdown.SetTick(s.tick, s.stopTimeout)
 	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
+	return s.Countdown
 }

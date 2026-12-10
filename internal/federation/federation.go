@@ -197,6 +197,7 @@ var surface = []route{
 	{"GET", "logs"},
 	{"POST", "command"},
 	{"POST", "power"},
+	{"DELETE", "countdown"}, // cancel a warning before a restart or stop (power right)
 	{"GET", "metrics"},
 	{"GET", "disk"},
 	{"GET", "tick"},

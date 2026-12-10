@@ -23,6 +23,7 @@ import (
 	"github.com/Craterium/Craterium/internal/agentlink"
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/countdown"
 	"github.com/Craterium/Craterium/internal/crashwatch"
 	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/httpapi"
@@ -277,6 +278,14 @@ func run() error {
 	}, bk, log)
 	sched.Notify = bus
 	sched.CanStart = dq.CheckStart
+	// warnings in game before restarts and stops, from the panel and from
+	// schedules alike (one countdown per server)
+	cd := countdown.New(st, bk, log.With("component", "countdown"))
+	cd.Online = srv.OnlineCount
+	cd.CanStart = dq.CheckStart
+	sched.Countdown = cd
+	srv.SetCountdown(cd)
+	crashes.SetKeepDown(cd.StopPending)
 	sched.Start(ctx)
 	srv.SetBackups(bk, sched)
 	// retention of personal data, player data export and erasure

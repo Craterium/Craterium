@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Craterium/Craterium/internal/countdown"
 	"github.com/Craterium/Craterium/internal/crashwatch"
 	"github.com/Craterium/Craterium/internal/gameproxy/limbo"
 	"github.com/Craterium/Craterium/internal/nodes"
@@ -84,6 +85,13 @@ type serverView struct {
 	// none); LastCrash names the latest crash the panel analysed (crash.go).
 	AutoRestart *crashwatch.Status `json:"auto_restart"`
 	LastCrash   *crashwatch.Brief  `json:"last_crash"`
+	// Countdown is a restart or stop that warns players first (nil: none;
+	// see countdown.go). Always present, so a panel that shows this server
+	// through a share can tell that the owner knows warnings.
+	Countdown *countdown.Status `json:"countdown"`
+	// Notice explains an answer to a power request that did something else
+	// than asked (a warning skipped because nobody was online).
+	Notice string `json:"notice,omitempty"`
 }
 
 // viewServerFor is viewServer with the signed-in user's rights.
@@ -106,7 +114,8 @@ func (s *Server) defaultServer() string {
 
 func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView {
 	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID), DefaultServer: s.defaultServer() == v.ID,
-		Disk: s.quota.Status(v), AutoRestart: s.crash.Status(v.ID), LastCrash: s.crash.Brief(v.ID)}
+		Disk: s.quota.Status(v), AutoRestart: s.crash.Status(v.ID), LastCrash: s.crash.Brief(v.ID),
+		Countdown: s.cd.Status(v.ID)}
 	if v.CopyOf != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		if src, err := s.store.Server(ctx, v.CopyOf); err == nil {
@@ -801,8 +810,15 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Action string `json:"action"`
+		// WarnSeconds: warn players in game this long before a restart or
+		// stop (0 = now); see countdown.go.
+		WarnSeconds int `json:"warn_seconds"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if msg := checkWarn(in.Action, in.WarnSeconds); msg != "" {
+		problem(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
 	if in.Action == "start" || in.Action == "restart" {
@@ -810,14 +826,25 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	u := userFrom(r)
+	out := s.powerWarn(context.WithoutCancel(r.Context()), u, rt, v, in.Action, in.WarnSeconds, "")
+	if out.status != 0 {
+		problem(w, out.status, out.problem)
+		return
+	}
+	if out.started || out.hurried {
+		// the countdown does it (and audits it) when its time comes
+		writeJSON(w, http.StatusOK, s.viewServerFor(r, v, s.nodeNames(r.Context())))
+		return
+	}
 	var err error
 	switch in.Action {
 	case "start":
 		err = rt.Start(v.Spec())
 	case "stop":
 		// Stop on a crashed server waiting for its automatic restart keeps it down
-		if st, _ := rt.Status(v.ID); (st == serverrt.StateCrashed || st == serverrt.StateStopped) && s.crash.Cancel(v.ID, userFrom(r).Username) {
-			s.store.Audit(r.Context(), userFrom(r).ID, "server.restart_canceled", v.ID, "")
+		if st, _ := rt.Status(v.ID); (st == serverrt.StateCrashed || st == serverrt.StateStopped) && s.crash.Cancel(v.ID, u.Username) {
+			s.store.Audit(r.Context(), u.ID, "server.restart_canceled", v.ID, "")
 			writeJSON(w, http.StatusOK, s.viewServerFor(r, v, s.nodeNames(r.Context())))
 			return
 		}
@@ -825,6 +852,10 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	case "restart":
 		err = rt.Restart(v.Spec())
 	case "kill":
+		// a kill ends a countdown too: there is nothing left to warn about
+		if s.cd.Cancel(v.ID, actorName(u)) {
+			s.store.Audit(r.Context(), u.ID, "server.countdown_canceled", v.ID, "kill")
+		}
 		err = rt.Kill(v.ID)
 	default:
 		problem(w, http.StatusUnprocessableEntity, "Action must be start, stop, restart or kill.")
@@ -837,8 +868,10 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	if in.Action == "start" || in.Action == "restart" {
 		s.crash.Reset(v.ID) // a start by a user: the crash count starts over
 	}
-	s.store.Audit(r.Context(), userFrom(r).ID, "server."+in.Action, v.ID, "")
-	writeJSON(w, http.StatusOK, s.viewServerFor(r, v, s.nodeNames(r.Context())))
+	s.store.Audit(r.Context(), u.ID, "server."+in.Action, v.ID, "")
+	sv := s.viewServerFor(r, v, s.nodeNames(r.Context()))
+	sv.Notice = out.notice
+	writeJSON(w, http.StatusOK, sv)
 }
 
 func (s *Server) reinstallServer(w http.ResponseWriter, r *http.Request) {

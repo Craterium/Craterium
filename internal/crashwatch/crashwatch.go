@@ -130,6 +130,10 @@ type Watch struct {
 	Backoff  []time.Duration
 	// Retry is how often a waiting restart looks again (default 15 s).
 	Retry time.Duration
+	// KeepDown reports a server someone was stopping with a warning
+	// (internal/countdown): a crash during that countdown is not restarted.
+	// nil: none.
+	KeepDown func(id string) bool
 
 	now     func() time.Time
 	after   func(d time.Duration, f func()) *time.Timer
@@ -178,6 +182,13 @@ func (w *Watch) SetBackoff(d ...time.Duration) {
 func (w *Watch) SetCanStart(f func(ctx context.Context, v *store.Server) error) {
 	w.mu.Lock()
 	w.CanStart = f
+	w.mu.Unlock()
+}
+
+// SetKeepDown sets KeepDown once the watch may already be running.
+func (w *Watch) SetKeepDown(f func(id string) bool) {
+	w.mu.Lock()
+	w.KeepDown = f
 	w.mu.Unlock()
 }
 
@@ -422,6 +433,13 @@ func (w *Watch) handle(ev notify.Event, prev, state string) {
 func (w *Watch) decide(v *store.Server, rt Runtime, an *Analysis) string {
 	if !v.CrashRestart {
 		return ""
+	}
+	w.mu.Lock()
+	keepDown := w.KeepDown
+	w.mu.Unlock()
+	if keepDown != nil && keepDown(v.ID) {
+		rt.Note(v.ID, "Not restarting after the crash: the server was being stopped.")
+		return "Not restarted: it was being stopped."
 	}
 	maxN, window := limits(v)
 	now := w.now()

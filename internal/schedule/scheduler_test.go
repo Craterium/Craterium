@@ -46,6 +46,7 @@ func (f *fakeRT) Command(_ string, line string) error {
 	f.cmds = append(f.cmds, line)
 	return nil
 }
+func (f *fakeRT) CommandEcho(id, line, _ string) error   { return f.Command(id, line) }
 func (f *fakeRT) CanCommand(string) bool                 { return true }
 func (f *fakeRT) Note(string, string, ...any)            {}
 func (f *fakeRT) WaitStopped(string, time.Duration) bool { return true }
@@ -190,6 +191,7 @@ func TestCommandAndRestartSkipStoppedServer(t *testing.T) {
 
 func TestRestartWithCountdown(t *testing.T) {
 	e := newEnv(t)
+	e.st.SetServerSoftware(context.Background(), e.srv.ID, "paper", "server", "1.12.2", "")
 	e.rt.state = serverrt.StateRunning
 	v := e.add(t, &store.Schedule{Kind: store.ScheduleRestart, Cron: "0 5 * * *", WarnSeconds: 65})
 	if err := e.s.RunNow(v); err != nil {
@@ -199,6 +201,7 @@ func TestRestartWithCountdown(t *testing.T) {
 	if got := e.get(t, v.ID); got.LastStatus != store.RunOK {
 		t.Fatalf("restart: %+v", got)
 	}
+	// an old server: plain say at every mark
 	want := []string{"say Server restarts in 65 seconds.", "say Server restarts in 1 minute.", "say Server restarts in 30 seconds.",
 		"say Server restarts in 10 seconds.", "say Server restarts in 5 seconds.", "say Server restarts in 4 seconds.",
 		"say Server restarts in 3 seconds.", "say Server restarts in 2 seconds.", "say Server restarts in 1 second."}
@@ -270,5 +273,30 @@ func TestOfflineNodeFailsClearly(t *testing.T) {
 	e.s.Wait()
 	if got := e.get(t, ok.ID); got.LastStatus != store.RunOK {
 		t.Errorf("server on the local node: %s %q", got.LastStatus, got.LastError)
+	}
+}
+
+func TestScheduledRestartUsesTellrawAndSkipsEmpty(t *testing.T) {
+	e := newEnv(t)
+	e.rt.state = serverrt.StateRunning
+	v := e.add(t, &store.Schedule{Kind: store.ScheduleRestart, Cron: "0 5 * * *", WarnSeconds: 12})
+	e.s.RunNow(v)
+	e.s.Wait()
+	if got := e.get(t, v.ID); got.LastStatus != store.RunOK {
+		t.Fatalf("restart: %+v", got)
+	}
+	if len(e.rt.cmds) != 12 || e.rt.cmds[0] != `tellraw @a {"text":"Server restarts in 12 seconds.","color":"gold"}` ||
+		!strings.HasPrefix(e.rt.cmds[len(e.rt.cmds)-1], "title @a actionbar ") {
+		t.Errorf("commands %q", e.rt.cmds)
+	}
+
+	// nobody online: restarted at once, without warnings
+	e.rt.cmds = nil
+	e.s.countdown().Online = func(context.Context, *store.Server) (int, bool, bool) { return 0, true, true }
+	v = e.add(t, &store.Schedule{Kind: store.ScheduleRestart, Cron: "0 6 * * *", WarnSeconds: 600})
+	e.s.RunNow(v)
+	e.s.Wait()
+	if got := e.get(t, v.ID); got.LastStatus != store.RunOK || len(e.rt.cmds) != 0 || e.rt.starts != 2 {
+		t.Errorf("empty server: %+v %q starts %d", got, e.rt.cmds, e.rt.starts)
 	}
 }

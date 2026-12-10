@@ -537,3 +537,26 @@ func TestNilWatch(t *testing.T) {
 		t.Error("nil watch")
 	}
 }
+
+func TestKeepDownWhileStoppingWithWarning(t *testing.T) {
+	h := newHarness(t)
+	h.run()
+	h.events()
+	stopping := true
+	h.w.KeepDown = func(id string) bool { return id == "s1" && stopping }
+	h.state(serverrt.StateCrashed)
+	if st := h.w.Status("s1"); st != nil || len(h.timer) != 0 {
+		t.Fatalf("restart planned while a stop counted down: %+v", st)
+	}
+	evs := h.events()
+	if len(evs) != 1 || !strings.Contains(evs[0].Message, "Not restarted: it was being stopped.") {
+		t.Errorf("events %+v", evs)
+	}
+	// without a stop pending the next crash restarts as usual
+	stopping = false
+	h.run()
+	h.state(serverrt.StateCrashed)
+	if st := h.w.Status("s1"); st == nil || st.State != "scheduled" {
+		t.Errorf("status %+v", st)
+	}
+}

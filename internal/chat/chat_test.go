@@ -246,3 +246,27 @@ func TestTellrawEscaping(t *testing.T) {
 		t.Errorf("exact: %s", cmd)
 	}
 }
+
+func TestBroadcast(t *testing.T) {
+	got, err := Broadcast(`Restart in 5 minutes: "save" <now> \o/`, "gold", false)
+	if err != nil || got != `tellraw @a {"text":"Restart in 5 minutes: \"save\" <now> \\o/","color":"gold"}` {
+		t.Errorf("tellraw %q %v", got, err)
+	}
+	if got, _ := Broadcast("Restart in 3 seconds.", "red", true); got != `title @a actionbar {"text":"Restart in 3 seconds.","color":"red"}` {
+		t.Errorf("actionbar %q", got)
+	}
+	for _, bad := range []string{"§4red", "two\nlines", "a\u2028b", ""} {
+		if _, err := Broadcast(bad, "gold", false); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+		if _, err := Say(bad); err == nil {
+			t.Errorf("say %q accepted", bad)
+		}
+	}
+	if _, err := Broadcast("x", "obfuscated", false); err == nil {
+		t.Error("unknown color accepted")
+	}
+	if got, _ := Say("  Restart in 1 minute. "); got != "say Restart in 1 minute." {
+		t.Errorf("say %q", got)
+	}
+}

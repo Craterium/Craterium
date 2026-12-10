@@ -43,6 +43,7 @@
   import CrashRestart from '#lib/components/CrashRestart.svelte';
   import CrashCard from '#lib/components/CrashCard.svelte';
   import RestartChip from '#lib/components/RestartChip.svelte';
+  import CountdownChip from '#lib/components/CountdownChip.svelte';
   import { usageLabel } from '#lib/quota.ts';
   import { has } from '#lib/access.ts';
   import ServerNotices from '#lib/components/ServerNotices.svelte';
@@ -59,6 +60,8 @@
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
+  // what a power request did instead of what was asked (PowerButtons)
+  let notice = $state('');
   type Tab = 'console' | 'chat' | 'players' | 'files' | 'sftp' | 'worlds' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'activity' | 'settings';
   let tab = $state<Tab>('console');
   // uploads keep going in other tabs; the Files tab shows how many are left
@@ -286,6 +289,7 @@
           <span class="job" aria-live="polite"><ProgressRing progress={job.progress} label={job.label} /> {job.label}{job.progress && percentText(job.progress) ? ` · ${percentText(job.progress)}` : ''}</span>
         {/if}
         <RestartChip {server} onchange={(s) => (server = s)} onerror={(m) => (error = m)} />
+        <CountdownChip {server} onchange={(s) => (server = s)} onerror={(m) => (error = m)} />
         <span>{server.software} {server.mc_version}{server.build ? ` · build ${server.build}` : ''}</span>
         {#if server.started_at}<span>· up since {ago(server.started_at)}</span>{/if}
         {#if server.players >= 0 && isUp(server.state)}<span>·</span> <Players players={server.players} max={server.max_players} />{/if}
@@ -298,10 +302,11 @@
         {/if}
       </p>
     </div>
-    <PowerButtons {server} onchange={(s) => (server = s)} onerror={(m) => (error = m)} />
+    <PowerButtons {server} onchange={(s) => ((server = s), (error = ''), (notice = ''))} onerror={(m) => (error = m)} onnotice={(m) => (notice = m)} />
   </div>
 
   {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
+  {#if notice}<p class="note" role="status"><Icon name="info" /> <span>{notice}</span></p>{/if}
   {#if shared && shared.status !== 'ok'}
     <p class={shared.status === 'unreachable' || shared.status === 'paused' ? 'note' : 'error'} role="status">
       <Icon name={shared.status === 'unreachable' ? 'wifi' : 'alert'} size={24} />

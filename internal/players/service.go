@@ -368,8 +368,11 @@ type OnlineList struct {
 	Source  string         `json:"source"`
 	Players []OnlinePlayer `json:"players"`
 	Max     int            `json:"max,omitempty"`
-	Note    string         `json:"note,omitempty"`
-	At      time.Time      `json:"at"`
+	// Count is how many the server said are online (names it lists may be
+	// dropped when they are not valid names).
+	Count int       `json:"count"`
+	Note  string    `json:"note,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 // Online lists who is online on v.
@@ -402,6 +405,7 @@ func (s *Service) Online(ctx context.Context, v *store.Server) (OnlineList, erro
 			}
 			out.Players = append(out.Players, op)
 		}
+		out.Count = len(out.Players)
 		return out, nil
 	}
 	if v.Kind == "proxy" {
@@ -453,7 +457,7 @@ func (s *Service) consoleList(ctx context.Context, rt Runtime, v *store.Server) 
 				continue
 			}
 			found = true
-			res.Max = r.Max
+			res.Max, res.Count = r.Max, r.Count
 			names := r.Names
 			if r.NeedNames && i+1 < len(lines) {
 				names = ParseNames(lines[i+1])

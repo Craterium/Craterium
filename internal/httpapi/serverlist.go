@@ -54,8 +54,14 @@ func (s *Server) bulkServers(w http.ResponseWriter, r *http.Request) {
 		Action   string   `json:"action"` // start, stop, restart, command, category
 		Command  string   `json:"command"`
 		Category string   `json:"category"`
+		// WarnSeconds: restart and stop warn players first (countdown.go)
+		WarnSeconds int `json:"warn_seconds"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if msg := checkWarn(in.Action, in.WarnSeconds); msg != "" {
+		problem(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
 	if len(in.IDs) == 0 || len(in.IDs) > maxBulkServers {
@@ -126,7 +132,7 @@ func (s *Server) bulkServers(w http.ResponseWriter, r *http.Request) {
 			// the request may end before every node answered; the work goes on
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 			defer cancel()
-			if msg := s.bulkOne(ctx, u, v, in.Action, in.Command, in.Category); msg != "" {
+			if msg := s.bulkOne(ctx, u, v, in.Action, in.Command, in.Category, in.WarnSeconds); msg != "" {
 				res.Error = msg
 				return
 			}
@@ -141,7 +147,7 @@ func (s *Server) bulkServers(w http.ResponseWriter, r *http.Request) {
 }
 
 // bulkOne runs one action on one server and returns "" or a message for the user.
-func (s *Server) bulkOne(ctx context.Context, u *store.User, v *store.Server, action, command, category string) string {
+func (s *Server) bulkOne(ctx context.Context, u *store.User, v *store.Server, action, command, category string, warn int) string {
 	if action == "category" {
 		if v.Category == category {
 			return ""
@@ -162,6 +168,15 @@ func (s *Server) bulkOne(ctx context.Context, u *store.User, v *store.Server, ac
 		if err := s.quota.CheckStart(ctx, v); err != nil {
 			return capitalize(err.Error()) + "."
 		}
+		if action == "restart" {
+			out := s.powerWarn(context.WithoutCancel(ctx), u, rt, v, action, warn, "bulk")
+			if out.status != 0 {
+				return out.problem
+			}
+			if out.started || out.hurried {
+				return ""
+			}
+		}
 		if action == "start" {
 			if st, _ := rt.Status(v.ID); st == serverrt.StateRunning || st == serverrt.StateStarting {
 				return "" // already up: nothing to do
@@ -171,6 +186,13 @@ func (s *Server) bulkOne(ctx context.Context, u *store.User, v *store.Server, ac
 			err = rt.Restart(v.Spec())
 		}
 	case "stop":
+		out := s.powerWarn(context.WithoutCancel(ctx), u, rt, v, action, warn, "bulk")
+		if out.status != 0 {
+			return out.problem
+		}
+		if out.started || out.hurried {
+			return ""
+		}
 		if st, _ := rt.Status(v.ID); st != serverrt.StateRunning && st != serverrt.StateStarting {
 			return "" // already down
 		}
