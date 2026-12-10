@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Transfer kinds and states (migration 00036).
+// Transfer kinds and states (migration 00037).
 const (
 	TransferClone   = "clone"
 	TransferRefresh = "refresh"
