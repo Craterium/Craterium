@@ -109,6 +109,15 @@ Decisions in docs/decisions.md ("Warnings before restarts and stops"). Tested wi
 - On a phone the server list hides the state column, so its countdown note does not show there; the server page does.
 - Schedules have no "stop" kind; if one is added it should call `countdown.Run` with `countdown.Stop`.
 
+## Player profile: done 2026-12-10
+
+`/players/<name>`, see docs/decisions.md ("Player profile"). Tested with Go tests (aggregation across servers, renamed player via UUID and Mojang, Bedrock prefix matching, restricted user and hidden players, a failing and a hanging server with the concurrency bound, API rights for admin, viewer, restricted operator; sessions retention, export, erase; the proxy's session hook) and in a browser on a seeded panel (desktop and phone width, an action, the Players tab link, Privacy prefill). Open:
+
+- **Sessions are not checked with real clients** through the proxy; only the hook's unit test and seeded rows.
+- **IP bans cannot be tied to a player** (no player link on hash bans, nothing creates them). If wanted: a "ban this player's IP" action for online players that stores the hash with the player's UUID, then the profile can list it.
+- Online now needs the built-in proxy; with it off the profile does not ask each console for "list".
+- The profile has no cache: each load reads four files per visible server (bounded, rate-limited). A short per-server cache would help panels with hundreds of servers.
+
 ## In progress: built-in proxy (started 2026-11-24)
 
 Decisions are in docs/decisions.md ("Networking"). Done and pushed:

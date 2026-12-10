@@ -141,6 +141,10 @@ type Proxy struct {
 	// OnPlayer is told when a login is forwarded to a server and when that
 	// connection ends (notifications). It must not block. Set before Serve.
 	OnPlayer func(serverID, name string, joined bool)
+	// OnSession is told when a forwarded login that lasted at least as long
+	// as a known player's (knownAfter) ends: the player profile's sessions.
+	// It must not block. Set before Serve.
+	OnSession func(serverID string, who LoginStart, start, end time.Time)
 	// Guard is the bot protection (guard.go): rate limits and "under attack"
 	// mode. Always set; configure it before Serve.
 	Guard *Guard
@@ -790,8 +794,8 @@ func LimboUnsupported(software string) bool {
 const MinTransferProtocol = 766
 
 // watchSession records the player as known once the connection has lasted
-// knownAfter, and counts a session that ends within shortSession as
-// suspicious. Call the returned func when the connection ends.
+// knownAfter, counts a session that ends within shortSession as suspicious,
+// and hands a session of knownAfter or longer to OnSession when it ends. Call the returned func when the connection ends.
 func (p *Proxy) watchSession(serverID string, who LoginStart) func() {
 	start := p.now()
 	timer := time.AfterFunc(p.knownAfter, func() {
@@ -801,8 +805,12 @@ func (p *Proxy) watchSession(serverID string, who LoginStart) func() {
 	})
 	return func() {
 		timer.Stop()
-		if p.now().Sub(start) < shortSession {
+		end := p.now()
+		if end.Sub(start) < shortSession {
 			p.Guard.Suspicious()
+		}
+		if p.OnSession != nil && end.Sub(start) >= p.knownAfter {
+			p.OnSession(serverID, who, start, end)
 		}
 	}
 }

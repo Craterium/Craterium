@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
   import { get, post, put, message, type Server } from '#lib/api.ts';
   import { bytes } from '#lib/format.ts';
   import Icon from '#lib/components/Icon.svelte';
@@ -10,6 +11,7 @@
     audit_days: number;
     log_days: number;
     known_player_days: number;
+    session_days: number;
   }
   interface Entry {
     name: string;
@@ -58,7 +60,7 @@
   let eraseBans = $state(false);
   let eraseLogs = $state(true);
   let erased = $state<EraseResult[] | null>(null);
-  let erasedKnown = $state<{ n: number; error: string } | null>(null);
+  let erasedKnown = $state<{ n: number; sessions: number; error: string } | null>(null);
   let confirm = $state('');
 
   const changed = $derived(!!set && !!saved && JSON.stringify(set) !== JSON.stringify(saved));
@@ -67,6 +69,12 @@
   const label = $derived(report ? report.player.names[0] || report.player.uuids[0] : '');
 
   onMount(async () => {
+    // from a player profile: /privacy?player=<name or UUID>
+    const q = page.url.searchParams.get('player');
+    if (q) {
+      player = q;
+      find();
+    }
     try {
       [set, servers] = await Promise.all([get<Settings>('/settings/privacy'), get<Server[]>('/servers')]);
       saved = { ...set };
@@ -93,9 +101,9 @@
     error = '';
     purgeNote = '';
     try {
-      const r = await post<{ signins: number; audit: number; log_files: number; known_players: number; skipped: string[] }>('/settings/privacy/purge');
+      const r = await post<{ signins: number; audit: number; log_files: number; known_players: number; sessions: number; skipped: string[] }>('/settings/privacy/purge');
       purgeNote =
-        `Removed ${r.signins} sign-in ${r.signins === 1 ? 'entry' : 'entries'}, ${r.audit} other log ${r.audit === 1 ? 'entry' : 'entries'}, ${r.log_files} log ${r.log_files === 1 ? 'file' : 'files'} and ${r.known_players} known ${r.known_players === 1 ? 'player' : 'players'}.` +
+        `Removed ${r.signins} sign-in ${r.signins === 1 ? 'entry' : 'entries'}, ${r.audit} other log ${r.audit === 1 ? 'entry' : 'entries'}, ${r.log_files} log ${r.log_files === 1 ? 'file' : 'files'}, ${r.known_players} known ${r.known_players === 1 ? 'player' : 'players'} and ${r.sessions} play ${r.sessions === 1 ? 'session' : 'sessions'}.` +
         (r.skipped.length ? ` Could not check: ${r.skipped.join(', ')}.` : '');
     } catch (e) {
       error = message(e);
@@ -128,14 +136,14 @@
     busy = true;
     playerError = '';
     try {
-      const r = await post<{ servers: EraseResult[]; known_players: number; known_players_error: string }>('/privacy/players/erase', {
+      const r = await post<{ servers: EraseResult[]; known_players: number; sessions: number; known_players_error: string }>('/privacy/players/erase', {
         player: player.trim(),
         servers: picked,
         bans: eraseBans,
         logs: eraseLogs,
       });
       erased = r.servers;
-      erasedKnown = { n: r.known_players, error: r.known_players_error };
+      erasedKnown = { n: r.known_players, sessions: r.sessions, error: r.known_players_error };
       eraseOpen = false;
       const again = await post<Report>('/privacy/players/find', { player: player.trim(), servers: picked });
       report = again;
@@ -194,6 +202,11 @@
         <span>Known players (days)</span>
         <input type="number" min="0" max="3650" bind:value={set.known_player_days} />
         <span class="hint">Name, UUID and join times the proxy keeps, so "under attack" mode can let them in. Counted from the last join.</span>
+      </label>
+      <label class="field">
+        <span>Play sessions (days)</span>
+        <input type="number" min="0" max="3650" bind:value={set.session_days} />
+        <span class="hint">When each player was on which server, as the proxy saw it; shown on the player profile.</span>
       </label>
     </form>
     <div class="row">
@@ -292,7 +305,7 @@
           <li>
             <strong>Proxy:</strong>
             {#if erasedKnown.error}<span class="error-text">{erasedKnown.error}</span>
-            {:else}{erasedKnown.n} known player {erasedKnown.n === 1 ? 'record' : 'records'} (all servers){/if}
+            {:else}{erasedKnown.n} known player {erasedKnown.n === 1 ? 'record' : 'records'} and {erasedKnown.sessions} play {erasedKnown.sessions === 1 ? 'session' : 'sessions'} (all servers){/if}
           </li>
         {/if}
       </ul>

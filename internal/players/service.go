@@ -291,38 +291,8 @@ func (s *Service) Overview(ctx context.Context, v *store.Server, withIPs bool) (
 	problem := func(file string, err error) {
 		o.Problems = append(o.Problems, file+": "+fileops.Classify(err).Message)
 	}
+	o.Whitelist, o.Ops, o.Bans = readLists(ctx, rt, v.ID, expiry, problem)
 
-	if f, err := readFile(ctx, rt, v.ID, FileWhitelist); err != nil {
-		problem(FileWhitelist, err)
-	} else if list, err := ParseList[WhitelistEntry](f.content); err != nil {
-		problem(FileWhitelist, err)
-	} else {
-		for _, e := range list {
-			o.Whitelist = append(o.Whitelist, Player{Name: e.Name, UUID: e.UUID})
-		}
-	}
-	if f, err := readFile(ctx, rt, v.ID, FileOps); err != nil {
-		problem(FileOps, err)
-	} else if list, err := ParseList[OpEntry](f.content); err != nil {
-		problem(FileOps, err)
-	} else {
-		for _, e := range list {
-			o.Ops = append(o.Ops, Op{Player: Player{Name: e.Name, UUID: e.UUID}, Level: e.Level, BypassesPlayerLimit: e.BypassesPlayerLimit})
-		}
-	}
-	if f, err := readFile(ctx, rt, v.ID, FileBanned); err != nil {
-		problem(FileBanned, err)
-	} else if list, err := ParseList[BanEntry](f.content); err != nil {
-		problem(FileBanned, err)
-	} else {
-		for _, e := range list {
-			b := Ban{Player: Player{Name: e.Name, UUID: e.UUID}, Reason: e.Reason, Source: e.Source, Created: ParseBanTime(e.Created), Expires: ParseBanTime(e.Expires)}
-			if at, ok := expiry[[2]string{store.BanKindPlayer, strings.ToLower(e.Name)}]; ok && b.Expires == nil {
-				b.Expires, b.LiftedByPanel = &at, true
-			}
-			o.Bans = append(o.Bans, b)
-		}
-	}
 	if f, err := readFile(ctx, rt, v.ID, FileBannedIPs); err != nil {
 		problem(FileBannedIPs, err)
 	} else if list, err := ParseList[IPBanEntry](f.content); err != nil {
@@ -343,6 +313,44 @@ func (s *Service) Overview(ctx context.Context, v *store.Server, withIPs bool) (
 		}
 	}
 	return o, nil
+}
+
+// readLists reads the whitelist, operators and bans of server id; a file
+// that cannot be read goes to problem and its list stays empty.
+func readLists(ctx context.Context, rt Runtime, id string, expiry map[[2]string]time.Time, problem func(file string, err error)) (wl []Player, ops []Op, bans []Ban) {
+	wl, ops, bans = []Player{}, []Op{}, []Ban{}
+	if f, err := readFile(ctx, rt, id, FileWhitelist); err != nil {
+		problem(FileWhitelist, err)
+	} else if list, err := ParseList[WhitelistEntry](f.content); err != nil {
+		problem(FileWhitelist, err)
+	} else {
+		for _, e := range list {
+			wl = append(wl, Player{Name: e.Name, UUID: e.UUID})
+		}
+	}
+	if f, err := readFile(ctx, rt, id, FileOps); err != nil {
+		problem(FileOps, err)
+	} else if list, err := ParseList[OpEntry](f.content); err != nil {
+		problem(FileOps, err)
+	} else {
+		for _, e := range list {
+			ops = append(ops, Op{Player: Player{Name: e.Name, UUID: e.UUID}, Level: e.Level, BypassesPlayerLimit: e.BypassesPlayerLimit})
+		}
+	}
+	if f, err := readFile(ctx, rt, id, FileBanned); err != nil {
+		problem(FileBanned, err)
+	} else if list, err := ParseList[BanEntry](f.content); err != nil {
+		problem(FileBanned, err)
+	} else {
+		for _, e := range list {
+			b := Ban{Player: Player{Name: e.Name, UUID: e.UUID}, Reason: e.Reason, Source: e.Source, Created: ParseBanTime(e.Created), Expires: ParseBanTime(e.Expires)}
+			if at, ok := expiry[[2]string{store.BanKindPlayer, strings.ToLower(e.Name)}]; ok && b.Expires == nil {
+				b.Expires, b.LiftedByPanel = &at, true
+			}
+			bans = append(bans, b)
+		}
+	}
+	return wl, ops, bans
 }
 
 // ---- online list ----

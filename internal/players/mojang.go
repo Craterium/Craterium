@@ -13,8 +13,9 @@ import (
 )
 
 // MojangAPI looks up the UUID of an online-mode account. It runs on the panel
-// (never in the browser) and only when a stopped online-mode server's files
-// are edited: a running server looks names up itself.
+// (never in the browser) when a stopped online-mode server's files are edited
+// (a running server looks names up itself), and for a player profile of a
+// name no visible server knows.
 type MojangAPI struct {
 	// Base is the profile endpoint; tests point it at a fake.
 	Base   string
@@ -28,6 +29,13 @@ type mojangHit struct {
 	name, uuid string
 	at         time.Time
 }
+
+// mojangMissTTL: how long "no such account" is remembered; maxMojangCache
+// bounds the cache (it is cleared when full, like the skin heads').
+const (
+	mojangMissTTL  = 10 * time.Minute
+	maxMojangCache = 4096
+)
 
 // MojangTimeout bounds one lookup.
 const MojangTimeout = 6 * time.Second
@@ -50,8 +58,11 @@ func (m *MojangAPI) Lookup(ctx context.Context, name string) (string, string, er
 	}
 	key := strings.ToLower(name)
 	m.mu.Lock()
-	if h, ok := m.cache[key]; ok && time.Since(h.at) < time.Hour {
+	if h, ok := m.cache[key]; ok && (h.uuid != "" && time.Since(h.at) < time.Hour || h.uuid == "" && time.Since(h.at) < mojangMissTTL) {
 		m.mu.Unlock()
+		if h.uuid == "" {
+			return "", "", ErrUnknownPlayer
+		}
 		return h.name, h.uuid, nil
 	}
 	m.mu.Unlock()
@@ -73,6 +84,7 @@ func (m *MojangAPI) Lookup(ctx context.Context, name string) (string, string, er
 	defer res.Body.Close()
 	switch {
 	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusNoContent:
+		m.remember(key, mojangHit{at: time.Now()})
 		return "", "", ErrUnknownPlayer
 	case res.StatusCode == http.StatusTooManyRequests:
 		return "", "", errors.New("Mojang's API is rate limiting the panel; try again in a minute")
@@ -90,8 +102,16 @@ func (m *MojangAPI) Lookup(ctx context.Context, name string) (string, string, er
 	if uuid == "" || !ValidName(body.Name) {
 		return "", "", errors.New("Mojang's API sent an answer the panel cannot read")
 	}
-	m.mu.Lock()
-	m.cache[key] = mojangHit{name: body.Name, uuid: uuid, at: time.Now()}
-	m.mu.Unlock()
+	m.remember(key, mojangHit{name: body.Name, uuid: uuid, at: time.Now()})
 	return body.Name, uuid, nil
+}
+
+// remember caches a hit or a miss (empty uuid), within a bound.
+func (m *MojangAPI) remember(key string, h mojangHit) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.cache) >= maxMojangCache {
+		clear(m.cache)
+	}
+	m.cache[key] = h
 }

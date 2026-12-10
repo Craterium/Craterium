@@ -62,6 +62,7 @@
   const nav = [
     { href: '/', label: 'Dashboard', icon: 'home' },
     { href: '/servers', label: 'Servers', icon: 'server' },
+    { href: '/players', label: 'Players', icon: 'player' },
     { href: '/network', label: 'Network', icon: 'network' },
     { href: '/nodes', label: 'Nodes', icon: 'nodes' },
     { href: '/software', label: 'Software', icon: 'package' },
