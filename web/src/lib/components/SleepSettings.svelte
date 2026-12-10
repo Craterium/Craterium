@@ -2,6 +2,8 @@
   import { get, del, patch, message, ApiError, type Server, type WakeMode, type LimboWorld, type LimboStructure } from '#lib/api.ts';
   import { uploadFile } from '#lib/upload.ts';
   import Icon from '#lib/components/Icon.svelte';
+  import StructureGuide from '#lib/components/StructureGuide.svelte';
+  let guideOpen = $state(false);
   import Status from '#lib/components/Status.svelte';
   import MotdPreview from '#lib/components/MotdPreview.svelte';
 
@@ -214,6 +216,7 @@
             >A <code>.nbt</code> saved with a structure block, or a Sponge <code>.schem</code> (WorldEdit <code>//schem save</code>). Up to 48 blocks on each side and
             2 MB. Only blocks are shown: sign texts, chest contents and entities are left out, and blocks a player's version does not know become stone.</span
           >
+          <button type="button" class="btn btn--ghost btn--sm guide" onclick={() => (guideOpen = true)}><Icon name="help" /> How do I make one?</button>
           {#if uploadError}<p class="error small" role="alert"><Icon name="alert" /> {uploadError}</p>{/if}
         </div>
       {/if}
@@ -234,7 +237,12 @@
   </div>
 </form>
 
+<StructureGuide bind:open={guideOpen} />
+
 <style>
+  .guide {
+    justify-self: start;
+  }
   h2 {
     display: flex;
     align-items: center;
