@@ -231,6 +231,10 @@ export interface Server {
   disk_stop_minutes: number;
   /** the folder's usage as last measured (quota.ts) */
   disk: DiskStatus;
+  /** the server this one is a test copy of ("" = none; transfer.ts) */
+  copy_of: string;
+  /** that server's name; "" when it was deleted */
+  copy_of_name: string;
 }
 
 export type WakeMode = 'limbo' | 'hold' | 'kick';

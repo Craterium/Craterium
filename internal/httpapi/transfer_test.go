@@ -193,7 +193,11 @@ func (f *fakeNode) archives(id string) []string {
 	return m
 }
 
-type fakeLocal struct{ *fakeNode }
+// fakeLocal cannot be compared, like nodes.Local: comparing runtimes panics.
+type fakeLocal struct {
+	*fakeNode
+	_ [0]func()
+}
 
 func (f fakeLocal) BackupStore(ctx context.Context, id, file string, r io.Reader) (int64, string, error) {
 	return f.disk.BackupStore(ctx, id, file, r)
@@ -265,7 +269,7 @@ func newTransferPanel(t *testing.T) *transferPanel {
 	local := newFakeNode(t)
 	agent := &fakeAgent{fakeNode: newFakeNode(t), canReceive: true, registered: map[string]bool{}}
 	srv.localNode = ln.ID
-	srv.nodes = nodes.NewRegistry(ln.ID, fakeLocal{local}, func(id string) nodes.Runtime {
+	srv.nodes = nodes.NewRegistry(ln.ID, fakeLocal{fakeNode: local}, func(id string) nodes.Runtime {
 		if id == an.ID {
 			return agent
 		}

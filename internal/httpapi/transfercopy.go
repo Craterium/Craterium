@@ -84,9 +84,6 @@ type sentArchive struct {
 // srcRT into the backups folder of dstID on dstRT, checking both on arrival.
 // key names the S3 object of a relay.
 func (s *Server) sendArchive(ctx context.Context, srcRT nodes.Runtime, srcID, file string, size int64, sha string, dstRT nodes.Runtime, dstID, key string, report progress.Func) (*sentArchive, error) {
-	if srcRT == dstRT && srcID == dstID {
-		return &sentArchive{src: backupfs.Source{File: file, SHA256: sha}, cleanup: func(context.Context) {}}, nil
-	}
 	removeDst := func(ctx context.Context) { _ = dstRT.BackupRemove(ctx, dstID, file) }
 	if sn, ok := dstRT.(backup.StoreNode); ok {
 		r, _, err := srcRT.BackupOpen(ctx, srcID, file)
