@@ -352,3 +352,76 @@ func TestKnownPlayers(t *testing.T) {
 		t.Fatalf("left: %+v", rows)
 	}
 }
+
+func TestPlaySessions(t *testing.T) {
+	s, rt, _, _ := setup(t)
+	ctx := context.Background()
+	node, err := s.st.EnsureLocalNode(ctx, "local", []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vs []*store.Server
+	for i, name := range []string{"Survival", "Creative"} {
+		v := &store.Server{NodeID: node.ID, Name: name, Runtime: "native", Software: "paper", Kind: "server", MCVersion: "1.21.11", MemoryMB: 1024, Port: 30001 + i}
+		if err := s.st.CreateServer(ctx, v, ""); err != nil {
+			t.Fatal(err)
+		}
+		os.MkdirAll(filepath.Join(rt.dir, v.ID), 0o755)
+		vs = append(vs, v)
+	}
+	now := time.Now().Truncate(time.Second)
+	const bedrockUUID = "00000000-0000-0000-0009-01f4e1e5a1b2"
+	const javaBuilder = "77777777-7777-4777-8777-777777777777"
+	for _, p := range []store.PlayerSession{
+		{ServerID: vs[0].ID, Name: "Steve", UUID: steveUUID, Start: now.Add(-2 * time.Hour), End: now.Add(-time.Hour)},
+		{ServerID: vs[1].ID, Name: "Steve", UUID: steveUUID, Start: now.Add(-30 * time.Minute), End: now},
+		{ServerID: vs[0].ID, Name: "Steve", UUID: steveUUID, Start: now.Add(-100 * 24 * time.Hour), End: now.Add(-95 * 24 * time.Hour)}, // older than 90 days
+		{ServerID: vs[0].ID, Name: "Builder", UUID: bedrockUUID, Bedrock: true, Start: now.Add(-time.Hour), End: now},
+		{ServerID: vs[0].ID, Name: "Builder", UUID: javaBuilder, Start: now.Add(-time.Hour), End: now},
+	} {
+		if err := s.st.AddPlayerSession(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// retention: 90 days after the end by default
+	res, err := s.Purge(ctx)
+	if err != nil || res.Sessions != 1 {
+		t.Fatalf("purge: %+v %v", res, err)
+	}
+	rows, err := s.st.PlayerSessionsMatching(ctx, []string{"steve"}, nil, []string{vs[0].ID}, 0)
+	if err != nil || len(rows) != 1 || rows[0].End.Sub(rows[0].Start) != time.Hour {
+		t.Fatalf("sessions limited to one server: %+v %v", rows, err)
+	}
+
+	// export: only the chosen servers
+	id, _ := s.Resolve(ctx, vs, steveUUID)
+	var buf bytes.Buffer
+	if err := s.Export(ctx, vs[:1], id, &buf); err != nil {
+		t.Fatal(err)
+	}
+	zr, _ := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	var got []map[string]any
+	for _, f := range zr.File {
+		if f.Name == "sessions.json" {
+			rc, _ := f.Open()
+			json.NewDecoder(rc).Decode(&got)
+			rc.Close()
+		}
+	}
+	if len(got) != 1 || got[0]["server"] != "Survival" || got[0]["name"] != "Steve" {
+		t.Fatalf("sessions.json: %+v", got)
+	}
+
+	// erase: every server; the Bedrock ".Builder" takes only their own rows
+	if n, err := s.EraseSessions(ctx, id); err != nil || n != 2 {
+		t.Fatalf("erase steve: %d %v", n, err)
+	}
+	bid, _ := s.Resolve(ctx, vs, ".Builder")
+	if n, err := s.EraseSessions(ctx, bid); err != nil || n != 1 {
+		t.Fatalf("erase bedrock: %d %v", n, err)
+	}
+	left, _ := s.st.PlayerSessionsMatching(ctx, []string{"builder", "steve"}, nil, nil, 0)
+	if len(left) != 1 || left[0].UUID != javaBuilder {
+		t.Fatalf("left: %+v", left)
+	}
+}

@@ -63,7 +63,7 @@ func (s *Server) putPrivacy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.Audit(r.Context(), userFrom(r).ID, "settings.privacy", "",
-		fmt.Sprintf("sign-ins %d, audit %d, logs %d days", in.SignInDays, in.AuditDays, in.LogDays))
+		fmt.Sprintf("sign-ins %d, audit %d, logs %d, known players %d, sessions %d days", in.SignInDays, in.AuditDays, in.LogDays, in.KnownPlayerDays, in.SessionDays))
 	writeJSON(w, http.StatusOK, in)
 }
 
@@ -197,6 +197,11 @@ func (s *Server) erasePlayer(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("erasing known players", "err", err)
 		knownErr = "The proxy's record of the player could not be erased. Try again."
 	}
+	sessions, err := s.privacy.EraseSessions(ctx, id)
+	if err != nil {
+		s.log.Warn("erasing play sessions", "err", err)
+		knownErr = "The proxy's record of the player could not be erased. Try again."
+	}
 	done := 0
 	for _, x := range res {
 		if x.Skipped == "" && x.Error == "" {
@@ -204,7 +209,7 @@ func (s *Server) erasePlayer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.store.Audit(ctx, userFrom(r).ID, "privacy.erase", "", fmt.Sprintf("%d of %d servers", done, len(res)))
-	writeJSON(w, http.StatusOK, map[string]any{"player": id, "servers": res, "known_players": known, "known_players_error": knownErr})
+	writeJSON(w, http.StatusOK, map[string]any{"player": id, "servers": res, "known_players": known, "sessions": sessions, "known_players_error": knownErr})
 }
 
 // ---- the signed-in user's own data ----

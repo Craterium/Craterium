@@ -20,6 +20,8 @@
   import Status from '#lib/components/Status.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import PlayerHead from '#lib/components/PlayerHead.svelte';
+  import PlayerSearch from '#lib/components/PlayerSearch.svelte';
+  import { profileHref } from '#lib/profile.ts';
 
   let {
     serverID,
@@ -213,7 +215,7 @@
         <li class="tile">
           <PlayerHead uuid={p.uuid} name={p.name} skins={ov?.skins} size={36} />
           <div class="who">
-            <strong class="mono name">{p.name}{#if isOp(p.name)}<span class="crown" title="Operator"><Icon name="crown" size={12} label="Operator" /></span>{/if}</strong>
+            <strong class="mono name"><a href={profileHref(p.uuid || p.name)} title="Profile of {p.name}">{p.name}</a>{#if isOp(p.name)}<span class="crown" title="Operator"><Icon name="crown" size={12} label="Operator" /></span>{/if}</strong>
             <span class="muted small" title={p.since ? new Date(p.since).toLocaleString() : ''}>{p.since ? ago(p.since) : 'online'}</span>
           </div>
           {#if has(rights, 'players') && kind !== 'proxy' && running}
@@ -245,6 +247,10 @@
       <span>Show skins <span class="hint">(the panel fetches them from Mojang; off draws a face from the UUID)</span></span>
     </label>
   {/if}
+</section>
+
+<section class="card find">
+  <PlayerSearch compact />
 </section>
 
 {#if kind === 'proxy'}
@@ -316,7 +322,7 @@
           {#each ov.whitelist as p (p.uuid + p.name)}
             <li>
               <PlayerHead uuid={p.uuid} name={p.name} skins={ov.skins} size={24} />
-              <span class="who"><strong class="mono">{p.name}</strong><span class="uuid">{p.uuid}</span></span>
+              <span class="who"><strong class="mono"><a href={profileHref(p.uuid || p.name)}>{p.name}</a></strong><span class="uuid">{p.uuid}</span></span>
               {#if canChange}
                 <button class="btn btn--ghost btn--sm" disabled={busy} aria-label="Remove {p.name}" title="Remove" onclick={() => apply({ action: 'whitelist.remove', name: p.name })}>
                   <Icon name="player-remove" />
@@ -361,7 +367,7 @@
             <li>
               <PlayerHead uuid={p.uuid} name={p.name} skins={ov.skins} size={24} />
               <span class="who">
-                <strong class="mono">{p.name}</strong>
+                <strong class="mono"><a href={profileHref(p.uuid || p.name)}>{p.name}</a></strong>
                 <span class="uuid">{p.uuid}</span>
               </span>
               {#if canChange && files}
@@ -394,7 +400,7 @@
             <li>
               <PlayerHead uuid={b.uuid} name={b.name} skins={ov.skins} size={24} />
               <span class="who">
-                <strong class="mono">{b.name}</strong>
+                <strong class="mono"><a href={profileHref(b.uuid || b.name)}>{b.name}</a></strong>
                 <span class="small">{b.reason || 'No reason'}</span>
                 <span class="muted small">
                   {expiry(b.expires)}{b.lifted_by_panel ? ' (the panel lifts it)' : ''}{b.source ? ` · by ${b.source}` : ''}{b.created ? ` · ${ago(b.created)}` : ''}
@@ -550,6 +556,13 @@
   }
   .name {
     font-size: var(--crt-type-body-size);
+  }
+  .who a {
+    color: inherit;
+    text-decoration-color: var(--crt-border-strong);
+  }
+  .find {
+    padding: var(--crt-space-3) var(--crt-space-4);
   }
   .acts {
     display: flex;

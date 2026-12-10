@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { profileHref, validQuery } from '#lib/profile.ts';
   // In-game chat: read from the console on the panel, sent with tellraw as
   // "[Panel] <you> message". Separate from the raw console.
   import { onMount, tick } from 'svelte';
@@ -122,7 +123,11 @@
             {#if m.kind === 'me'}
               <span class="text"><em>* {m.name} {m.text}</em></span>
             {:else}
-              <span class="name" class:server={m.kind === 'say'}>{m.kind === 'say' ? `[${m.name}]` : m.name}</span>
+              {#if m.kind === 'chat' && validQuery(m.name)}
+                <a class="name" href={profileHref(m.name)} title="Profile of {m.name}">{m.name}</a>
+              {:else}
+                <span class="name" class:server={m.kind === 'say'}>{m.kind === 'say' ? `[${m.name}]` : m.name}</span>
+              {/if}
               <span class="text">{m.text}</span>
             {/if}
             {#if m.unsigned}<span class="unsigned" title="The server logged this message as not secure (unsigned)">not secure</span>{/if}
@@ -186,6 +191,13 @@
   .name {
     font-weight: 700;
     margin-right: var(--crt-space-1);
+  }
+  a.name {
+    color: inherit;
+    text-decoration: none;
+  }
+  a.name:hover {
+    text-decoration: underline;
   }
   .name.server {
     color: var(--crt-secondary);

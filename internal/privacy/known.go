@@ -13,32 +13,44 @@ import (
 // record, so it is exported and erased with the player's other data, on
 // every server alike and whether a server runs or not.
 
-// knownRows returns the rows of the player: by UUID, by name (any case),
-// and Bedrock rows by the name without a leading Floodgate prefix ("." by
-// default), since the proxy sees a Bedrock player's name as Geyser sends it,
-// before Floodgate adds the prefix. A Java player of the plain name is a
-// different person and is not matched that way.
-func (s *Service) knownRows(ctx context.Context, id Identity) ([]store.KnownPlayer, error) {
-	stripped := map[string]bool{}
+// StoreNames are the names to look the player up by in the proxy's records
+// (known players, play sessions): every name, and Bedrock names also without
+// a leading Floodgate prefix ("." by default), since the proxy sees a Bedrock
+// player's name as Geyser sends it, before Floodgate adds the prefix.
+func (id Identity) StoreNames() []string {
 	names := slices.Clone(id.Names)
 	for _, n := range id.Names {
 		if v := strings.TrimLeft(n, ".*-+!"); v != "" && !strings.EqualFold(v, n) {
-			stripped[strings.ToLower(v)] = true
 			names = append(names, v)
 		}
 	}
-	rows, err := s.st.KnownPlayersMatching(ctx, names, id.UUIDs)
+	return names
+}
+
+// Owns reports whether a record of the proxy (name, UUID as the client sent
+// it, Bedrock flag) belongs to the player: by UUID, by name (any case), and
+// a Bedrock record by the name without the Floodgate prefix. A Java player
+// of the plain name is a different person and is not matched that way.
+func (id Identity) Owns(name, uuid string, bedrock bool) bool {
+	if slices.ContainsFunc(id.Names, func(n string) bool { return strings.EqualFold(n, name) }) || uuid != "" && slices.Contains(id.UUIDs, strings.ToLower(uuid)) {
+		return true
+	}
+	if !bedrock {
+		return false
+	}
+	return slices.ContainsFunc(id.Names, func(n string) bool {
+		v := strings.TrimLeft(n, ".*-+!")
+		return v != "" && !strings.EqualFold(v, n) && strings.EqualFold(v, name)
+	})
+}
+
+// knownRows returns the known players' rows of the player (Identity.Owns).
+func (s *Service) knownRows(ctx context.Context, id Identity) ([]store.KnownPlayer, error) {
+	rows, err := s.st.KnownPlayersMatching(ctx, id.StoreNames(), id.UUIDs)
 	if err != nil {
 		return nil, err
 	}
-	out := rows[:0]
-	for _, p := range rows {
-		exact := slices.ContainsFunc(id.Names, func(n string) bool { return strings.EqualFold(n, p.Name) }) || slices.Contains(id.UUIDs, strings.ToLower(p.UUID))
-		if exact || (p.Bedrock && stripped[strings.ToLower(p.Name)]) {
-			out = append(out, p)
-		}
-	}
-	return out, nil
+	return slices.DeleteFunc(rows, func(p store.KnownPlayer) bool { return !id.Owns(p.Name, p.UUID, p.Bedrock) }), nil
 }
 
 // resolveKnown adds the names and UUIDs known players' rows link to the identity.

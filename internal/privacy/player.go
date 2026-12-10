@@ -59,6 +59,41 @@ var (
 // ErrBadPlayer: the query is neither a Minecraft name nor a UUID.
 var ErrBadPlayer = errors.New("enter a Minecraft name (up to 16 letters, digits and _) or a UUID")
 
+// ParseQuery starts an identity from what an admin typed: a UUID, or a name
+// (which also stands for its offline-mode UUID).
+func ParseQuery(q string) (Identity, error) {
+	q = strings.TrimSpace(q)
+	id := Identity{Names: []string{}, UUIDs: []string{}}
+	switch {
+	case uuidRe.MatchString(q):
+		id.AddUUID(q)
+	case nameRe.MatchString(q):
+		id.AddName(q)
+		id.AddUUID(OfflineUUID(q))
+	default:
+		return id, ErrBadPlayer
+	}
+	return id, nil
+}
+
+// AddName adds a name (any case counts as the same name).
+func (id *Identity) AddName(n string) {
+	if n != "" && !slices.ContainsFunc(id.Names, func(x string) bool { return strings.EqualFold(x, n) }) {
+		id.Names = append(id.Names, n)
+	}
+}
+
+// AddUUID adds a UUID (with or without dashes).
+func (id *Identity) AddUUID(u string) {
+	if u = dashed(u); u != "" && !slices.Contains(id.UUIDs, u) {
+		id.UUIDs = append(id.UUIDs, u)
+	}
+}
+
+// Has reports whether a list entry (name, UUID) is the player's: by UUID
+// when the entry has one, else by name.
+func (id Identity) Has(name, uuid string) bool { return id.has(entry{UUID: uuid, Name: name}) }
+
 // dashed formats a UUID with dashes, lower case.
 func dashed(u string) string {
 	u = strings.ToLower(strings.ReplaceAll(u, "-", ""))
@@ -123,27 +158,11 @@ func readText(ctx context.Context, rt Runtime, id, p string) (string, error) {
 // Resolve finds every name and UUID of the player q (a name or a UUID) in the
 // list files of servers. A name always also stands for its offline-mode UUID.
 func (s *Service) Resolve(ctx context.Context, servers []*store.Server, q string) (Identity, error) {
-	q = strings.TrimSpace(q)
-	id := Identity{Names: []string{}, UUIDs: []string{}}
-	addName := func(n string) {
-		if n != "" && !slices.ContainsFunc(id.Names, func(x string) bool { return strings.EqualFold(x, n) }) {
-			id.Names = append(id.Names, n)
-		}
+	id, err := ParseQuery(q)
+	if err != nil {
+		return id, err
 	}
-	addUUID := func(u string) {
-		if u = dashed(u); u != "" && !slices.Contains(id.UUIDs, u) {
-			id.UUIDs = append(id.UUIDs, u)
-		}
-	}
-	switch {
-	case uuidRe.MatchString(q):
-		addUUID(q)
-	case nameRe.MatchString(q):
-		addName(q)
-		addUUID(OfflineUUID(q))
-	default:
-		return id, ErrBadPlayer
-	}
+	addName, addUUID := id.AddName, id.AddUUID
 	// two rounds: a UUID leads to names, a name to UUIDs
 	for range 2 {
 		s.resolveKnown(ctx, &id, addName, addUUID)
@@ -351,10 +370,14 @@ func (s *Service) Export(ctx context.Context, servers []*store.Server, id Identi
 		"  lists.json  the player's entries in whitelist.json, ops.json, banned-players.json and usercache.json\n"+
 		"  logs.txt    every line of the server's log files that mentions the player\n\n"+
 		"known_players.json (at the top): when the panel's proxy saw the player join each server\n"+
-		"(its bot protection lets known players in while the network is under attack).\n\n"+
+		"(its bot protection lets known players in while the network is under attack).\n"+
+		"sessions.json (at the top): when the player was on each server, as the panel's proxy saw it.\n\n"+
 		"Not included: backups, block data in the worlds (signs, books, pets) and plugin databases.\n",
 		strings.Join(id.Names, ", "), strings.Join(id.UUIDs, ", "), s.now().UTC().Format(time.RFC3339))
 	if err := s.exportKnown(ctx, zw, servers, id); err != nil {
+		return err
+	}
+	if err := s.exportSessions(ctx, zw, servers, id); err != nil {
 		return err
 	}
 	for _, v := range servers {

@@ -190,6 +190,8 @@
     shownID = cur;
   });
   onMount(() => {
+    // a link straight to a tab (the player profile links to #players)
+    if (location.hash === '#players' || location.hash === '#chat') tab = location.hash.slice(1) as Tab;
     load();
     const t = setInterval(load, 5000);
     return () => clearInterval(t);
