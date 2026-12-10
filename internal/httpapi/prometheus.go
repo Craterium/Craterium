@@ -36,12 +36,14 @@ var (
 	promTPS     = prometheus.NewDesc("craterium_server_tps", "Ticks per second, only while someone has the server's page open (the panel does not probe otherwise).", serverLabel, nil)
 	promMSPT    = prometheus.NewDesc("craterium_server_mspt", "Milliseconds per tick, like craterium_server_tps.", serverLabel, nil)
 	promLag     = prometheus.NewDesc("craterium_server_lag_warnings_total", "\"Can't keep up!\" warnings the server printed since the panel started.", serverLabel, nil)
+	promRefused = prometheus.NewDesc("craterium_proxy_refused_total", "Logins and status pings the built-in proxy refused since the panel started, by reason (bot protection).", []string{"reason"}, nil)
+	promAttack  = prometheus.NewDesc("craterium_proxy_under_attack", "1 while the built-in proxy lets only known players in.", nil, nil)
 )
 
 type promCollector struct{ s *Server }
 
 func (c promCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{promBuild, promNode, promUp, promState, promHeap, promPlayers, promCPU, promMem, promLimit, promDisk, promQuota, promTPS, promMSPT, promLag} {
+	for _, d := range []*prometheus.Desc{promBuild, promNode, promUp, promState, promHeap, promPlayers, promCPU, promMem, promLimit, promDisk, promQuota, promTPS, promMSPT, promLag, promRefused, promAttack} {
 		ch <- d
 	}
 }
@@ -54,6 +56,12 @@ func (c promCollector) Collect(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, labels...)
 	}
 	gauge(promBuild, 1, s.version)
+	if s.guard != nil {
+		for reason, n := range s.guard.RefusedTotals() {
+			ch <- prometheus.MustNewConstMetric(promRefused, prometheus.CounterValue, float64(n), reason)
+		}
+		gauge(promAttack, b2f(s.guard.State().On))
+	}
 	nodes, err := s.store.Nodes(ctx)
 	if err != nil {
 		ch <- prometheus.NewInvalidMetric(promNode, err)

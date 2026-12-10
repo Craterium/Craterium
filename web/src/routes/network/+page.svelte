@@ -11,10 +11,12 @@
   import NetworkBedrock from '#lib/components/NetworkBedrock.svelte';
   import { acceptsBedrock } from '#lib/bedrock.ts';
   import Modal from '#lib/components/Modal.svelte';
+  import ProtectionCard from '#lib/components/ProtectionCard.svelte';
 
   let net = $state<NetworkView | null>(null);
   let error = $state('');
   let busy = $state(false);
+  let tick = $state(0); // reloads the protection card with the page
 
   // the proxy's port (admins)
   let portOpen = $state(false);
@@ -46,6 +48,7 @@
     try {
       net = await get<NetworkView>('/network');
       error = '';
+      tick++;
     } catch (e) {
       error = message(e);
     } finally {
@@ -60,6 +63,10 @@
 
   const isUp = (r: NetworkRoute) => r.server.state === 'running' || r.server.state === 'starting' || r.server.state === 'stopping';
   const problems = $derived(net ? net.routes.filter((r) => r.dns && (r.dns.status === 'other' || r.dns.status === 'unresolved')).length : 0);
+  // every server once, for the protection card's per-server settings
+  const allServers = $derived(
+    net ? [...new Map([...net.routes.map((r) => r.server), ...net.unrouted].map((s) => [s.id, { id: s.id, name: s.name }])).values()] : [],
+  );
   const panelIPs = $derived(net ? [...new Set([...net.panel.public_host_ips, ...net.panel.local_ips])] : []);
 </script>
 
@@ -115,6 +122,8 @@
   {#if !net.proxy_enabled}
     <p class="note"><Icon name="info" size={24} /> The built-in proxy is off, so these routes are not served. Players connect to each server's own port.</p>
   {/if}
+
+  {#if net.proxy_enabled}<ProtectionCard servers={allServers} {tick} />{/if}
 
   <section class="card flush">
     <div class="head">
