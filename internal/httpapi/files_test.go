@@ -100,6 +100,24 @@ func newFilesPanel(t *testing.T, javas ...protocol.JavaRuntime) *filesPanel {
 	return &filesPanel{admin: admin, viewer: viewer, id: v.ID, dir: dir, st: st, srv: srv}
 }
 
+// grantViewer gives the viewer rights on the server (viewers only see it
+// without a grant).
+func (fp *filesPanel) grantViewer(t *testing.T, rights ...string) {
+	t.Helper()
+	if err := fp.st.SetGrant(context.Background(), fp.id, fp.viewerID(t), rights); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (fp *filesPanel) viewerID(t *testing.T) string {
+	t.Helper()
+	u, err := fp.st.UserByUsername(context.Background(), "victor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.ID
+}
+
 func (p *testPanel) raw(method, path, contentType string, body io.Reader) *http.Response {
 	p.t.Helper()
 	req, _ := http.NewRequest(method, p.url+path, body)
@@ -116,6 +134,7 @@ func (p *testPanel) raw(method, path, contentType string, body io.Reader) *http.
 
 func TestFilesAPI(t *testing.T) {
 	fp := newFilesPanel(t)
+	fp.grantViewer(t, store.RightFilesRead)
 	base := "/api/v1/servers/" + fp.id
 
 	// listing hides .craterium
@@ -195,6 +214,13 @@ func TestFilesAPI(t *testing.T) {
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(res.Header.Get("Content-Disposition"), "attachment") || string(body) != "<script>alert(1)</script>" {
 		t.Fatalf("download: %d %v", res.StatusCode, res.Header)
 	}
+	// folders go as a zip, which can hold secret files: needs secrets
+	res = fp.viewer.raw("GET", base+"/files/download?path=config&path=plugins", "", nil)
+	res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Fatalf("zip without secrets: %d", res.StatusCode)
+	}
+	fp.grantViewer(t, store.RightFilesRead, store.RightSecrets)
 	res = fp.viewer.raw("GET", base+"/files/download?path=config&path=plugins", "", nil)
 	body, _ = io.ReadAll(res.Body)
 	res.Body.Close()
@@ -238,6 +264,7 @@ func TestFilesAPI(t *testing.T) {
 
 func TestConfigAPI(t *testing.T) {
 	fp := newFilesPanel(t)
+	fp.grantViewer(t, store.RightFilesRead)
 	base := "/api/v1/servers/" + fp.id
 
 	var list struct {

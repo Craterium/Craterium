@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -422,6 +423,18 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	// the route lets settings or resources in; resources alone covers RAM and CPU
+	if !s.can(r, v, store.RightSettings) {
+		raw, _ := json.Marshal(in)
+		var fields map[string]any
+		json.Unmarshal(raw, &fields)
+		for k, x := range fields {
+			if x != nil && k != "memory_mb" && k != "cpu_limit" {
+				s.deny(w, r, v, store.RightSettings)
+				return
+			}
+		}
+	}
 	if in.Category != nil {
 		c, msg := cleanCategory(*in.Category)
 		if msg != "" {
@@ -444,12 +457,19 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		relaxed = *in.DockerRelaxed
 	}
 	runtimeChanged := rtName != v.Runtime || cpu != v.CPULimit || image != v.DockerImage || relaxed != v.DockerRelaxed
-	// the settings right covers name, hostname, autostart and sleep. Memory, the
-	// runtime and its limits (switching to native would turn a files.write
-	// grant into code execution as the panel user) and the panel-wide default
-	// server stay with admins.
+	// the settings right covers name, hostname, autostart and sleep. Memory and
+	// the CPU limit need the resources right (admins hand it out per server, the
+	// UI warns that it lets the user take RAM and CPU from the node). The
+	// runtime and image (switching to native would turn a files.write grant
+	// into code execution as the panel user) and the panel-wide default server
+	// stay with admins.
 	if userFrom(r).Role != store.RoleAdmin {
 		memChanged := in.MemoryMB != nil && *in.MemoryMB != v.MemoryMB
+		if (memChanged || cpu != v.CPULimit) && !s.can(r, v, store.RightResources) {
+			problem(w, http.StatusForbidden, "Changing RAM and the CPU limit needs the Resources right on this server.")
+			return
+		}
+		engineChanged := rtName != v.Runtime || image != v.DockerImage || relaxed != v.DockerRelaxed
 		defChanged := in.DefaultServer != nil && *in.DefaultServer != (s.defaultServer() == v.ID)
 		// extra ports open ports on the host to the internet
 		portsChanged := in.ExtraPorts != nil && !slices.Equal(*in.ExtraPorts, v.ExtraPorts) ||
@@ -457,8 +477,8 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		javaChanged := in.JavaPreset != nil && *in.JavaPreset != v.JavaPreset || in.JavaExtra != nil && *in.JavaExtra != v.JavaExtra
 		// the quota is what a hosting admin sells; an operator raising it would defeat it
 		quotaChanged := in.DiskQuotaMB != nil && *in.DiskQuotaMB != v.DiskQuotaMB || in.DiskStopMinutes != nil && *in.DiskStopMinutes != v.DiskStopMinutes
-		if runtimeChanged || memChanged || defChanged || portsChanged || javaChanged || quotaChanged {
-			problem(w, http.StatusForbidden, "Only admins change memory, the runtime, Java flags, ports, the disk quota and the default server.")
+		if engineChanged || defChanged || portsChanged || javaChanged || quotaChanged {
+			problem(w, http.StatusForbidden, "Only admins change the runtime, Java flags, ports, the disk quota and the default server.")
 			return
 		}
 	}
@@ -579,8 +599,8 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.MemoryMB != nil {
 		mem = *in.MemoryMB
-		if mem < 256 {
-			problem(w, http.StatusUnprocessableEntity, "Give the server at least 256 MB of RAM.")
+		if mem < 256 || mem > 1024*1024 {
+			problem(w, http.StatusUnprocessableEntity, "Give the server between 256 MB and 1 TB of RAM.")
 			return
 		}
 	}

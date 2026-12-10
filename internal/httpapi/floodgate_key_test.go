@@ -54,6 +54,8 @@ func TestSecretsIn(t *testing.T) {
 
 func TestFloodgateKeyAdminOnly(t *testing.T) {
 	fp := newFilesPanel(t)
+	// even with every file right the Floodgate key stays with admins
+	fp.grantViewer(t, store.RightFilesRead, store.RightSecrets)
 	base := "/api/v1/servers/" + fp.id
 	status := func(c *testPanel, url string) int {
 		res := c.raw("GET", base+url, "", nil)

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { get, put, del, message, type Role, type Server, type User } from '#lib/api.ts';
-  import { RIGHTS, PRESETS, normalize, accessPath, rightLabel, type AccessList, type Grant, type Right } from '#lib/access.ts';
+  import { RIGHTS, RIGHT_WARNINGS, PRESETS, normalize, accessPath, rightLabel, type AccessList, type Grant, type Right } from '#lib/access.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Modal from '#lib/components/Modal.svelte';
 
@@ -195,6 +195,9 @@
             <strong>{r.label}</strong>
             {#if role}<span class="from">role</span>{:else if lock}<span class="from"><Icon name="lock" size={12} /> admins only here</span>{/if}
             <span class="hint block">{r.hint}</span>
+            {#if !role && chosen.includes(r.id) && RIGHT_WARNINGS[r.id]}
+              <span class="warn block"><Icon name="alert" size={12} /> {RIGHT_WARNINGS[r.id]}</span>
+            {/if}
           </span>
         </label>
       {/each}
@@ -328,5 +331,10 @@
       grid-column: 1 / -1;
       grid-row: 2;
     }
+  }
+  .warn {
+    color: var(--crt-text);
+    font-size: 0.85rem;
+    margin-top: 0.25rem;
   }
 </style>

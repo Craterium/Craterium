@@ -64,10 +64,13 @@
   let fHost = $state('');
   let fCat = $state('');
   let fMem = $state(0);
-  // the other servers on the node, for the memory slider (admins only)
+  // the other servers on the node, for the memory slider (admins and the
+  // resources right; a restricted user sees only the servers they may see)
+  const canResources = $derived(has(server, 'resources'));
+  const canSettings = $derived(has(server, 'settings'));
   let others = $state<Server[]>([]);
   $effect(() => {
-    if (tab !== 'settings' || !session.isAdmin) return;
+    if (tab !== 'settings' || !canResources) return;
     get<Server[]>('/servers')
       .then((l) => (others = l))
       .catch(() => {});
@@ -169,9 +172,12 @@
     busy = true;
     error = '';
     try {
-      // memory and the default server are admin-only (the settings right covers the rest)
-      const admin = session.isAdmin ? { memory_mb: fMem, default_server: fDefault } : {};
-      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, category: fCat, autostart: fAuto, ...admin });
+      // memory needs resources, the default server admin, the rest settings
+      const body: Record<string, unknown> = {};
+      if (canSettings) Object.assign(body, { name: fName, hostname: fHost, category: fCat, autostart: fAuto });
+      if (canResources) body.memory_mb = fMem;
+      if (session.isAdmin) body.default_server = fDefault;
+      server = await patch<Server>('/servers/' + id, body);
       saved = true;
       setTimeout(() => (saved = false), 2000);
     } catch (e) {
@@ -227,10 +233,12 @@
     {#if hasFiles}
       <button role="tab" aria-selected={tab === 'players'} class:on={tab === 'players'} onclick={() => (tab = 'players')}><Icon name="users" /> Players</button>
     {/if}
-    {#if hasFiles}
+    {#if hasFiles && has(server, 'files.read')}
       <button role="tab" aria-selected={tab === 'files'} class:on={tab === 'files'} onclick={() => (tab = 'files')}>
         <Icon name="folder" /> Files{#if uploads?.active}<span class="badge" title="{uploads.active} upload{uploads.active === 1 ? '' : 's'} running">{uploads.active}</span>{/if}
       </button>
+    {/if}
+    {#if hasFiles}
       {#if canSftp}
         <button role="tab" aria-selected={tab === 'sftp'} class:on={tab === 'sftp'} onclick={() => (tab = 'sftp')}><Icon name="transfer" /> SFTP</button>
       {/if}
@@ -240,9 +248,11 @@
           <Icon name="world" /> Worlds
         </button>
       {/if}
-      <button role="tab" aria-selected={tab === 'config'} class:on={tab === 'config'} onclick={() => (tab = 'config')}>
-        <Icon name="sliders" /> Config
-      </button>
+      {#if has(server, 'config') || has(server, 'files.read')}
+        <button role="tab" aria-selected={tab === 'config'} class:on={tab === 'config'} onclick={() => (tab = 'config')}>
+          <Icon name="sliders" /> Config
+        </button>
+      {/if}
       {#if server.software !== 'vanilla'}
         <!-- vanilla loads neither plugins nor mods -->
         <button role="tab" aria-selected={tab === 'plugins'} class:on={tab === 'plugins'} onclick={() => (tab = 'plugins')}>
@@ -267,7 +277,7 @@
       <Icon name="charts" /> Stats
     </button>
     <button role="tab" aria-selected={tab === 'database'} class:on={tab === 'database'} onclick={() => (tab = 'database')}><Icon name="database" /> Database</button>
-    {#if has(server, 'settings')}
+    {#if has(server, 'settings') || has(server, 'resources')}
       <button role="tab" aria-selected={tab === 'settings'} class:on={tab === 'settings'} onclick={() => ((tab = 'settings'), resetForm())}>
         <Icon name="settings" /> Settings
       </button>
@@ -336,6 +346,7 @@
         <DatabaseTab serverID={server.id} serverName={server.name} />
       {:else}
         <form class="card" onsubmit={save}>
+          {#if canSettings}
           <label class="field"><span>Name</span><input bind:value={fName} maxlength="48" required /></label>
           <label class="field">
             <span>Hostname</span>
@@ -346,7 +357,8 @@
             <input bind:value={fCat} maxlength="40" placeholder="None" autocomplete="off" />
             <span class="hint">Groups servers in the server list, for example Survival or Events.</span>
           </label>
-          {#if session.isAdmin}
+          {/if}
+          {#if canResources}
           <div class="field">
             <RamSlider
               bind:value={fMem}
@@ -359,8 +371,12 @@
               serverID={server.install_state === 'installed' ? server.id : undefined}
             />
             <span class="hint">Takes effect on the next start.</span>
+            {#if !session.isAdmin}
+              <span class="hint"><Icon name="alert" size={12} /> RAM comes out of what the node has. Giving this server more leaves less for the other servers on {node?.name ?? 'the node'}.</span>
+            {/if}
           </div>
           {/if}
+          {#if canSettings}
           <label class="toggle">
             <input type="checkbox" role="switch" bind:checked={fAuto} />
             <span>
@@ -368,6 +384,7 @@
               <span class="hint block">When the panel starts (for example after a reboot), it starts this server unless it is already running. Servers start one after another.</span>
             </span>
           </label>
+          {/if}
           {#if session.isAdmin}
           <label class="toggle">
             <input type="checkbox" role="switch" bind:checked={fDefault} />

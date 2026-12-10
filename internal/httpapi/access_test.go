@@ -100,7 +100,14 @@ func (ap *accessPanel) probe(t *testing.T, c *testPanel, right string) bool {
 		code = c.do("DELETE", base+"/schedules/no-such", nil, nil)
 	case store.RightSettings:
 		code = c.do("PATCH", base, map[string]any{"name": "Survival"}, nil)
-	case store.RightSFTP, store.RightDatabase:
+	case store.RightResources:
+		var sv struct {
+			MemoryMB int `json:"memory_mb"`
+		}
+		c.do("GET", base, nil, &sv)
+		code = c.do("PATCH", base, map[string]any{"memory_mb": sv.MemoryMB + 1}, nil)
+	case store.RightSFTP, store.RightDatabase, store.RightSecrets:
+		// secrets: TestSecretFiles checks what it hides
 		// no routes yet (other features): the server JSON is the check
 		var sv struct{ Rights []string }
 		c.do("GET", base, nil, &sv)
@@ -127,15 +134,15 @@ func set(xs ...string) map[string]bool {
 var roleTable = map[string]map[string]map[string]bool{
 	"native": {
 		store.RoleAdmin: set(store.Rights...),
-		store.RoleOperator: set(store.RightView, store.RightConsole, store.RightChat, store.RightPower, store.RightFilesRead, store.RightConfig,
+		store.RoleOperator: set(store.RightView, store.RightConsole, store.RightChat, store.RightPower, store.RightFilesRead, store.RightSecrets, store.RightConfig,
 			store.RightPlayers, store.RightBackups, store.RightSchedules, store.RightDatabase),
-		store.RoleViewer: set(store.RightView, store.RightFilesRead),
+		store.RoleViewer: set(store.RightView),
 	},
 	"docker": {
 		store.RoleAdmin: set(store.Rights...),
 		store.RoleOperator: set(store.RightView, store.RightConsole, store.RightChat, store.RightPower, store.RightFilesRead, store.RightFilesWrite,
-			store.RightConfig, store.RightPlayers, store.RightPlugins, store.RightBackups, store.RightSchedules, store.RightSFTP, store.RightDatabase),
-		store.RoleViewer: set(store.RightView, store.RightFilesRead),
+			store.RightSecrets, store.RightConfig, store.RightPlayers, store.RightPlugins, store.RightBackups, store.RightSchedules, store.RightSFTP, store.RightDatabase),
+		store.RoleViewer: set(store.RightView),
 	},
 }
 
@@ -171,6 +178,10 @@ func TestAccessMatrix(t *testing.T) {
 				for _, right := range store.Rights {
 					want := roleTable[runtime][role][right]
 					if role != store.RoleAdmin && right == granted && (runtime == "docker" || !slices.Contains(codeRights, right)) {
+						want = true
+					}
+					// files.write implies secrets (writing a file reveals it anyway)
+					if role != store.RoleAdmin && right == store.RightSecrets && granted == store.RightFilesWrite && runtime == "docker" {
 						want = true
 					}
 					if got := ap.probe(t, c, right); got != want {
@@ -233,7 +244,7 @@ func TestAccessAPI(t *testing.T) {
 		NativeLocked []string            `json:"native_locked"`
 	}
 	if c := ap.admin.do("GET", base, nil, &list); c != 200 || len(list.Grants) != 1 || list.Grants[0].Username != "victor" ||
-		list.Grants[0].Role != "viewer" || !slices.Equal(list.Grants[0].Effective, []string{"view", "console", "power", "files.read"}) ||
+		list.Grants[0].Role != "viewer" || !slices.Equal(list.Grants[0].Effective, []string{"view", "console", "power"}) ||
 		!slices.Equal(list.NativeLocked, codeRights) || len(list.RoleRights["operator"]) == 0 {
 		t.Fatalf("list: %+v", list)
 	}
@@ -262,7 +273,7 @@ func TestAccessAPI(t *testing.T) {
 	if err := ap.st.UpdateServerRuntime(ctx, ap.id, "docker", 0, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if c := ap.admin.do("PUT", base+"/"+viewer, map[string]any{"rights": []string{"files.write", "plugins"}}, nil); c != 200 {
+	if c := ap.admin.do("PUT", base+"/"+viewer, map[string]any{"rights": []string{"files.read", "files.write", "plugins"}}, nil); c != 200 {
 		t.Fatalf("files.write on docker: %d", c)
 	}
 	if !ap.probe(t, ap.viewer, store.RightFilesWrite) {

@@ -58,6 +58,7 @@ func (p *testPanel) uploadWorld(id, query string, body []byte, out any) int {
 
 func TestWorldsAPI(t *testing.T) {
 	fp := newFilesPanel(t)
+	fp.grantViewer(t, "files.read")
 	base := "/api/v1/servers/" + fp.id + "/worlds"
 	level, err := os.ReadFile("../worlds/testdata/vanilla-1.21.10.level.dat")
 	if err != nil {

@@ -226,6 +226,11 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	if b == nil {
 		return
 	}
+	// a backup holds every file of the server, secrets included
+	if !s.canSecrets(r, v) {
+		problem(w, http.StatusForbidden, "A backup holds every file of the server, including passwords and keys. Downloading one needs the Secrets right on this server.")
+		return
+	}
 	if b.Status != store.BackupDone {
 		problem(w, http.StatusConflict, "Only finished backups can be downloaded.")
 		return

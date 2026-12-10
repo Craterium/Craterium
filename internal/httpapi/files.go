@@ -151,8 +151,41 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
 	if rt == nil {
 		return
 	}
-	s.op(w, r, rt, v, fileops.OpList, fileops.PathParams{Path: r.URL.Query().Get("path")},
-		map[string]any{"can_write": s.can(r, v, store.RightFilesWrite), "native_locked": s.nativeLocked(r, v, store.RightFilesWrite)})
+	extra := map[string]any{"can_write": s.can(r, v, store.RightFilesWrite), "native_locked": s.nativeLocked(r, v, store.RightFilesWrite),
+		"can_secrets": s.canSecrets(r, v)}
+	if s.canSecrets(r, v) {
+		s.op(w, r, rt, v, fileops.OpList, fileops.PathParams{Path: r.URL.Query().Get("path")}, extra)
+		return
+	}
+	var res map[string]any
+	if err := rt.FileOp(r.Context(), v.ID, fileops.OpList, fileops.PathParams{Path: r.URL.Query().Get("path")}, &res); err != nil {
+		s.fileError(w, r, err)
+		return
+	}
+	extra["hidden"] = hideSecretEntries(res, s.secretPatterns(r.Context()))
+	for k, x := range extra {
+		res[k] = x
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// hideSecretEntries drops secret files from a list or search result's
+// "entries" and returns how many it dropped.
+func hideSecretEntries(res map[string]any, patterns []string) int {
+	list, _ := res["entries"].([]any)
+	kept := list[:0]
+	for _, e := range list {
+		m, _ := e.(map[string]any)
+		p, _ := m["path"].(string)
+		if t, _ := m["type"].(string); t != "dir" && isSecretFile(p, patterns) {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	if list != nil {
+		res["entries"] = kept
+	}
+	return len(list) - len(kept)
 }
 
 func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
@@ -160,12 +193,36 @@ func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
 	if rt == nil {
 		return
 	}
-	if s.hidesSecret(r, rt, v, r.URL.Query().Get("path")) {
+	p := r.URL.Query().Get("path")
+	if s.hidesSecret(r, rt, v, p) {
 		problem(w, http.StatusForbidden, "Only admins can read the Floodgate key.")
 		return
 	}
-	s.op(w, r, rt, v, fileops.OpRead, fileops.PathParams{Path: r.URL.Query().Get("path")}, map[string]any{"can_write": s.can(r, v, store.RightFilesWrite)})
+	if s.canSecrets(r, v) {
+		s.op(w, r, rt, v, fileops.OpRead, fileops.PathParams{Path: p}, map[string]any{"can_write": s.can(r, v, store.RightFilesWrite)})
+		return
+	}
+	if isSecretFile(p, s.secretPatterns(r.Context())) {
+		problem(w, http.StatusForbidden, secretFileDenied)
+		return
+	}
+	var res fileops.TextFile
+	if err := rt.FileOp(r.Context(), v.ID, fileops.OpRead, fileops.PathParams{Path: p}, &res); err != nil {
+		s.fileError(w, r, err)
+		return
+	}
+	masked := false
+	if maskable(p) {
+		res.Content, masked = maskSecrets(res.Content)
+	}
+	// without secrets the user cannot write either (files.write implies secrets)
+	writeJSON(w, http.StatusOK, map[string]any{"entry": res.Entry, "content": res.Content, "sha256": res.SHA256, "can_write": false, "masked": masked})
 }
+
+const (
+	secretFileDenied   = "This file holds secrets (keys, tokens or passwords). Reading it needs the Secrets right on this server."
+	secretFolderDenied = "Folders and several files are downloaded as one archive, which can hold secret files. That needs the Secrets right on this server; download single files instead."
+)
 
 // writeFile saves editor content. With base_sha256 set, it refuses if the file
 // changed since it was opened (servers rewrite their configs on start and stop).
@@ -245,6 +302,20 @@ func (s *Server) downloadFiles(w http.ResponseWriter, r *http.Request) {
 		s.fileError(w, r, err)
 		return
 	}
+	if !s.canSecrets(r, v) {
+		if st.Zip {
+			problem(w, http.StatusForbidden, secretFolderDenied)
+			return
+		}
+		if isSecretFile(paths[0], s.secretPatterns(r.Context())) {
+			problem(w, http.StatusForbidden, secretFileDenied)
+			return
+		}
+		if maskable(paths[0]) {
+			s.downloadMasked(w, r, rt, v, paths[0], st.Name)
+			return
+		}
+	}
 	if !st.Zip && s.nodes.IsLocal(v.NodeID) {
 		// local files support ranges (resumable downloads)
 		root, err := os.OpenRoot(s.rt.Dir(v.ID))
@@ -289,7 +360,32 @@ func (s *Server) searchFiles(w http.ResponseWriter, r *http.Request) {
 	if rt == nil {
 		return
 	}
-	s.op(w, r, rt, v, fileops.OpSearch, fileops.SearchParams{Q: r.URL.Query().Get("q")}, nil)
+	if s.canSecrets(r, v) {
+		s.op(w, r, rt, v, fileops.OpSearch, fileops.SearchParams{Q: r.URL.Query().Get("q")}, nil)
+		return
+	}
+	var res map[string]any
+	if err := rt.FileOp(r.Context(), v.ID, fileops.OpSearch, fileops.SearchParams{Q: r.URL.Query().Get("q")}, &res); err != nil {
+		s.fileError(w, r, err)
+		return
+	}
+	hideSecretEntries(res, s.secretPatterns(r.Context()))
+	writeJSON(w, http.StatusOK, res)
+}
+
+// downloadMasked sends a text file with its secret values masked (read
+// through the editor's read, so it is bounded by the editor's size limit).
+func (s *Server) downloadMasked(w http.ResponseWriter, r *http.Request, rt nodes.Runtime, v *store.Server, p, name string) {
+	var res fileops.TextFile
+	if err := rt.FileOp(r.Context(), v.ID, fileops.OpRead, fileops.PathParams{Path: p}, &res); err != nil {
+		s.fileError(w, r, err)
+		return
+	}
+	content, _ := maskSecrets(res.Content)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	w.Header().Set("Content-Length", fmt.Sprint(len(content)))
+	w.Write([]byte(content))
 }
 
 // fileAction runs mkdir, create, rename, delete, extract and compress.
@@ -358,9 +454,19 @@ func cmpOr(a, b string) string {
 
 // ---- config tab ----
 
+// canReadConfig: the config tab is for users with config (who change it) or
+// files.read (who could read the files anyway).
+func (s *Server) canReadConfig(w http.ResponseWriter, r *http.Request, v *store.Server) bool {
+	if s.can(r, v, store.RightConfig) || s.can(r, v, store.RightFilesRead) {
+		return true
+	}
+	s.deny(w, r, v, store.RightFilesRead)
+	return false
+}
+
 func (s *Server) listConfig(w http.ResponseWriter, r *http.Request) {
 	v, rt := s.fileTarget(w, r, false)
-	if rt == nil {
+	if rt == nil || !s.canReadConfig(w, r, v) {
 		return
 	}
 	s.op(w, r, rt, v, fileops.OpConfigList, nil, map[string]any{"can_write": s.can(r, v, store.RightConfig)})
@@ -368,10 +474,44 @@ func (s *Server) listConfig(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 	v, rt := s.fileTarget(w, r, false)
-	if rt == nil {
+	if rt == nil || !s.canReadConfig(w, r, v) {
 		return
 	}
-	s.op(w, r, rt, v, fileops.OpConfigDoc, fileops.PathParams{Path: r.URL.Query().Get("path")}, map[string]any{"can_write": s.can(r, v, store.RightConfig)})
+	// whoever may change the config sees it as it is; readers without
+	// secrets get passwords masked
+	if s.can(r, v, store.RightConfig) || s.canSecrets(r, v) {
+		s.op(w, r, rt, v, fileops.OpConfigDoc, fileops.PathParams{Path: r.URL.Query().Get("path")}, map[string]any{"can_write": s.can(r, v, store.RightConfig)})
+		return
+	}
+	var res map[string]any
+	if err := rt.FileOp(r.Context(), v.ID, fileops.OpConfigDoc, fileops.PathParams{Path: r.URL.Query().Get("path")}, &res); err != nil {
+		s.fileError(w, r, err)
+		return
+	}
+	maskDoc(res)
+	res["can_write"] = false
+	writeJSON(w, http.StatusOK, res)
+}
+
+// maskDoc masks the value of every field whose key names a secret.
+func maskDoc(x any) {
+	switch t := x.(type) {
+	case map[string]any:
+		k, _ := t["key"].(string)
+		if w, _ := t["widget"].(string); w == "secret" || secretKeyName(k) {
+			if v, ok := t["value"].(string); ok && maskableValue(v) {
+				t["value"] = secretMask
+				t["masked"] = true
+			}
+		}
+		for _, c := range t {
+			maskDoc(c)
+		}
+	case []any:
+		for _, c := range t {
+			maskDoc(c)
+		}
+	}
 }
 
 func (s *Server) putConfigDoc(w http.ResponseWriter, r *http.Request) {

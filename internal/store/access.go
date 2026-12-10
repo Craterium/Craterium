@@ -20,20 +20,25 @@ const (
 	RightPower      = "power"
 	RightFilesRead  = "files.read"
 	RightFilesWrite = "files.write"
-	RightConfig     = "config"
-	RightPlayers    = "players"
-	RightPlugins    = "plugins"
-	RightBackups    = "backups"
-	RightSchedules  = "schedules"
-	RightSettings   = "settings"
-	RightSFTP       = "sftp"
-	RightDatabase   = "database"
+	// RightSecrets: see secret files and unmasked passwords in config files,
+	// download folders and backups. files.write implies it.
+	RightSecrets   = "secrets"
+	RightConfig    = "config"
+	RightPlayers   = "players"
+	RightPlugins   = "plugins"
+	RightBackups   = "backups"
+	RightSchedules = "schedules"
+	RightSettings  = "settings"
+	// RightResources: change the server's memory and CPU limit.
+	RightResources = "resources"
+	RightSFTP      = "sftp"
+	RightDatabase  = "database"
 )
 
 // Rights lists every right in display order.
 var Rights = []string{
-	RightView, RightConsole, RightChat, RightPower, RightFilesRead, RightFilesWrite, RightConfig,
-	RightPlayers, RightPlugins, RightBackups, RightSchedules, RightSettings, RightSFTP, RightDatabase,
+	RightView, RightConsole, RightChat, RightPower, RightFilesRead, RightFilesWrite, RightSecrets, RightConfig,
+	RightPlayers, RightPlugins, RightBackups, RightSchedules, RightSettings, RightResources, RightSFTP, RightDatabase,
 }
 
 // ValidRight reports whether r is a known right id.

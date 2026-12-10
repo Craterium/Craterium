@@ -11,12 +11,14 @@ export type Right =
   | 'power'
   | 'files.read'
   | 'files.write'
+  | 'secrets'
   | 'config'
   | 'players'
   | 'plugins'
   | 'backups'
   | 'schedules'
   | 'settings'
+  | 'resources'
   | 'sftp'
   | 'database';
 
@@ -32,14 +34,16 @@ export const RIGHTS: RightInfo[] = [
   { id: 'console', label: 'Console', hint: 'Send console commands' },
   { id: 'chat', label: 'Chat', hint: 'Send in-game chat from the panel (everyone can read it)' },
   { id: 'power', label: 'Power', hint: 'Start, stop, restart and kill' },
-  { id: 'files.read', label: 'Read files', hint: 'Browse and download files' },
-  { id: 'files.write', label: 'Write files', hint: 'Edit, upload, rename and delete files' },
+  { id: 'files.read', label: 'Read files', hint: 'Browse and download single files. Secret files are hidden and passwords masked without Secrets.' },
+  { id: 'files.write', label: 'Write files', hint: 'Edit, upload, rename and delete files (includes Secrets)' },
+  { id: 'secrets', label: 'Secrets', hint: 'See keys, tokens and passwords in files; download folders and backups' },
   { id: 'config', label: 'Config', hint: 'Config editor and Code of Conduct' },
   { id: 'players', label: 'Players', hint: 'Whitelist, operators, bans, kicks' },
   { id: 'plugins', label: 'Plugins', hint: 'Install, update, toggle and remove plugins or mods' },
   { id: 'backups', label: 'Backups', hint: 'Take, download and restore backups' },
   { id: 'schedules', label: 'Schedules', hint: 'Create, change and run schedules' },
-  { id: 'settings', label: 'Settings', hint: 'Name, hostname, autostart and sleep' },
+  { id: 'settings', label: 'Settings', hint: 'Name, hostname, category, autostart and sleep' },
+  { id: 'resources', label: 'Resources', hint: 'Change RAM and the CPU limit' },
   { id: 'sftp', label: 'SFTP', hint: 'Turn on SFTP and manage its login' },
   { id: 'database', label: 'Database', hint: "The server's MariaDB database" },
 ];
@@ -51,7 +55,15 @@ export const CODE_RIGHTS: Right[] = ['files.write', 'plugins', 'sftp'];
 
 const moderator: Right[] = ['view', 'console', 'chat', 'players'];
 const operator: Right[] = [...moderator, 'power', 'config', 'backups', 'schedules', 'files.read'];
-const manager: Right[] = [...operator, 'files.write', 'plugins', 'settings', 'sftp', 'database'];
+const manager: Right[] = [...operator, 'files.write', 'secrets', 'plugins', 'settings', 'sftp', 'database'];
+
+/** rights an admin is warned about before granting them */
+export const RIGHT_WARNINGS: Partial<Record<Right, string>> = {
+  secrets:
+    'Secrets shows passwords, tokens and keys in this server\'s files (database logins, bot tokens, the forwarding secret) and lets the user download folders and backups.',
+  resources:
+    'Resources lets the user change how much RAM and CPU this server takes from the node, up to what the node has. Too much starves the other servers on it.',
+};
 
 export const PRESETS: { name: string; rights: Right[] }[] = [
   { name: 'Moderator', rights: moderator },

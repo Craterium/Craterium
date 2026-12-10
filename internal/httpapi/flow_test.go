@@ -189,8 +189,15 @@ func TestOnboardingLoginAndAgent(t *testing.T) {
 		}
 	}()
 
+	// the welcome is sent before the node is marked online: wait briefly
 	var nodes []nodeView
-	p.do("GET", "/api/v1/nodes", nil, &nodes)
+	for end := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		nodes = nil
+		p.do("GET", "/api/v1/nodes", nil, &nodes)
+		if len(nodes) == 1 && nodes[0].Online || time.Now().After(end) {
+			break
+		}
+	}
 	if len(nodes) != 1 || !nodes[0].Online || nodes[0].AgentVersion != "0.0.1" {
 		t.Fatalf("node not online: %+v", nodes)
 	}

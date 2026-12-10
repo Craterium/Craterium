@@ -17,6 +17,8 @@ export interface Listing {
   can_write: boolean;
   /** an operator on a native server: files are admin-only (see nativeFilesAdminOnly) */
   native_locked?: boolean;
+  /** secret files left out of the list (no Secrets right) */
+  hidden?: number;
 }
 
 export interface TextFile {
@@ -24,6 +26,8 @@ export interface TextFile {
   content: string;
   sha256: string;
   can_write: boolean;
+  /** passwords and tokens were replaced with ******** (no Secrets right) */
+  masked?: boolean;
 }
 
 export interface ConfigListed {

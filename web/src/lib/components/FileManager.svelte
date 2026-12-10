@@ -24,6 +24,8 @@
   let dir = $state('.');
   let entries = $state<FileEntry[]>([]);
   let canWrite = $state(false);
+  /** secret files the API left out of this folder */
+  let hidden = $state(0);
   let nativeLocked = $state(false);
   let loading = $state(false);
   let error = $state('');
@@ -47,6 +49,7 @@
       dir = l.path;
       entries = l.entries;
       canWrite = l.can_write;
+      hidden = l.hidden ?? 0;
       nativeLocked = !!l.native_locked;
       selected = new Set();
       anchor = -1;
@@ -142,7 +145,7 @@
   }
 
   // ---- editor ----
-  let editing = $state<{ path: string; content: string; original: string; sha: string; readonly: boolean } | null>(null);
+  let editing = $state<{ path: string; content: string; original: string; sha: string; readonly: boolean; masked: boolean } | null>(null);
   let saving = $state(false);
   let conflict = $state(false);
   const dirty = $derived(!!editing && editing.content !== editing.original);
@@ -151,7 +154,7 @@
     error = '';
     try {
       const f = await api.read(p);
-      editing = { path: f.entry.path, content: f.content, original: f.content, sha: f.sha256, readonly: !f.can_write };
+      editing = { path: f.entry.path, content: f.content, original: f.content, sha: f.sha256, readonly: !f.can_write, masked: !!f.masked };
       conflict = false;
     } catch (e) {
       error = message(e);
@@ -429,7 +432,9 @@
         </button>
       </div>
       <a class="btn btn--ghost btn--sm" href={api.downloadURL([editing.path])} download><Icon name="download" /> Download</a>
-      {#if editing.readonly}
+      {#if editing.masked}
+        <span class="small muted" title="Passwords, tokens and keys show as ********. Seeing them needs the Secrets right on this server."><Icon name="lock" /> Secrets hidden</span>
+      {:else if editing.readonly}
         <span class="small muted"><Icon name="lock" /> Read only</span>
       {:else}
         <button class="btn btn--primary btn--sm" onclick={save} disabled={saving || !dirty}><Icon name="save" /> Save</button>
@@ -573,6 +578,12 @@
       </table>
     </div>
 
+    {#if hidden && !results}
+      <p class="small muted hint-line">
+        <Icon name="lock" size={12} />
+        {hidden} secret file{hidden === 1 ? ' is' : 's are'} hidden here. Seeing them needs the Secrets right on this server.
+      </p>
+    {/if}
     {#if canWrite}
       <p class="small muted hint-line">
         Drop files or folders anywhere here to upload them into this folder. Click selects, Ctrl or ⌘ adds, Shift selects a range.{#if onsftp}{' '}For big or many files, <button class="link" onclick={onsftp}>connect with SFTP</button>.{/if}

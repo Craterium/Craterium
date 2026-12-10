@@ -26,8 +26,8 @@ Backend (`pkg/files`, `pkg/configedit`, `internal/httpapi/files.go`) and UI (`Fi
 **Still open here:**
 
 - **Remote nodes build the config form on the agent** (`fileops.OpConfigDoc`), so the new hints, previews and ranges only show there once the agent is rebuilt against this `pkg/configedit`. An older agent sends plain fields; the UI falls back to plain controls.
-- **Code of Conduct format is unverified** against a real 1.21.9+ server (no Paper download in the environment it was built in). Check `codeofconduct/<lang>.txt`, the fallback order and whether § codes render, then drop "Approximate" from the preview caption if it matches.
-- **Viewers can read every file**, including secrets (Velocity forwarding secret, DB passwords in plugin configs). That follows the "viewers read" decision. Per-server permissions (2026-12-04) kept the roles unchanged, so this still holds; a "files.read off for viewers" option would need a grant that removes, which the user ruled out for now.
+- ~~**Code of Conduct format is unverified**~~ checked by the user on a real server 2026-12-10: fine.
+- ~~**Viewers can read every file**~~ **fixed 2026-12-10:** viewers get files only through a grant, and secret files and values stay hidden without the new `secrets` right (docs/decisions.md, "Secrets in server files").
 - A symlink inside a server folder that points at `.craterium` would expose it to the file API. Only the server process can create one today (native runtime = same user anyway); the Docker runtime should close this.
 
 ## SFTP: done 2026-12-04
@@ -103,7 +103,7 @@ Still open:
 - Not verified here: a real player login through the proxy (no client), Docker Desktop (macOS/Windows), rootless Docker and Podman (the self-detection skips daemons that do not know the container), SELinux hosts (bind mounts may need `:z`).
 - When Docker is turned off because the data dir is on no mount, the API still says "Docker is not available on this node. Install Docker …": surface the real reason (the log has it).
 - The bridge fallback cannot see host ports, so with the proxy **off** a port clash only shows on start.
-- Every start of a server without a custom image tries to pull `ghcr.io/craterium/java` first and falls back; since 2026-12-04 a failed pull is not repeated for 6 hours, so it costs one registry round trip per 6 hours until the images are published.
+- ~~Every start tries to pull `ghcr.io/craterium/java` first and falls back~~: the images are published (user, 2026-12-10).
 - A server container can still reach the panel's own ports on the host (as with a native panel); bind the panel to 127.0.0.1 behind a reverse proxy if that matters.
 
 ### Security review: status (2026-11-29)
@@ -133,7 +133,7 @@ Still open:
 - **Docker Geyser** (panel in a container: host network or `container:<panel>`) is covered by unit tests only; the sandbox had no Docker daemon in this run. In the bridge fallback the panel container must publish the Bedrock ports itself, and a recreated panel container changes the namespace (the fingerprint restarts Geyser on the next panel start).
 - **Remote nodes:** Floodgate installs need an agent built against this `pkg/fileops` (the allowed hosts list now has `download.geysermc.org`); older agents refuse the download.
 - Floodgate on **Folia**, **Velocity** behind-proxy setups, **Fabric/NeoForge** (Modrinth path) are untested with real servers; the Fabric API auto-install is untested end to end.
-- Floodgate's own config (username prefix `.`, linking) is left at its defaults; no UI for it. The key in the server folder is readable by viewers through the file API (see "Viewers can read every file"); the proxy refuses Floodgate data on the public port so it cannot be used through the proxy.
+- Floodgate's own config (username prefix `.`, linking) is left at its defaults; no UI for it. The key in the server folder is admin-only in the file API; the proxy refuses Floodgate data on the public port so it cannot be used through the proxy.
 - Geyser's STUN discovery for NetherNet asks public STUN servers (Geyser default); an "advertise address" setting may be needed behind NAT.
 - Restarting Geyser drops every Bedrock player (all servers share it); updates restart it at once, no countdown.
 

@@ -262,11 +262,12 @@ func (s *Server) Handler() http.Handler {
 
 			// per-server routes check rights with s.need / s.can (access.go): the
 			// global role plus the server's grants
-			// files, config and Code of Conduct: everyone reads (view, files.read)
-			r.Get("/servers/{id}/files", s.listFiles)
-			r.Get("/servers/{id}/files/content", s.readFile)
-			r.Get("/servers/{id}/files/download", s.downloadFiles)
-			r.Get("/servers/{id}/files/search", s.searchFiles)
+			// files need files.read (secret files and values: secrets.go); the
+			// config tab config or files.read (files.go); Code of Conduct view
+			r.With(s.need(store.RightFilesRead)).Get("/servers/{id}/files", s.listFiles)
+			r.With(s.need(store.RightFilesRead)).Get("/servers/{id}/files/content", s.readFile)
+			r.With(s.need(store.RightFilesRead)).Get("/servers/{id}/files/download", s.downloadFiles)
+			r.With(s.need(store.RightFilesRead)).Get("/servers/{id}/files/search", s.searchFiles)
 			r.Get("/servers/{id}/config", s.listConfig)
 			r.Get("/servers/{id}/config/doc", s.configDoc)
 			r.Get("/servers/{id}/coc", s.getCoC)
@@ -351,8 +352,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/bedrock", s.getServerBedrock)
 			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Get("/bedrock/bedrockconnect.json", s.bedrockConnectList)
 			r.Get("/events", s.events)
-			// settings: some fields stay admin-only (updateServer)
-			r.With(s.need(store.RightSettings)).Patch("/servers/{id}", s.updateServer)
+			// settings, or resources for RAM and CPU only; some fields stay
+			// admin-only (updateServer)
+			r.With(s.needAny(store.RightSettings, store.RightResources)).Patch("/servers/{id}", s.updateServer)
 			// the custom limbo world (limboworld.go)
 			r.Get("/servers/{id}/limbo-structure", s.getLimboStructure)
 			r.With(s.need(store.RightSettings), s.stagedBody).Post("/servers/{id}/limbo-structure", s.uploadLimboStructure)
@@ -370,6 +372,8 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/settings", s.getSettings)
 				r.Put("/settings", s.putSettings)
 				r.Put("/settings/proxy-port", s.putProxyPort)
+				r.Get("/settings/secret-files", s.getSecretFiles)
+				r.Put("/settings/secret-files", s.putSecretFiles)
 				r.Post("/settings/craterium-api/test", s.testCrateriumAPI)
 				r.Get("/settings/backups", s.getBackupSettings)
 				r.Put("/settings/backups", s.putBackupSettings)

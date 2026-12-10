@@ -24,19 +24,19 @@ import (
 // cannot be given while the server is native.
 var codeRights = []string{store.RightFilesWrite, store.RightPlugins, store.RightSFTP}
 
-// roleHas reports whether a global role alone gives right on server v. This
-// is the behaviour from before per-server grants and must not change:
+// roleHas reports whether a global role alone gives right on server v:
 //   - admin: everything
-//   - operator: everything except settings; files.write, plugins and sftp only
-//     on Docker servers
-//   - viewer: view and files.read
+//   - operator: everything except settings and resources; files.write,
+//     plugins and sftp only on Docker servers
+//   - viewer: view only (file reading was dropped on 2026-12-10, see
+//     "Secrets in server files"; grant files.read per server)
 func roleHas(role string, v *store.Server, right string) bool {
 	switch role {
 	case store.RoleAdmin:
 		return true
 	case store.RoleOperator:
 		switch {
-		case right == store.RightSettings:
+		case right == store.RightSettings, right == store.RightResources:
 			return false
 		case slices.Contains(codeRights, right):
 			return v.Runtime == "docker"
@@ -44,7 +44,7 @@ func roleHas(role string, v *store.Server, right string) bool {
 			return store.ValidRight(right)
 		}
 	case store.RoleViewer:
-		return right == store.RightView || right == store.RightFilesRead
+		return right == store.RightView
 	}
 	return false
 }
@@ -75,6 +75,10 @@ func effectiveRights(u *store.User, v *store.Server, grant []string) []string {
 			out = append(out, r)
 		}
 	}
+	// files.write implies secrets (userCan)
+	if slices.Contains(out, store.RightFilesWrite) && !slices.Contains(out, store.RightSecrets) {
+		out = store.NormalizeRights(append(out, store.RightSecrets))
+	}
 	return out
 }
 
@@ -95,7 +99,11 @@ func (s *Server) userCan(ctx context.Context, u *store.User, v *store.Server, ri
 		s.log.Warn("read grant", "server", v.ID, "user", u.ID, "err", err)
 		return false
 	}
-	return roleCounts(u, g) && roleHas(u.Role, v, right) || grantHas(g, v, right)
+	if roleCounts(u, g) && roleHas(u.Role, v, right) || grantHas(g, v, right) {
+		return true
+	}
+	// whoever can place a plugin in the folder can read anything in it
+	return right == store.RightSecrets && s.userCan(ctx, u, v, store.RightFilesWrite)
 }
 
 // can reports whether the signed-in user has right on server v.
@@ -157,6 +165,25 @@ func (s *Server) need(right string) func(http.Handler) http.Handler {
 				return
 			}
 			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// needAny is need with several rights, any of which lets the request in.
+func (s *Server) needAny(rights ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			v := s.loadServer(w, r)
+			if v == nil {
+				return
+			}
+			for _, right := range rights {
+				if s.can(r, v, right) {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			s.deny(w, r, v, rights[0])
 		})
 	}
 }
