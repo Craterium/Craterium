@@ -130,3 +130,43 @@ const (
 func EchoLine(sender, text string, at time.Time) string {
 	return echoTime + "[" + at.Format("15:04:05") + "] " + echoTag + " <" + sender + "> " + text + echoReset
 }
+
+// Colors Broadcast accepts: named colors work on every version.
+var broadcastColors = map[string]bool{"gold": true, "yellow": true, "red": true, "white": true, "aqua": true}
+
+// Broadcast builds a command that shows text from the panel to every player,
+// without a sender: "tellraw @a {...}" in chat, or "title @a actionbar {...}"
+// above the hotbar. text must pass CleanText (checked again here); the
+// component is one plain "text" field in a named color, so the text can never
+// be anything but literal text. tellraw takes JSON since 1.7.2 and SNBT, which
+// reads the same quoted strings, since 1.21.5; the action bar exists since
+// 1.11.
+func Broadcast(text, color string, actionbar bool) (string, error) {
+	clean, err := CleanText(text)
+	if err != nil {
+		return "", err
+	}
+	if !broadcastColors[color] {
+		return "", errors.New("invalid color")
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(textPart{Text: clean, Color: color}); err != nil {
+		return "", err
+	}
+	if actionbar {
+		return "title @a actionbar " + strings.TrimSpace(b.String()), nil
+	}
+	return "tellraw @a " + strings.TrimSpace(b.String()), nil
+}
+
+// Say builds the plain "say" command, for servers that may not know
+// tellraw (unknown or very old versions). text must pass CleanText.
+func Say(text string) (string, error) {
+	clean, err := CleanText(text)
+	if err != nil {
+		return "", err
+	}
+	return "say " + clean, nil
+}

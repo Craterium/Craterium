@@ -115,14 +115,3 @@ func TestMissed(t *testing.T) {
 		t.Error("5 h late for a 6-hourly run should run")
 	}
 }
-
-func TestRestartMessage(t *testing.T) {
-	for m, want := range map[int]string{
-		300: "Server restarts in 5 minutes.", 60: "Server restarts in 1 minute.", 90: "Server restarts in 90 seconds.",
-		30: "Server restarts in 30 seconds.", 1: "Server restarts in 1 second.",
-	} {
-		if got := RestartMessage(m); got != want {
-			t.Errorf("%d: %q", m, got)
-		}
-	}
-}

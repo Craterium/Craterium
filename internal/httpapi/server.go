@@ -23,6 +23,7 @@ import (
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/countdown"
 	"github.com/Craterium/Craterium/internal/crashwatch"
 	"github.com/Craterium/Craterium/internal/gameproxy"
 	"github.com/Craterium/Craterium/internal/geyser"
@@ -111,9 +112,10 @@ type Server struct {
 	notifyBus *notify.Bus
 	pma       *phpmyadmin.Service // nil without a local node (database.go)
 
-	quota *quota.Service    // nil: disk quotas are not enforced (quota.go)
-	ticks *tickwatch.Watch  // live TPS (tick.go)
-	crash *crashwatch.Watch // restarts after crashes, crash analysis (crash.go)
+	quota *quota.Service     // nil: disk quotas are not enforced (quota.go)
+	ticks *tickwatch.Watch   // live TPS (tick.go)
+	crash *crashwatch.Watch  // restarts after crashes, crash analysis (crash.go)
+	cd    *countdown.Service // warnings before restarts and stops (countdown.go)
 
 	uploads *uploadStore // chunked uploads (uploads.go)
 	jobs    jobBoard     // progress of plugin installs (progress.go)
@@ -290,6 +292,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/crash", s.getCrash)
 			r.Post("/servers/{id}/disk/refresh", s.refreshDisk)
 			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
+			r.With(s.need(store.RightPower)).Delete("/servers/{id}/countdown", s.cancelCountdown)
 			// the console without a WebSocket (consoleapi.go)
 			r.Get("/servers/{id}/logs", s.recentLogs)
 			r.With(s.need(store.RightConsole)).Post("/servers/{id}/command", s.postCommand)
@@ -410,6 +413,8 @@ func (s *Server) Handler() http.Handler {
 				r.Put("/settings/proxy-port", s.putProxyPort)
 				r.Get("/settings/secret-files", s.getSecretFiles)
 				r.Put("/settings/secret-files", s.putSecretFiles)
+				r.Get("/settings/warnings", s.getWarnSettings)
+				r.Put("/settings/warnings", s.putWarnSettings)
 				r.Post("/settings/craterium-api/test", s.testCrateriumAPI)
 				r.Get("/settings/backups", s.getBackupSettings)
 				r.Put("/settings/backups", s.putBackupSettings)
