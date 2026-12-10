@@ -60,6 +60,11 @@ type Server struct {
 	setupLimit   *auth.Limiter
 	chatLimit    *auth.Limiter // chat messages per user
 	tokenLimit   *auth.Limiter // failed API token checks per address
+	claimLimit   *auth.Limiter // share code claims per address (share_owner.go)
+	claimGlobal  *auth.Limiter // share code claims over all addresses
+
+	shareConns shareCancels    // open requests of shares, ended on revoke (share_owner.go)
+	remotes    *remoteRegistry // servers other panels share with this one (share_remote.go)
 
 	mu        sync.Mutex
 	setupCode string
@@ -136,6 +141,9 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		setupLimit:   auth.NewLimiter(5, time.Minute),
 		chatLimit:    auth.NewLimiter(5, time.Second),
 		tokenLimit:   auth.NewLimiter(20, 30*time.Second),
+		claimLimit:   auth.NewLimiter(5, time.Minute),
+		claimGlobal:  auth.NewLimiter(30, 10*time.Second),
+		remotes:      newRemoteRegistry(),
 		ceremonies:   newCeremonyStore(),
 		totpSetup:    &pendingTOTP{m: map[string]pendingSecret{}},
 		netw:         newNetworkState(),
@@ -200,6 +208,9 @@ func (s *Server) Handler() http.Handler {
 		r.Use(s.loadSession)
 
 		r.Get("/instance", s.instance)
+		// shared servers: what another panel needs to claim a share code (share_owner.go)
+		r.Get("/federation/info", s.federationInfo)
+		r.Post("/federation/claim", s.claimShare)
 		if s.Dev {
 			r.Get("/dev/login", s.devLogin)
 		}
@@ -220,7 +231,13 @@ func (s *Server) Handler() http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireUser)
+			// servers another panel shares with this one are served from there (share_remote.go)
+			r.Use(s.remoteServers)
 			r.Use(s.serverVisible) // 404 for servers the user cannot view (access.go)
+
+			// another panel using a share of this one (share_owner.go)
+			r.Get("/federation/share", s.federationShare)
+			r.Delete("/federation/share", s.leaveShare)
 
 			r.Route("/account", func(r chi.Router) {
 				r.Post("/password", s.changePassword)
@@ -398,6 +415,16 @@ func (s *Server) Handler() http.Handler {
 
 				r.Post("/servers", s.createServer)
 				s.importRoutes(r)
+				// sharing a server with another panel (share_owner.go)
+				r.Get("/servers/{id}/shares", s.listShares)
+				r.Post("/servers/{id}/shares", s.createShare)
+				r.Patch("/servers/{id}/shares/{share}", s.updateShare)
+				r.Delete("/servers/{id}/shares/{share}", s.deleteShare)
+				// servers other panels share with this one (share_remote.go)
+				r.Get("/shared-servers", s.listRemoteServers)
+				r.Post("/shared-servers", s.addRemoteServer)
+				r.Patch("/shared-servers/{id}", s.updateRemoteServer)
+				r.Delete("/shared-servers/{id}", s.deleteRemoteServer)
 				r.Get("/servers/{id}/access", s.listAccess)
 				r.Put("/servers/{id}/access/{user}", s.putAccess)
 				r.Delete("/servers/{id}/access/{user}", s.deleteAccess)

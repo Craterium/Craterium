@@ -267,3 +267,16 @@ See "Disk quotas" in docs/decisions.md. Tested with Go tests (`internal/quota`: 
 - **No hard limit:** a running server can write past its quota until it is measured (and stopped, if set). Project quotas are only reported, never configured.
 - Usage and notification state live in memory: after a panel restart every folder is walked once (one per node at a time) and a server already over its quota is notified again.
 - Walks measure apparent sizes; sparse files and hard links count fully, file system overhead (blocks) not at all.
+
+## Shared servers: done (2026-12-10)
+
+See "Shared servers" in docs/decisions.md. Tested with Go tests that run two panels on real HTTP (`internal/httpapi/share_test.go`: create, claim, replay, expired code, loopback refused without the switch, ceiling enforced on the owner, the credential outside its server and route list, forwarded rights only narrowing, federation version refused, local grants above the ceiling refused, a viewer limited to view, recipient API tokens refused, pause and resume, an open console closed within seconds of a revoke, revoked state, leaving ends the share, brute force rate limited, a future-version owner refused before claiming, unreachable owner with backoff and fail-fast) and in a browser with two dev panels on different ports (owner dialog, code, paste with and without the network switch, server page, files, settings with Access, list badge, pause and revoke banners, phone width).
+
+**Still open here:**
+
+- **Not federated in v1:** backups, schedules, worlds, server settings (RAM, sleep), SFTP, database, uploads (the file manager's upload, which goes through the recipient's own chunked uploads), "Share log", and bulk actions on shared servers. The recipient answers them with a clear 403; the UI hides those tabs.
+- **No local audit** of what a recipient's users do on a shared server (the owner audits it with the remote user's name); adding, removing and granting are audited locally.
+- The Users page does not list grants on shared servers; the panel inbox gets no events of shared servers (no notifications on the receiving side, by design for offers; server events could come later).
+- The owner deleting the server ends the credential, but an open console stays until its runtime subscription ends (it is not cancelled like a revoke).
+- Not tested against a real TLS owner across the internet (tests use loopback http with the network switch); the https path uses the same guarded client as notification webhooks.
+- Shares cannot be re-shared (a shared server on panel B cannot be shared again from B): by design.

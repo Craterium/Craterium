@@ -230,7 +230,21 @@ export interface Server {
   disk_stop_minutes: number;
   /** the folder's usage as last measured (quota.ts) */
   disk: DiskStatus;
+  /** set when another panel runs this server and shares it with this one (sharing.ts) */
+  shared?: SharedInfo;
 }
+
+/** a server another panel shares with this one, as the server JSON carries it */
+export interface SharedInfo {
+  owner_name: string;
+  owner_url: string;
+  status: SharedStatus;
+  /** what to tell the user when status is not "ok" */
+  message: string;
+  last_ok_at: string | null;
+}
+
+export type SharedStatus = 'ok' | 'unreachable' | 'revoked' | 'paused' | 'expired' | 'version';
 
 export type WakeMode = 'limbo' | 'hold' | 'kick';
 export type LimboWorld = 'void' | 'room' | 'custom';

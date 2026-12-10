@@ -137,7 +137,7 @@ func tokenBlocked(r *http.Request, t *store.APIToken) string {
 		return "This API token is read-only."
 	}
 	switch seg[0] {
-	case "account", "tokens", "users", "update", "settings", "setup", "dev", "onboarding":
+	case "account", "tokens", "users", "update", "settings", "setup", "dev", "onboarding", "shared-servers", "federation":
 		return "API tokens cannot use this endpoint. Sign in to the panel for account, user, token and panel settings."
 	case "auth":
 		if len(seg) != 2 || seg[1] != "me" {
@@ -156,6 +156,8 @@ func tokenBlocked(r *http.Request, t *store.APIToken) string {
 			switch {
 			case seg[2] == "access":
 				return "API tokens cannot change who has access to a server."
+			case seg[2] == "shares":
+				return "API tokens cannot share servers with other panels. Sign in to the panel."
 			case seg[2] == "sftp" && !read:
 				return "API tokens cannot change SFTP logins. Sign in to the panel."
 			case seg[2] == "database" && len(seg) > 3 && seg[3] == "phpmyadmin":

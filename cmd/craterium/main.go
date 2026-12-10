@@ -276,6 +276,8 @@ func run() error {
 	go priv.Run(ctx)
 	// timed Minecraft bans of running servers are lifted by the panel
 	go srv.Players().Run(ctx, time.Minute)
+	// servers other panels share with this one: their owners are polled
+	go srv.RunSharing(ctx)
 	upd := updater.New(st, log, version, dockerapi.SocketPath(cfg.LocalNode.DockerSocket))
 	upd.SetAgents(hub)
 	upd.Notify = bus
