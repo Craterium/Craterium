@@ -1,0 +1,29 @@
+---- Minecraft Crash Report ----
+// Ouch. That hurt :(
+
+Time: 2026-12-01 08:02:31
+Description: Exception in server tick loop
+
+org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered
+	at MC-BOOTSTRAP/org.spongepowered.mixin/org.spongepowered.asm.mixin.transformer.MixinProcessor.applyMixins(MixinProcessor.java:392)
+	at TRANSFORMER/minecraft@1.21.1/net.minecraft.server.MinecraftServer.tickChildren(MinecraftServer.java:1052)
+Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Redirector onSpawn(Lnet/minecraft/world/entity/Mob;)V in betterspawns.mixins.json:SpawnerMixin from mod betterspawns failed injection check, (0/1) succeeded. Scanned 0 target(s).
+	at MC-BOOTSTRAP/org.spongepowered.mixin/org.spongepowered.asm.mixin.injection.struct.InjectionInfo.postInject(InjectionInfo.java:531)
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Server thread
+Suspected Mods: 
+	Better Spawns (betterspawns), Version: 2.1.0
+		Issue tracker URL: https://example.invalid/betterspawns/issues
+		at TRANSFORMER/betterspawns@2.1.0/net.example.betterspawns.SpawnHooks.onSpawn(SpawnHooks.java:22)
+Stacktrace:
+	at TRANSFORMER/betterspawns@2.1.0/net.example.betterspawns.SpawnHooks.onSpawn(SpawnHooks.java:22)
+
+-- System Details --
+Details:
+	Minecraft Version: 1.21.1
+	Java Version: 21.0.5, Eclipse Adoptium

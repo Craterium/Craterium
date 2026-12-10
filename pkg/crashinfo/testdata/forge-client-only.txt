@@ -1,0 +1,30 @@
+---- Minecraft Crash Report ----
+// Surprise! Haha. Well, this is awkward.
+
+Time: 2026-11-20 12:00:44
+Description: Mod loading error has occurred
+
+java.lang.Exception: Mod Loading has failed
+	at net.minecraftforge.logging.CrashReportExtender.dumpModLoadingCrashReport(CrashReportExtender.java:60) ~[forge-1.20.1-47.3.0-universal.jar%23192!/:?] {re:classloading}
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: main
+Suspected Mod: 
+	Nice Menus (nicemenus), Version: 1.3.0
+		at TRANSFORMER/nicemenus@1.3.0/net.example.nicemenus.NiceMenus.<init>(NiceMenus.java:19)
+Stacktrace:
+	at TRANSFORMER/nicemenus@1.3.0/net.example.nicemenus.NiceMenus.<init>(NiceMenus.java:19)
+
+-- Mod loading issue for: nicemenus --
+Details:
+	Caused by 0: java.lang.RuntimeException: Attempted to load class net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER
+	Mod File: /mods/nicemenus-1.3.0.jar
+
+-- System Details --
+Details:
+	Minecraft Version: 1.20.1
+	Java Version: 17.0.13, Eclipse Adoptium

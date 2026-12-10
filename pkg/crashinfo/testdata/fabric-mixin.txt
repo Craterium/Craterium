@@ -1,0 +1,22 @@
+---- Minecraft Crash Report ----
+// I let you down. Sorry :(
+
+Time: 2026-12-03 22:10:44
+Description: Initializing game
+
+org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered
+	at org.spongepowered.asm.mixin.transformer.MixinProcessor.applyMixins(MixinProcessor.java:392)
+Caused by: org.spongepowered.asm.mixin.throwables.MixinApplyError: Mixin [chunkpregen.mixins.json:ChunkMapMixin] from phase [DEFAULT] in config [chunkpregen.mixins.json] FROM mod chunkpregen failed injection check, (0/1) succeeded. Scanned 0 target(s). Using refmap chunkpregen-refmap.json
+	at org.spongepowered.asm.mixin.transformer.MixinProcessor.handleMixinError(MixinProcessor.java:643)
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- System Details --
+Details:
+	Minecraft Version: 1.21.4
+	Java Version: 21.0.5, Eclipse Adoptium
+	Fabric Mods: 
+		chunkpregen: Chunk Pregenerator 4.4.2
+		fabric-api: Fabric API 0.110.5+1.21.4

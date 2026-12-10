@@ -23,6 +23,7 @@ import (
 	"github.com/Craterium/Craterium/internal/agentlink"
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/crashwatch"
 	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/httpapi"
 	"github.com/Craterium/Craterium/internal/localnode"
@@ -143,9 +144,19 @@ func run() error {
 	serverWatch := notify.NewServerWatch(bus)
 	nodeWatch := notify.NewNodeWatch(bus, time.Minute)
 	ticks := tickwatch.New(bus) // live TPS and lag warnings; Runtime is set with the registry
+	// restarts after crashes and why they happened, for servers on every node
+	crashes := crashwatch.New(st, func(nodeID string) crashwatch.Runtime {
+		if rt := srv.Nodes().For(nodeID); rt != nil {
+			return rt
+		}
+		return nil
+	}, bus, log.With("component", "crashwatch"))
+	serverWatch.OnCrash = crashes.Crashed
+	srv.SetCrashWatch(crashes)
 	hub.SetListeners(nodeWatch.Changed, func(_, id string, state serverrt.State) {
 		serverWatch.Observe(id, string(state))
 		ticks.State(id, state)
+		crashes.State(id, state)
 	})
 	hub.SetLineListener(ticks.Line)
 	go notif.Run(ctx)
@@ -172,6 +183,7 @@ func run() error {
 			case "state":
 				serverWatch.Observe(id, string(ev.State))
 				ticks.State(id, ev.State)
+				crashes.State(id, ev.State)
 			case "line":
 				ticks.Line(id, ev.Line)
 			}
@@ -238,6 +250,7 @@ func run() error {
 		return nil
 	}, log.With("component", "quota"))
 	dq.Notify = bus
+	crashes.SetCanStart(dq.CheckStart)
 	dq.Interval = cfg.Quota.CheckInterval.Duration
 	dq.WarnPercent = cfg.Quota.WarnPercent
 	srv.SetQuota(dq)

@@ -1,0 +1,9 @@
+[18:20:04] [main/INFO]: Loading Minecraft 1.21.4 with Fabric Loader 0.16.9
+[18:20:04] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+A potential solution has been determined, this may resolve your problem:
+	 - Install fabric-api, any version.
+More details:
+	 - Mod 'Lithostitched' (lithostitched) 1.4.4 requires any version of fabric-api, which is missing!
+	at net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51) ~[fabric-loader-0.16.9.jar:?]
+	at net.fabricmc.loader.impl.FabricLoaderImpl.load(FabricLoaderImpl.java:200) ~[fabric-loader-0.16.9.jar:?]

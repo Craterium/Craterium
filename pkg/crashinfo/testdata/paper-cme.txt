@@ -1,0 +1,24 @@
+---- Minecraft Crash Report ----
+// Why is it breaking :(
+
+Time: 2026-12-08 19:30:12
+Description: Exception in server tick loop
+
+java.util.ConcurrentModificationException
+	at java.base/java.util.HashMap$HashIterator.nextNode(HashMap.java:1605)
+	at java.base/java.util.HashMap$KeyIterator.next(HashMap.java:1628)
+	at net.example.regions.RegionTicker.run(RegionTicker.java:57) ~[SimpleRegions-2.0.3.jar:?]
+	at org.bukkit.craftbukkit.scheduler.CraftTask.run(CraftTask.java:78) ~[paper-1.21.4.jar:1.21.4-231-4bd5a5f]
+	at net.minecraft.server.MinecraftServer.tickServer(MinecraftServer.java:1601) ~[paper-1.21.4.jar:1.21.4-231-4bd5a5f]
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- System Details --
+Details:
+	Minecraft Version: 1.21.4
+	Java Version: 21.0.5, Eclipse Adoptium
+	CraftBukkit Information: 
+		Running: Paper version 1.21.4-231-4bd5a5f (MC: 1.21.4) API version 1.21.4-R0.1-SNAPSHOT
+		Plugins: { SimpleRegions v2.0.3 net.example.regions.RegionsPlugin [Author], LuckPerms v5.4.145 me.lucko.luckperms.bukkit.loader.BukkitLoaderPlugin [Luck]}

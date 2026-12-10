@@ -1,0 +1,35 @@
+---- Minecraft Crash Report ----
+// Hey, that tickles! Hehehe!
+
+Time: 2026-12-07 14:22:09
+Description: Ticking entity
+
+java.lang.NullPointerException: Cannot invoke "net.minecraft.world.entity.ai.memory.MemoryModuleType.equals(Object)" because "type" is null
+	at net.minecraft.world.entity.ai.Brain.hasMemoryValue(Brain.java:198)
+	at net.minecraft.world.entity.npc.Villager.handler$zza000$villagerplus$tickBrain(Villager.java:1220)
+	at net.minecraft.world.entity.npc.Villager.customServerAiStep(Villager.java:240)
+	at net.minecraft.world.entity.Mob.serverAiStep(Mob.java:812)
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Server thread
+Stacktrace:
+	at net.minecraft.world.entity.ai.Brain.hasMemoryValue(Brain.java:198)
+
+-- Entity being ticked --
+Details:
+	Entity Type: minecraft:villager (net.minecraft.world.entity.npc.Villager)
+	Entity ID: 4182
+	Entity Name: Villager
+	Entity's Exact location: 120.50, 68.00, -332.50
+	Entity's Block location: World: (120,68,-333), Section: (at 8,4,3 in 7,4,-21; chunk contains blocks 112,-64,-336 to 127,319,-321)
+Stacktrace:
+	at net.minecraft.world.level.Level.guardEntityTick(Level.java:523)
+
+-- System Details --
+Details:
+	Minecraft Version: 1.21.4
+	Java Version: 21.0.5, Eclipse Adoptium
