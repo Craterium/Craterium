@@ -473,3 +473,33 @@ func (r *Remote) Update(ctx context.Context, in nodeapi.AgentUpdate) (nodeapi.Ag
 	err = p.Call(cctx, nodeapi.CallUpdate, in, &out)
 	return out, err
 }
+
+// Register tells the agent about a server it does not run yet (a copy or a
+// server moved onto this node), so it accepts files and backup calls for it.
+// It is servers.restore with that one server: after the first restore of a
+// connection the agent only adds servers it does not track, so every agent
+// version understands it and running servers are never touched.
+func (r *Remote) Register(ctx context.Context, s *serverrt.Server) error {
+	p, err := r.peerOrErr()
+	if err != nil {
+		return err
+	}
+	r.hub.mu.RLock()
+	behind := r.hub.behindProxy
+	r.hub.mu.RUnlock()
+	cctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	var got map[string]nodeapi.Restored
+	if err := p.Call(cctx, nodeapi.CallRestore, nodeapi.Restore{Servers: []*serverrt.Server{s}, BehindProxy: behind}, &got); err != nil {
+		return backupErr(err)
+	}
+	i := r.inst(s.ID)
+	i.mu.Lock()
+	st := serverrt.StateStopped
+	if g, ok := got[s.ID]; ok && g.Snapshot.State != "" {
+		st = g.Snapshot.State
+	}
+	i.emit(serverrt.Event{Type: "state", State: st})
+	i.mu.Unlock()
+	return nil
+}

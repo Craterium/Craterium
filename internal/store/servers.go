@@ -70,7 +70,10 @@ type Server struct {
 	// container from the host (see pkg/serverrt/forward.go).
 	PluginPorts bool `json:"plugin_ports"`
 	// Category groups the server in the server list ("" = none).
-	Category  string    `json:"category"`
+	Category string `json:"category"`
+	// CopyOf is the server this one is a test copy of ("" = none): it was
+	// cloned from it and may be refreshed from it, never the other way.
+	CopyOf    string    `json:"copy_of"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -81,14 +84,14 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, limbo_watermark, limbo_world, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, plugin_ports, category, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, limbo_watermark, limbo_world, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, plugin_ports, category, copy_of, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	var extra string
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.LimboWatermark, &v.LimboWorld, &v.JavaPreset, &v.JavaExtra, &v.DiskQuotaMB, &v.DiskStopMinutes, &v.PluginPorts, &v.Category, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.LimboWatermark, &v.LimboWorld, &v.JavaPreset, &v.JavaExtra, &v.DiskQuotaMB, &v.DiskStopMinutes, &v.PluginPorts, &v.Category, &v.CopyOf, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -226,6 +229,51 @@ func (s *Store) SetCategory(ctx context.Context, id, category string) error {
 // SetPluginPorts turns forwarding the ports a server's plugins open on or off.
 func (s *Store) SetPluginPorts(ctx context.Context, id string, on bool) error {
 	return s.execOne(ctx, `UPDATE servers SET plugin_ports = ?, updated_at = ? WHERE id = ?`, on, now(), id)
+}
+
+// CloneServer inserts a copy of the server src as v: v names the new
+// server's ID (filled in), node, name, port and install state; every other
+// setting is copied from src's row, except what must not carry over to a
+// copy: the hostname, autostart, Bedrock, extra ports and the disk quota
+// (v.DiskQuotaMB). copyOf links the copy to src ("" = a plain copy).
+func (s *Store) CloneServer(ctx context.Context, src string, v *Server, copyOf, eulaBy string) error {
+	v.ID = NewID()
+	v.CreatedAt = time.Now().UTC()
+	t := v.CreatedAt.Unix()
+	var by, at any
+	if eulaBy != "" {
+		by, at = eulaBy, t
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO servers (id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port,
+		hostname, java_major, launch, install_state, install_error, eula_accepted_by, eula_accepted_at, created_at, updated_at,
+		sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports,
+		limbo_op_logs, limbo_watermark, limbo_world, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, plugin_ports, category, copy_of)
+		SELECT ?, ?, ?, runtime, software, kind, mc_version, build, memory_mb, ?,
+		'', java_major, launch, ?, '', ?, ?, ?, ?,
+		sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, 0, 0, '[]',
+		limbo_op_logs, limbo_watermark, CASE WHEN limbo_world = 'custom' THEN 'void' ELSE limbo_world END, java_preset, java_extra, ?, disk_stop_minutes, plugin_ports, category, ?
+		FROM servers WHERE id = ?`,
+		v.ID, v.NodeID, v.Name, v.Port, v.InstallState, by, at, t, t, v.DiskQuotaMB, copyOf, src)
+	if err != nil {
+		return err
+	}
+	got, err := s.Server(ctx, v.ID)
+	if err != nil {
+		return err
+	}
+	*v = *got
+	return nil
+}
+
+// MoveServer puts a server on another node with its port there, in one step:
+// the move is done the moment this succeeds.
+func (s *Store) MoveServer(ctx context.Context, id, nodeID string, port int) error {
+	return s.execOne(ctx, `UPDATE servers SET node_id = ?, port = ?, updated_at = ? WHERE id = ?`, nodeID, port, now(), id)
+}
+
+// SetCopyOf links a server to the server it is a test copy of ("" = none).
+func (s *Store) SetCopyOf(ctx context.Context, id, copyOf string) error {
+	return s.execOne(ctx, `UPDATE servers SET copy_of = ?, updated_at = ? WHERE id = ?`, copyOf, now(), id)
 }
 
 // UsedPorts returns the ports taken on a node: game ports, databases and

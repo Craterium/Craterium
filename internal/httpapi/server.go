@@ -113,8 +113,11 @@ type Server struct {
 
 	sso *ssoState // single sign-on: OIDC and LDAP (sso.go)
 
-	router http.Handler // what Handler built; MCP tools call the API through it (mcp.go)
-	mig    *migrations  // software changes (migrate.go)
+	router http.Handler  // what Handler built; MCP tools call the API through it (mcp.go)
+	mig    *migrations   // software changes (migrate.go)
+	xfer   *transferJobs // clones, refreshes and moves (transfer.go)
+	// onlineHook replaces the hub's view of which remote nodes are online (tests)
+	onlineHook func(nodeID string) bool
 }
 
 func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logger, version string) (*Server, error) {
@@ -143,6 +146,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		heads:        players.NewHeads(),
 		uploads:      newUploadStore(cfg.Data.Dir),
 		mig:          newMigrations(),
+		xfer:         newTransferJobs(),
 		sso:          newSSOState(),
 	}
 	s.playerSvc = s.newPlayers()
@@ -262,6 +266,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/metrics", s.serverMetrics)
 			r.Get("/servers/{id}/disk", s.getDisk)
 			r.Get("/servers/{id}/tick", s.getTick)
+			r.Get("/servers/{id}/transfer", s.transferStatus) // clone, refresh, move (transfer.go)
 			r.Get("/servers/{id}/progress", s.getProgress)
 			r.Post("/servers/{id}/disk/refresh", s.refreshDisk)
 			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
@@ -410,6 +415,11 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/servers/{id}/migrate/plan", s.migratePlanHandler)
 				r.Post("/servers/{id}/migrate/plan", s.migratePlanHandler)
 				r.Post("/servers/{id}/migrate", s.migrateApplyHandler)
+				// copies, test-copy refreshes and moves (transfer.go)
+				r.Post("/servers/{id}/clone", s.cloneServer)
+				r.Post("/servers/{id}/refresh", s.refreshServer)
+				r.Post("/servers/{id}/move", s.moveServer)
+				r.Delete("/servers/{id}/copy-of", s.unlinkCopy)
 
 				r.Post("/nodes", s.createNode)
 				r.Patch("/nodes/{id}", s.renameNode)
