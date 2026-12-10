@@ -10,12 +10,18 @@
   import Modal from '#lib/components/Modal.svelte';
   import ProgressBar from '#lib/components/ProgressBar.svelte';
   import ProgressRing from '#lib/components/ProgressRing.svelte';
+  import BackupBrowser from '#lib/components/BackupBrowser.svelte';
 
   // nodeName is set for servers on a remote node: their backups are stored on that node
   let { serverID, running, nodeName = '', rights = [] }: { serverID: string; running: boolean; nodeName?: string; rights?: readonly Right[] } = $props();
   const canBackup = $derived(has(rights, 'backups'));
   // an uploaded backup brings files the server runs: it also needs files.write
   const canUpload = $derived(canBackup && has(rights, 'files.write'));
+  // browsing shows the server's files: it also needs files.read
+  const canBrowse = $derived(canBackup && has(rights, 'files.read'));
+  // the backup whose files are shown instead of the list
+  let browsing = $state<Backup | null>(null);
+  let started = $state('');
   const diskLabel = $derived(nodeName ? 'Node' : 'Disk');
   const diskText = $derived(nodeName ? `the disk of the node ${nodeName}` : 'the node disk');
 
@@ -203,6 +209,7 @@
 
   const opLabel: Record<string, string> = {
     restore: 'Restoring a backup',
+    restore_paths: 'Restoring files from a backup',
     restart: 'Scheduled restart',
     backup: 'Backing up',
     migrate: 'Changing the software',
@@ -233,6 +240,14 @@
   }
 </script>
 
+{#if browsing}
+  <BackupBrowser
+    {serverID}
+    backup={browsing}
+    onclose={() => (browsing = null)}
+    onstarted={(text) => ((browsing = null), (started = text), load())}
+  />
+{:else}
 <section class="card">
   <header class="row head">
     <h2><Icon name="backup" /> Backups</h2>
@@ -263,6 +278,13 @@
   </p>
 
   {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
+  {#if started}
+    <p class="small row started">
+      <Icon name="info" />
+      {started} The result shows in the console.
+      <button class="btn btn--ghost btn--sm" onclick={() => (started = '')} aria-label="Dismiss"><Icon name="close" /></button>
+    </p>
+  {/if}
   {#if list?.operation}
     <div class="op-box">
       <p class="op"><Status state="starting" label={opText(list.operation)} /><span class="muted small">since {ago(list.operation.started_at)}</span></p>
@@ -342,6 +364,11 @@
                 {/if}
               </td>
               <td class="end">
+                {#if b.status === 'done' && canBrowse}
+                  <button class="btn btn--ghost btn--sm" onclick={() => (browsing = b)} aria-label="Browse files" title="Browse files and restore single ones">
+                    <Icon name="folder-open" />
+                  </button>
+                {/if}
                 {#if b.status === 'done' && canBackup}
                   <a class="btn btn--ghost btn--sm" href="/api/v1{base}/{b.id}/download" download aria-label="Download">
                     <Icon name="download" />
@@ -368,6 +395,7 @@
     </div>
   {/if}
 </section>
+{/if}
 
 <form class="card" onsubmit={saveIgnore}>
   <h2><Icon name="filter" /> Leave out of backups</h2>
@@ -520,6 +548,10 @@
   }
   .scroll {
     overflow-x: auto;
+  }
+  .started {
+    gap: 8px;
+    align-items: center;
   }
   .op-box {
     display: grid;

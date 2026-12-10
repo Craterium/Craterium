@@ -157,7 +157,20 @@ func (d Disk) BackupArchive(ctx context.Context, serverID string, req ArchiveReq
 		}
 		m.Flush()
 	}
-	st, err := WriteProgress(d.ServerDir(serverID), ig, &ctxWriter{ctx: ctx, w: bw}, dump, m)
+	// the index is written alongside (index.go); without one the backup is
+	// still complete, browsing it then reads it once
+	idxPartial := indexPath(final) + ".partial"
+	idx, ierr := os.OpenFile(idxPartial, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	var st Stats
+	if ierr == nil {
+		defer func() {
+			idx.Close()
+			os.Remove(idxPartial)
+		}()
+		st, err = WriteIndexed(d.ServerDir(serverID), ig, &ctxWriter{ctx: ctx, w: bw}, dump, m, idx)
+	} else {
+		st, err = WriteProgress(d.ServerDir(serverID), ig, &ctxWriter{ctx: ctx, w: bw}, dump, m)
+	}
 	if err != nil {
 		return res, err
 	}
@@ -175,6 +188,9 @@ func (d Disk) BackupArchive(ctx context.Context, serverID string, req ArchiveReq
 		return res, err
 	}
 	ok = true
+	if ierr == nil && idx.Close() == nil {
+		_ = os.Rename(idxPartial, indexPath(final))
+	}
 	res.Size, res.SHA256, res.Unpacked = cw.n, hex.EncodeToString(h.Sum(nil)), st.Bytes
 	res.Warnings = append(res.Warnings, st.Warnings...)
 	return res, nil
@@ -335,8 +351,10 @@ func (d Disk) BackupUpload(ctx context.Context, serverID, file string, t S3Targe
 	return c.Put(ctx, t.Key, f, fi.Size())
 }
 
-// BackupRemove deletes an archive; with file "" it deletes every archive of the
-// server (the server is being deleted). A missing file is not an error.
+// BackupRemove deletes an archive and its index; with file "" it deletes
+// every archive of the server (the server is being deleted). A missing file
+// is not an error, so it also removes the index of a backup that is only in
+// S3.
 func (d Disk) BackupRemove(_ context.Context, serverID, file string) error {
 	if file == "" {
 		if !validName(serverID) {
@@ -349,6 +367,10 @@ func (d Disk) BackupRemove(_ context.Context, serverID, file string) error {
 		return err
 	}
 	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// its index (also kept for a backup that is only in S3)
+	if err := os.Remove(indexPath(p)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	_ = os.Remove(filepath.Dir(p)) // the server's folder, once it is empty
@@ -539,11 +561,13 @@ func (d Disk) restoreDatabase(ctx context.Context, serverID string, want bool, d
 // rolled back (the server folder is missing but the replaced one exists) or
 // its leftovers removed.
 func (d Disk) Recover(log *slog.Logger) {
+	// archives and indexes
 	partials, _ := filepath.Glob(filepath.Join(d.Root, "*", "*.partial"))
 	for _, p := range partials {
 		_ = os.Remove(p)
 	}
 	parent := filepath.Dir(d.ServerDir("x"))
+	recoverStages(parent)
 	entries, err := os.ReadDir(parent)
 	if err != nil {
 		return
@@ -567,11 +591,20 @@ func (d Disk) Recover(log *slog.Logger) {
 	}
 }
 
-type countWriter struct{ n int64 }
+// countWriter counts what is written through it to w (nil: discards).
+type countWriter struct {
+	w io.Writer
+	n int64
+}
 
 func (c *countWriter) Write(p []byte) (int, error) {
-	c.n += int64(len(p))
-	return len(p), nil
+	if c.w == nil {
+		c.n += int64(len(p))
+		return len(p), nil
+	}
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // ctxWriter stops a long archive when ctx is cancelled.

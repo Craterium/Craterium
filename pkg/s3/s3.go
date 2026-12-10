@@ -236,6 +236,28 @@ func (c *Client) Get(ctx context.Context, key string) (io.ReadCloser, int64, err
 	return res.Body, res.ContentLength, nil
 }
 
+// GetRange returns the object from byte off to its end (a Range request), so
+// a reader can start in the middle of a large object. A server that ignores
+// the range sends the whole object; the bytes before off are then skipped
+// here.
+func (c *Client) GetRange(ctx context.Context, key string, off int64) (io.ReadCloser, error) {
+	if off <= 0 {
+		r, _, err := c.Get(ctx, key)
+		return r, err
+	}
+	res, err := c.send(ctx, http.MethodGet, key, nil, http.Header{"Range": {fmt.Sprintf("bytes=%d-", off)}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusPartialContent {
+		if _, err := io.CopyN(io.Discard, res.Body, off); err != nil {
+			res.Body.Close()
+			return nil, err
+		}
+	}
+	return res.Body, nil
+}
+
 // Delete removes key. Deleting a missing key is not an error.
 func (c *Client) Delete(ctx context.Context, key string) error {
 	_, err := c.do(ctx, http.MethodDelete, key, nil, nil, nil)

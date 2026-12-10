@@ -56,12 +56,24 @@ Tested: Go tests (archive round trip, traversal and symlink rejection, retention
   - **Deleting a remote server** removes its backups folder through `backup.remove` (tested with a fake agent, not end to end).
   - The node must reach S3 itself; "Test connection" runs from the panel only. A per-node S3 test would need a call.
   - An agent older than these calls answers them with an unknown-call error; the panel does not check the agent version first.
-- No **per-file restore** (browse an archive). ~~Progress percentage~~ **done 2026-12-10** (docs/decisions.md "Progress of long jobs"); older agents send no progress (indeterminate). Not checked end to end: a real remote agent (progress notifications, `backup.store`), Docker pull progress against a daemon, S3 against a real server.
+- ~~No per-file restore~~ **done 2026-12-10**, see "Single files from a backup" below. ~~Progress percentage~~ **done 2026-12-10** (docs/decisions.md "Progress of long jobs"); older agents send no progress (indeterminate). Not checked end to end: a real remote agent (progress notifications, `backup.store`), Docker pull progress against a daemon, S3 against a real server.
 - ~~**Free-space check**~~ **done 2026-12-04** before backups, restores, imports and zip uploads (estimates in docs/decisions.md). Remote folder sizes need an agent built against this `pkg/fileops` (`disk.usage`); older agents are estimated from the newest backup.
 - **Backups dir is fixed** to `<data>/backups` (panel and agent); a config key for another disk would be easy (the restore temp folder must stay next to the server folders).
 - A **download of an S3-only backup** is streamed through the panel (no presigned URL). Restores of S3-only backups download it on the server's node (the panel host for local servers).
 - The S3 secret is stored in plain text in the database, like TOTP secrets.
 - ~~Notifications on failed backups or schedules~~ done with notifications (2026-12-04).
+
+## Single files from a backup: done 2026-12-10
+
+Browse a finished backup, preview text files, restore files and folders into `restored/<date>/` or in place, download them as a zip. Decisions in docs/decisions.md ("Single files from a backup"). Code: `pkg/backupfs` (`index.go`, `browse.go`, frames in `archive.go`), `pkg/nodeapi/browse.go` (handlers the agent and the tests share), `internal/agentlink/backupbrowse.go`, `internal/backup/paths.go`, `internal/httpapi/backupfiles.go`, `BackupBrowser.svelte`; agent branch `wt/filerestore` (feature `backup.browse`). Tested with Go tests (framed archive round trip, index built from an old archive, 120,000-entry archive, traversal/absolute/`.craterium`/escaping links refused, side folder and in place, folder replace removes newer files, symlinks, S3-only with and without range support, zip, API rights and masking, audit, fake remote agent, old agent refused) and in a browser on the built binary (browse, preview, side-folder and in-place restore with safety backup, phone width).
+
+**Still open here:**
+
+- Not tried with a real remote agent or a real S3 (range requests are only checked against a stand-in), nor on a backup of many GB (the 120,000-entry test is synthetic).
+- In place takes a safety backup of the **whole** server; one of just the replaced paths would be faster for big servers but needs a "partial" flag on backups (a full restore of a partial one would wipe the server).
+- `restored/` is part of the server folder, so later backups include it until the user deletes it. No cleanup or warning yet.
+- Older agents (no `backup.browse`) are refused with "update the agent"; the agent's go.mod must move to a panel release with `pkg/nodeapi/browse.go` (build with a go.work until then).
+- The file list of an S3-only backup is built by streaming the whole object once from the node; with "keep a local copy" off the list built at backup time is removed with the local archive.
 
 ## Bot protection in the proxy: done 2026-12-10
 

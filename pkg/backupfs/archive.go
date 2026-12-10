@@ -80,17 +80,56 @@ func WriteWithDatabase(dir string, ig *Ignore, out io.Writer, dump string) (Stat
 // WriteProgress is WriteWithDatabase that counts the bytes of the files it
 // reads on m (nil: no counting).
 func WriteProgress(dir string, ig *Ignore, out io.Writer, dump string, m *progress.Meter) (Stats, error) {
+	return writeArchive(dir, ig, out, dump, m, nil)
+}
+
+// WriteIndexed is WriteProgress that also writes the archive's index to idx
+// (see index.go) and starts a new zstd frame every frameSize bytes, at an
+// entry boundary, so single files can be read without decompressing the
+// archive from the start. The result is still one valid tar.zst stream.
+func WriteIndexed(dir string, ig *Ignore, out io.Writer, dump string, m *progress.Meter, idx io.Writer) (Stats, error) {
+	iw, err := newIndexWriter(idx)
+	if err != nil {
+		return Stats{}, err
+	}
+	st, err := writeArchive(dir, ig, out, dump, m, iw)
+	if err != nil {
+		return st, err
+	}
+	return st, iw.close()
+}
+
+// frameSize is how much (uncompressed) goes into one zstd frame of an
+// indexed archive: reading one file decompresses at most about this much
+// before it. Small enough for a quick preview, large enough that the
+// compression ratio does not suffer (the default window is smaller).
+var frameSize int64 = 16 << 20
+
+// archiveWriter writes tar entries into zstd frames, counting where each
+// entry's data starts for the index.
+type archiveWriter struct {
+	out   *countWriter // compressed bytes written so far
+	zw    *zstd.Encoder
+	plain *countWriter // uncompressed bytes in the current frame
+	tw    *tar.Writer
+	frame int64 // offset of the current frame in the archive
+	idx   *indexWriter
+}
+
+func writeArchive(dir string, ig *Ignore, out io.Writer, dump string, m *progress.Meter, idx *indexWriter) (Stats, error) {
 	var st Stats
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return st, err
 	}
 	defer root.Close()
-	zw, err := zstd.NewWriter(out, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderConcurrency(encoderConcurrency()))
+	aw := &archiveWriter{out: &countWriter{w: out}, plain: &countWriter{}, idx: idx}
+	aw.zw, err = zstd.NewWriter(aw.out, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderConcurrency(encoderConcurrency()))
 	if err != nil {
 		return st, err
 	}
-	tw := tar.NewWriter(zw)
+	aw.plain.w = aw.zw
+	aw.tw = tar.NewWriter(aw.plain)
 	walkErr := fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if rel == "." {
 			return err
@@ -109,26 +148,55 @@ func WriteProgress(dir string, ig *Ignore, out io.Writer, dump string, m *progre
 			}
 			return nil
 		}
-		return addEntry(root, tw, rel, d, &st, m)
+		return addEntry(root, aw, rel, d, &st, m)
 	})
 	if walkErr != nil {
-		zw.Close()
+		aw.zw.Close()
 		return st, walkErr
 	}
 	if dump != "" {
-		if err := addDump(tw, dump); err != nil {
-			zw.Close()
+		if err := addDump(aw, dump); err != nil {
+			aw.zw.Close()
 			return st, fmt.Errorf("adding the database dump: %w", err)
 		}
 	}
-	if err := tw.Close(); err != nil {
-		zw.Close()
+	if err := aw.tw.Close(); err != nil {
+		aw.zw.Close()
 		return st, err
 	}
-	return st, zw.Close()
+	if err := aw.zw.Close(); err != nil {
+		return st, err
+	}
+	if idx != nil {
+		idx.size = aw.out.n
+	}
+	return st, nil
 }
 
-func addEntry(root *os.Root, tw *tar.Writer, rel string, d fs.DirEntry, st *Stats, m *progress.Meter) error {
+// header writes hdr, first closing the current zstd frame when it is full
+// (indexed archives only), and records the entry in the index.
+func (aw *archiveWriter) header(hdr *tar.Header) error {
+	if aw.idx != nil && aw.plain.n >= frameSize {
+		// the previous file's padding first: the new frame starts at a header
+		if err := aw.tw.Flush(); err != nil {
+			return err
+		}
+		if err := aw.zw.Close(); err != nil {
+			return err
+		}
+		aw.zw.Reset(aw.out)
+		aw.frame, aw.plain.n = aw.out.n, 0
+	}
+	if err := aw.tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+	if aw.idx != nil && hdr.Name != DatabaseEntry {
+		return aw.idx.add(entryOf(hdr, strings.TrimSuffix(hdr.Name, "/"), aw.frame, aw.plain.n))
+	}
+	return nil
+}
+
+func addEntry(root *os.Root, aw *archiveWriter, rel string, d fs.DirEntry, st *Stats, m *progress.Meter) error {
 	fi, err := d.Info()
 	if err != nil {
 		st.warn("%s: %v", rel, unwrapPath(err))
@@ -144,7 +212,7 @@ func addEntry(root *os.Root, tw *tar.Writer, rel string, d fs.DirEntry, st *Stat
 	case fi.IsDir():
 		hdr.Typeflag, hdr.Name = tar.TypeDir, rel+"/"
 		st.Dirs++
-		return tw.WriteHeader(hdr)
+		return aw.header(hdr)
 	case fi.Mode()&fs.ModeSymlink != 0:
 		target, err := root.Readlink(rel)
 		if err != nil {
@@ -161,16 +229,16 @@ func addEntry(root *os.Root, tw *tar.Writer, rel string, d fs.DirEntry, st *Stat
 		}
 		hdr.Typeflag, hdr.Linkname = tar.TypeSymlink, target
 		st.Symlinks++
-		return tw.WriteHeader(hdr)
+		return aw.header(hdr)
 	case fi.Mode().IsRegular():
-		return addFile(root, tw, rel, hdr, st, m)
+		return addFile(root, aw, rel, hdr, st, m)
 	default:
 		st.warn("%s: left out, not a regular file (%s)", rel, fi.Mode().Type())
 		return nil
 	}
 }
 
-func addFile(root *os.Root, tw *tar.Writer, rel string, hdr *tar.Header, st *Stats, m *progress.Meter) error {
+func addFile(root *os.Root, aw *archiveWriter, rel string, hdr *tar.Header, st *Stats, m *progress.Meter) error {
 	f, err := root.Open(rel)
 	if err != nil {
 		// deleted since the listing (logs, temp files) or unreadable
@@ -186,9 +254,10 @@ func addFile(root *os.Root, tw *tar.Writer, rel string, hdr *tar.Header, st *Sta
 	hdr.Typeflag = tar.TypeReg
 	hdr.Size = fi.Size()
 	hdr.ModTime = fi.ModTime()
-	if err := tw.WriteHeader(hdr); err != nil {
+	if err := aw.header(hdr); err != nil {
 		return err
 	}
+	tw := aw.tw
 	var src io.Reader = f
 	if m.Active() {
 		src = m.Reader(f)
@@ -212,7 +281,7 @@ func addFile(root *os.Root, tw *tar.Writer, rel string, hdr *tar.Header, st *Sta
 	return nil
 }
 
-func addDump(tw *tar.Writer, p string) error {
+func addDump(aw *archiveWriter, p string) error {
 	f, err := os.Open(p)
 	if err != nil {
 		return err
@@ -223,10 +292,10 @@ func addDump(tw *tar.Writer, p string) error {
 		return err
 	}
 	hdr := &tar.Header{Name: DatabaseEntry, Typeflag: tar.TypeReg, Mode: 0o600, Size: fi.Size(), ModTime: fi.ModTime(), Format: tar.FormatPAX}
-	if err := tw.WriteHeader(hdr); err != nil {
+	if err := aw.header(hdr); err != nil {
 		return err
 	}
-	_, err = io.CopyN(tw, f, fi.Size())
+	_, err = io.CopyN(aw.tw, f, fi.Size())
 	return err
 }
 
@@ -327,102 +396,127 @@ func Extract(r io.Reader, dest string) (Stats, error) {
 // ExtractWithDatabase is Extract that passes the DatabaseEntry, if the archive
 // has one, to dump instead of refusing it. A nil dump refuses it like Extract.
 func ExtractWithDatabase(r io.Reader, dest string, dump func(io.Reader) error) (Stats, error) {
-	var st Stats
 	root, err := os.OpenRoot(dest)
 	if err != nil {
-		return st, err
+		return Stats{}, err
 	}
 	defer root.Close()
 	zr, err := zstd.NewReader(r, zstd.WithDecoderMaxWindow(maxWindow), zstd.WithDecoderConcurrency(1))
 	if err != nil {
-		return st, err
+		return Stats{}, err
 	}
 	defer zr.Close()
 	tr := tar.NewReader(zr)
 
-	var links []pendingLink
-	var dirs []pendingDir
-	linkSet := map[string]bool{}
-	seen := map[string]bool{}
+	x := newExtractor(root)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return st, fmt.Errorf("read the backup: %w", err)
+			return x.st, fmt.Errorf("read the backup: %w", err)
 		}
 		if dump != nil && hdr.Name == DatabaseEntry && hdr.Typeflag == tar.TypeReg {
 			if err := dump(io.LimitReader(tr, hdr.Size)); err != nil {
-				return st, err
+				return x.st, err
 			}
 			dump = nil // only one
 			continue
 		}
 		name, err := cleanName(hdr.Name)
 		if err != nil {
-			return st, err
+			return x.st, err
 		}
-		if seen[name] && hdr.Typeflag != tar.TypeDir {
-			return st, fmt.Errorf("%w: %q appears twice", ErrUnsafeArchive, name)
-		}
-		seen[name] = true
-		mode := fs.FileMode(hdr.Mode).Perm()
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := root.MkdirAll(name, 0o750); err != nil {
-				return st, err
-			}
-			dirs = append(dirs, pendingDir{name, mode, hdr.ModTime})
-			st.Dirs++
-		case tar.TypeReg:
-			if err := extractFile(root, name, tr, hdr.Size, mode, hdr.ModTime); err != nil {
-				return st, err
-			}
-			st.Files++
-			st.Bytes += hdr.Size
-		case tar.TypeSymlink:
-			if !linkInside(name, hdr.Linkname) {
-				return st, fmt.Errorf("%w: the symlink %q points outside the server folder", ErrUnsafeArchive, name)
-			}
-			if !linkPlain(hdr.Linkname) {
-				// could resolve outside through another link; Write leaves
-				// such links out, older backups may still have them
-				st.warn("%s: skipped, the symlink's target goes back up after going down (%s)", name, hdr.Linkname)
-				continue
-			}
-			links = append(links, pendingLink{name, hdr.Linkname})
-			linkSet[name] = true
-		default:
-			st.warn("%s: skipped, unsupported entry type %q", name, hdr.Typeflag)
+		if err := x.entry(hdr, name, tr); err != nil {
+			return x.st, err
 		}
 	}
+	err = x.finish()
+	return x.st, err
+}
 
+// extractor writes tar entries below a root: files and folders at once,
+// symlinks last, and nothing below a symlink (see Extract).
+type extractor struct {
+	root    *os.Root
+	st      Stats
+	links   []pendingLink
+	dirs    []pendingDir
+	linkSet map[string]bool
+	seen    map[string]bool
+}
+
+func newExtractor(root *os.Root) *extractor {
+	return &extractor{root: root, linkSet: map[string]bool{}, seen: map[string]bool{}}
+}
+
+// entry writes one entry; name is hdr.Name checked by cleanName.
+func (x *extractor) entry(hdr *tar.Header, name string, r io.Reader) error {
+	if x.seen[name] && hdr.Typeflag != tar.TypeDir {
+		return fmt.Errorf("%w: %q appears twice", ErrUnsafeArchive, name)
+	}
+	x.seen[name] = true
+	mode := fs.FileMode(hdr.Mode).Perm()
+	switch hdr.Typeflag {
+	case tar.TypeDir:
+		if err := x.root.MkdirAll(name, 0o750); err != nil {
+			return err
+		}
+		x.dirs = append(x.dirs, pendingDir{name, mode, hdr.ModTime})
+		x.st.Dirs++
+	case tar.TypeReg:
+		if err := extractFile(x.root, name, r, hdr.Size, mode, hdr.ModTime); err != nil {
+			return err
+		}
+		x.st.Files++
+		x.st.Bytes += hdr.Size
+	case tar.TypeSymlink:
+		if !linkInside(name, hdr.Linkname) {
+			return fmt.Errorf("%w: the symlink %q points outside the server folder", ErrUnsafeArchive, name)
+		}
+		if !linkPlain(hdr.Linkname) {
+			// could resolve outside through another link; Write leaves
+			// such links out, older backups may still have them
+			x.st.warn("%s: skipped, the symlink's target goes back up after going down (%s)", name, hdr.Linkname)
+			return nil
+		}
+		x.links = append(x.links, pendingLink{name, hdr.Linkname})
+		x.linkSet[name] = true
+	default:
+		x.st.warn("%s: skipped, unsupported entry type %q", name, hdr.Typeflag)
+	}
+	return nil
+}
+
+// finish checks that nothing lies below a symlink, creates the symlinks and
+// sets the folders' modes and times.
+func (x *extractor) finish() error {
 	// nothing may sit below a symlink: it would have been written through the
 	// link's target, not where the archive says
-	for name := range seen {
+	for name := range x.seen {
 		for p := path.Dir(name); p != "."; p = path.Dir(p) {
-			if linkSet[p] {
-				return st, fmt.Errorf("%w: %q lies below the symlink %q", ErrUnsafeArchive, name, p)
+			if x.linkSet[p] {
+				return fmt.Errorf("%w: %q lies below the symlink %q", ErrUnsafeArchive, name, p)
 			}
 		}
 	}
-	for _, l := range links {
-		if err := root.MkdirAll(path.Dir(l.name), 0o750); err != nil {
-			return st, err
+	for _, l := range x.links {
+		if err := x.root.MkdirAll(path.Dir(l.name), 0o750); err != nil {
+			return err
 		}
-		if err := root.Symlink(l.target, l.name); err != nil {
-			return st, err
+		if err := x.root.Symlink(l.target, l.name); err != nil {
+			return err
 		}
-		st.Symlinks++
+		x.st.Symlinks++
 	}
 	// deepest first: setting a folder's time after its contents keeps it
-	sort.Slice(dirs, func(a, b int) bool { return dirs[a].name > dirs[b].name })
-	for _, d := range dirs {
-		_ = root.Chmod(d.name, d.mode|0o700) // the owner must keep access to restore into it
-		_ = root.Chtimes(d.name, d.mtime, d.mtime)
+	sort.Slice(x.dirs, func(a, b int) bool { return x.dirs[a].name > x.dirs[b].name })
+	for _, d := range x.dirs {
+		_ = x.root.Chmod(d.name, d.mode|0o700) // the owner must keep access to restore into it
+		_ = x.root.Chtimes(d.name, d.mtime, d.mtime)
 	}
-	return st, nil
+	return nil
 }
 
 func extractFile(root *os.Root, name string, r io.Reader, size int64, mode fs.FileMode, mtime time.Time) error {

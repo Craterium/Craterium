@@ -364,6 +364,12 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/servers/{id}/backups/{backup}/download", s.downloadBackup)
 				r.Post("/servers/{id}/backups/{backup}/restore", s.restoreBackup)
 				r.Patch("/servers/{id}/backups/{backup}", s.updateBackup)
+				// single files and folders of a backup: also files.read, and
+				// secrets for downloads (backupfiles.go)
+				r.Get("/servers/{id}/backups/{backup}/files", s.browseBackup)
+				r.Get("/servers/{id}/backups/{backup}/files/content", s.backupFileContent)
+				r.Get("/servers/{id}/backups/{backup}/files/download", s.downloadBackupFiles)
+				r.Post("/servers/{id}/backups/{backup}/files/restore", s.restoreBackupFiles)
 			})
 			r.Group(func(r chi.Router) {
 				r.Use(s.need(store.RightSchedules))

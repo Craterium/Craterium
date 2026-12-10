@@ -347,7 +347,7 @@ export interface Backup {
 
 /** the task running for a server: one at a time */
 export interface BackupOperation {
-  kind: 'backup' | 'upload' | 'restore' | 'restart' | 'delete';
+  kind: 'backup' | 'upload' | 'restore' | 'restore_paths' | 'restart' | 'delete';
   backup_id?: string;
   step: string;
   started_at: string;
@@ -368,6 +368,43 @@ export interface BackupList {
   max_upload: number;
   /** where an uploaded backup goes: the node's disk, S3 only (its agent cannot receive it), or nowhere */
   upload_to: 'node' | 's3' | '';
+}
+
+/** one file or folder inside a backup; a folder's size and items count everything below it */
+export interface BackupFileEntry {
+  name: string;
+  path: string;
+  type: 'dir' | 'file' | 'symlink';
+  size: number;
+  mod_time: string;
+  items?: number;
+  link?: string;
+}
+
+/** GET /servers/{id}/backups/{backup}/files: a folder or a search, or the file list still being read */
+export type BackupFiles =
+  | { state: 'indexing'; started_at: string; progress?: Progress | null }
+  | {
+      state: 'ready';
+      path: string;
+      entries: BackupFileEntry[];
+      truncated: boolean;
+      /** secret files left out (no Secrets right) */
+      hidden: number;
+      /** the whole backup */
+      files: number;
+      bytes: number;
+      can_secrets: boolean;
+      /** where a restore next to the live files goes */
+      side_folder: string;
+      /** world folders are only restored in place while the server is stopped */
+      running: boolean;
+    };
+
+export interface BackupFilePreview {
+  entry: BackupFileEntry;
+  content: string;
+  masked: boolean;
 }
 
 export type ScheduleKind = 'backup' | 'restart' | 'command';

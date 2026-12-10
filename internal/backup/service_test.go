@@ -282,7 +282,7 @@ func TestRetention(t *testing.T) {
 	if _, err := e.st.Backup(ctx, last.ID); err != nil {
 		t.Error("the newest scheduled backup was pruned")
 	}
-	files, _ := filepath.Glob(filepath.Join(e.rt.Root, e.srv.ID, "*"))
+	files, _ := filepath.Glob(filepath.Join(e.rt.Root, e.srv.ID, "*.tar.zst"))
 	if len(files) != 3 {
 		t.Errorf("%d files on disk, want 3", len(files))
 	}
