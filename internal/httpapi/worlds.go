@@ -24,6 +24,7 @@ import (
 	"github.com/Craterium/Craterium/pkg/configedit"
 	"github.com/Craterium/Craterium/pkg/fileops"
 	"github.com/Craterium/Craterium/pkg/files"
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -732,9 +733,11 @@ func (s *Server) installWorld(ctx context.Context, rt nodes.Runtime, id string, 
 	pr, pw := io.Pipe()
 	var werr error
 	done := make(chan struct{})
+	// the bytes converted and sent show on the server's task (WorldTask)
+	m := progress.FromContext(ctx, "Unpacking the world", progress.Bytes, plan.Bytes)
 	go func() {
 		defer close(done)
-		_, werr = plan.Write(pw, staging)
+		_, werr = plan.WriteProgress(pw, staging, m)
 		pw.CloseWithError(werr)
 	}()
 	_, err := rt.Upload(ctx, id, archive, pr)

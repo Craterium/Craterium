@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // Uploaded worlds: an archive (zip, tar.gz, tar.zst or tar) that holds one
@@ -236,6 +238,12 @@ func ScanWorld(src io.ReaderAt, size int64, lim ImportLimits) (*WorldPlan, error
 // folder_nether and folder_the_end, streaming. It reads the archive again and
 // holds it to what ScanWorld saw.
 func (wp *WorldPlan) Write(out io.Writer, folder string) (Stats, error) {
+	return wp.WriteProgress(out, folder, nil)
+}
+
+// WriteProgress is Write that counts the bytes it converts on m (nil: no
+// counting); their total is wp.Bytes.
+func (wp *WorldPlan) WriteProgress(out io.Writer, folder string, m *progress.Meter) (Stats, error) {
 	if folder == "" || strings.ContainsAny(folder, "/\\") || folder == "." || folder == ".." {
 		return Stats{}, refuse("bad folder name %q", folder)
 	}
@@ -248,5 +256,5 @@ func (wp *WorldPlan) Write(out io.Writer, folder string) (Stats, error) {
 			p.names[i] = folder + wp.Parts[part] + "/" + rel
 		}
 	}
-	return p.Write(out)
+	return p.WriteProgress(out, m)
 }

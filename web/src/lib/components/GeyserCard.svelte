@@ -5,6 +5,7 @@
   import { firewallPorts, mediaPort, runtimeLabel, statusState, type GeyserStatus, type GeyserTransport } from '#lib/bedrock.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
+  import ProgressBar from '#lib/components/ProgressBar.svelte';
 
   let st = $state<GeyserStatus | null>(null);
   let error = $state('');
@@ -107,10 +108,27 @@
     }
   });
 
+  // the jar download shows its progress: poll fast while it runs
+  const downloading = $derived(busy === 'update' || st?.state === 'downloading');
   onMount(() => {
     load(true);
-    const t = setInterval(() => load(), 4000);
-    return () => clearInterval(t);
+  });
+  // re-armed when a download starts or ends
+  $effect(() => {
+    const every = downloading ? 1000 : 4000;
+    let stop = false;
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      t = setTimeout(async () => {
+        await load();
+        if (!stop) tick();
+      }, every);
+    };
+    tick();
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
   });
 </script>
 
@@ -212,10 +230,13 @@
       <button type="button" class="btn btn--ghost" onclick={() => ((showLog = !showLog), showLog && loadLog())}>
         <Icon name="logs" /> {showLog ? 'Hide log' : 'Log'}
       </button>
-      {#if busy === 'update'}<Status state="starting" label="Downloading and verifying" />{/if}
+      {#if busy === 'update' && !st.progress}<Status state="starting" label="Downloading and verifying" />{/if}
       {#if busy === 'save'}<Status state="starting" label="Saving" />{/if}
       {#if saved}<Status state="running" label="Saved" />{/if}
     </div>
+    {#if downloading}
+      <div class="dl"><ProgressBar progress={st.progress} label={st.progress?.label ?? 'Downloading Geyser'} /></div>
+    {/if}
     {#if showLog}
       <pre class="log" bind:this={logEl}>{log.length ? log.join('\n') : 'Nothing logged yet.'}</pre>
     {/if}
@@ -285,5 +306,8 @@
     background: var(--crt-surface-2);
     border: 2px solid var(--crt-border);
     border-radius: var(--crt-radius-md);
+  }
+  .dl {
+    max-width: 520px;
   }
 </style>

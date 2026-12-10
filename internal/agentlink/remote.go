@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/pkg/nodeapi"
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -32,11 +34,13 @@ type Remote struct {
 	nodeID string
 	log    *slog.Logger
 
-	mu     sync.Mutex
-	peer   *protocol.Peer
-	docker bool
-	insts  map[string]*mirror
-	held   map[string]string // see Hold
+	mu       sync.Mutex
+	peer     *protocol.Peer
+	docker   bool
+	features []string // what the connected agent announced
+	insts    map[string]*mirror
+	watchers map[string]progress.Func // see watchProgress
+	held     map[string]string        // see Hold
 
 	free   int64     // free disk space from the last metrics sample (space.go)
 	freeAt time.Time // when it was sampled
@@ -48,6 +52,7 @@ type mirror struct {
 	startedAt     time.Time
 	history       []string
 	install       []serverrt.InstallStep
+	task          *progress.Progress // the last "progress" event (an image pull)
 	canCommand    bool
 	proxyProtocol bool
 	subs          map[chan serverrt.Event]struct{}
@@ -96,6 +101,8 @@ func (i *mirror) emit(ev serverrt.Event) {
 		}
 	case "install":
 		i.install = ev.Install
+	case "progress":
+		i.task = ev.Progress
 	}
 	for c := range i.subs {
 		select {
@@ -107,7 +114,7 @@ func (i *mirror) emit(ev serverrt.Event) {
 
 // ---- connection lifecycle (called by the hub) ----
 
-func (r *Remote) attach(ctx context.Context, p *protocol.Peer, docker bool, restore nodeapi.Restore) error {
+func (r *Remote) attach(ctx context.Context, p *protocol.Peer, docker bool, features []string, restore nodeapi.Restore) error {
 	cctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	var got map[string]nodeapi.Restored
@@ -115,7 +122,7 @@ func (r *Remote) attach(ctx context.Context, p *protocol.Peer, docker bool, rest
 		return fmt.Errorf("restore: %w", err)
 	}
 	r.mu.Lock()
-	r.peer, r.docker = p, docker
+	r.peer, r.docker, r.features = p, docker, features
 	r.mu.Unlock()
 	for _, s := range restore.Servers {
 		i := r.inst(s.ID)
@@ -124,6 +131,7 @@ func (r *Remote) attach(ctx context.Context, p *protocol.Peer, docker bool, rest
 		if ok {
 			i.history = g.Snapshot.History
 			i.install = g.Snapshot.Install
+			i.task = g.Snapshot.Progress
 			i.canCommand, i.proxyProtocol = g.CanCommand, g.ProxyProtocol
 			i.startedAt = time.Time{}
 			if g.StartedAt > 0 {
@@ -153,6 +161,9 @@ func (r *Remote) detach(p *protocol.Peer) {
 	for _, i := range insts {
 		i.mu.Lock()
 		i.canCommand = false
+		if i.task != nil {
+			i.emit(serverrt.Event{Type: "progress"}) // ends with the connection
+		}
 		i.emit(serverrt.Event{Type: "line", Line: "\x1b[38;2;155;209;75m[craterium]\x1b[0m The node's agent disconnected. The server may still be running; its state shows again when the agent is back."})
 		i.emit(serverrt.Event{Type: "state", State: serverrt.StateUnknown})
 		i.mu.Unlock()
@@ -202,7 +213,47 @@ func (r *Remote) notified(env protocol.Envelope) {
 		if env.Decode(&m) == nil {
 			r.hub.storeMetrics(r.nodeID, m)
 		}
+	case nodeapi.NotifyProgress:
+		var p nodeapi.Progress
+		if env.Decode(&p) != nil {
+			return
+		}
+		r.mu.Lock()
+		fn := r.watchers[progressKey(p.Server, p.Task, p.ID)]
+		r.mu.Unlock()
+		if fn != nil {
+			fn(p.Progress)
+		}
 	}
+}
+
+func progressKey(server, task, id string) string { return server + "\x00" + task + "\x00" + id }
+
+// watchProgress passes the agent's progress notifications for one call to
+// fn until the returned func is called. Agents before them send none.
+func (r *Remote) watchProgress(server, task, id string, fn progress.Func) func() {
+	if fn == nil {
+		return func() {}
+	}
+	k := progressKey(server, task, id)
+	r.mu.Lock()
+	if r.watchers == nil {
+		r.watchers = map[string]progress.Func{}
+	}
+	r.watchers[k] = fn
+	r.mu.Unlock()
+	return func() {
+		r.mu.Lock()
+		delete(r.watchers, k)
+		r.mu.Unlock()
+	}
+}
+
+// HasFeature reports whether the connected agent announced f (nodeapi.Feature*).
+func (r *Remote) HasFeature(f string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.peer != nil && slices.Contains(r.features, f)
 }
 
 // ---- nodes.Runtime ----
@@ -254,7 +305,7 @@ func (r *Remote) Subscribe(id string) (serverrt.Snapshot, <-chan serverrt.Event,
 	i := r.inst(id)
 	c := make(chan serverrt.Event, 512)
 	i.mu.Lock()
-	snap := serverrt.Snapshot{History: append([]string(nil), i.history...), State: i.state, Install: append([]serverrt.InstallStep(nil), i.install...)}
+	snap := serverrt.Snapshot{History: append([]string(nil), i.history...), State: i.state, Install: append([]serverrt.InstallStep(nil), i.install...), Progress: i.task}
 	i.subs[c] = struct{}{}
 	i.mu.Unlock()
 	return snap, c, func() {

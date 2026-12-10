@@ -100,6 +100,9 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		"max_per_server": s.bk.MaxPerServer(r.Context()),
 		"safety_keep":    backup.SafetyKeep,
 		"max_upload":     fileops.MaxUpload,
+		// where an uploaded backup would be stored: "node", "s3" (remote
+		// node whose agent cannot receive it) or "" (nowhere)
+		"upload_to": s.bk.UploadDestination(r.Context(), v.NodeID),
 	})
 }
 

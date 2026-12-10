@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/pkg/files"
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // Operations on plugins/ and mods/.
@@ -372,7 +373,18 @@ func fetchAddon(ctx context.Context, root *os.Root, in AddonFetchParams) (AddonF
 	}
 	h := newHashes()
 	replace := in.Replace == name
-	n, err := files.Place(root, target, io.TeeReader(resp.Body, h), MaxAddonSize, replace, func() error {
+	total := resp.ContentLength
+	if total <= 0 {
+		total = in.Size
+	}
+	// the bytes downloaded go to the context's progress reporter, if any
+	meter := progress.FromContext(ctx, "Downloading "+in.Name, progress.Bytes, max(total, 0))
+	var body io.Reader = resp.Body
+	if meter.Active() {
+		meter.Flush()
+		body = meter.Reader(body)
+	}
+	n, err := files.Place(root, target, io.TeeReader(body, h), MaxAddonSize, replace, func() error {
 		if in.Size > 0 && in.Size != h.n {
 			return fail(CodeUnprocessable, "The download has an unexpected size.")
 		}
@@ -399,6 +411,7 @@ func fetchAddon(ctx context.Context, root *os.Root, in AddonFetchParams) (AddonF
 			return res, fail(CodeUnprocessable, "%s is installed, but the old file %s could not be removed: %v.", name, in.Replace, err)
 		}
 	}
+	meter.Finish()
 	return AddonFetchResult{Name: name, Size: n, SHA512: h.sum(2), SHA256: h.sum(1)}, nil
 }
 

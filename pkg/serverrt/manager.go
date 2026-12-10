@@ -18,6 +18,7 @@ import (
 	"context"
 	"github.com/Craterium/Craterium/pkg/craterapi"
 	"github.com/Craterium/Craterium/pkg/dockerapi"
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/protocol"
 )
 
@@ -37,10 +38,14 @@ const (
 
 // Event is pushed to console subscribers.
 type Event struct {
-	Type    string        `json:"type"` // line, state, install
+	Type    string        `json:"type"` // line, state, install, progress
 	Line    string        `json:"line,omitempty"`
 	State   State         `json:"state,omitempty"`
 	Install []InstallStep `json:"install,omitempty"`
+	// Progress is set with progress events: how far a long job outside the
+	// install steps is (an image pull before a start); a progress event
+	// without it means the job ended. Panels before it ignore these events.
+	Progress *progress.Progress `json:"progress,omitempty"`
 }
 
 // InstallStep is one row of the install progress screen.
@@ -50,6 +55,12 @@ type InstallStep struct {
 	Status   string  `json:"status"` // pending, active, done, failed, skipped
 	Detail   string  `json:"detail,omitempty"`
 	Progress float64 `json:"progress"` // 0-1 while active with known size, else -1
+	// Done, Total (0 = unknown), Unit and Rate (per second) while a step
+	// with a measurable job runs, for bytes and an ETA.
+	Done  int64   `json:"done,omitempty"`
+	Total int64   `json:"total,omitempty"`
+	Unit  string  `json:"unit,omitempty"`
+	Rate  float64 `json:"rate,omitempty"`
 }
 
 // Snapshot is what a new console subscriber gets first.
@@ -57,6 +68,8 @@ type Snapshot struct {
 	History []string      `json:"history"`
 	State   State         `json:"state"`
 	Install []InstallStep `json:"install,omitempty"`
+	// Progress is the job running outside the install steps, if any.
+	Progress *progress.Progress `json:"progress,omitempty"`
 }
 
 const (
@@ -116,6 +129,7 @@ type instance struct {
 	history   []string
 	subs      map[chan Event]struct{}
 	install   []InstallStep
+	task      *progress.Progress // see setTask
 
 	stdin     io.WriteCloser // nil when commands cannot be sent
 	kill      func() error   // ends the server at once; nil when it is not running
@@ -181,6 +195,10 @@ func (m *Manager) Subscribe(id string) (snap Snapshot, ch <-chan Event, cancel f
 	c := make(chan Event, 512)
 	i.mu.Lock()
 	snap = Snapshot{History: append([]string(nil), i.history...), State: i.state, Install: append([]InstallStep(nil), i.install...)}
+	if i.task != nil {
+		t := *i.task
+		snap.Progress = &t
+	}
 	i.subs[c] = struct{}{}
 	i.mu.Unlock()
 	return snap, c, func() {
@@ -264,7 +282,7 @@ func (i *instance) resetSteps(steps []InstallStep) {
 	i.mu.Unlock()
 }
 
-func (i *instance) step(id, status, detail string, progress float64) {
+func (i *instance) step(id, status, detail string, fraction float64) {
 	i.mu.Lock()
 	for k := range i.install {
 		if i.install[k].ID == id {
@@ -272,10 +290,48 @@ func (i *instance) step(id, status, detail string, progress float64) {
 			if detail != "" || status != "active" {
 				i.install[k].Detail = detail
 			}
-			i.install[k].Progress = progress
+			i.install[k].Progress = fraction
+			if status != "active" || fraction < 0 {
+				i.install[k].Done, i.install[k].Total, i.install[k].Unit, i.install[k].Rate = 0, 0, "", 0
+			}
 		}
 	}
 	i.emit(Event{Type: "install", Install: append([]InstallStep(nil), i.install...)})
+	i.mu.Unlock()
+}
+
+// stepProgress shows a measured job on an active step.
+func (i *instance) stepProgress(id, detail string, p progress.Progress) {
+	i.mu.Lock()
+	for k := range i.install {
+		if i.install[k].ID == id {
+			st := &i.install[k]
+			st.Status = "active"
+			if detail != "" {
+				st.Detail = detail
+			}
+			st.Progress = p.Fraction()
+			st.Done, st.Total, st.Unit, st.Rate = p.Done, p.Total, p.Unit, p.Rate
+		}
+	}
+	i.emit(Event{Type: "install", Install: append([]InstallStep(nil), i.install...)})
+	i.mu.Unlock()
+}
+
+// setTask shows how far a job outside the install steps is (nil: it ended).
+func (i *instance) setTask(p *progress.Progress) {
+	i.mu.Lock()
+	if p == nil && i.task == nil {
+		i.mu.Unlock()
+		return
+	}
+	i.task = p
+	ev := Event{Type: "progress"}
+	if p != nil {
+		c := *p
+		ev.Progress = &c
+	}
+	i.emit(ev)
 	i.mu.Unlock()
 }
 

@@ -123,7 +123,7 @@ func (s *Service) restore(ctx context.Context, n Node, srv *store.Server, b *sto
 	if b.RemoteKey != "" {
 		src.S3 = s.s3Target(ctx, b.RemoteKey)
 	}
-	warnings, err := n.BackupReplace(ctx, id, src)
+	warnings, err := n.BackupReplace(s.tracked(ctx, id), id, src)
 	if s.Quota != nil {
 		s.Quota.Changed(id)
 	}

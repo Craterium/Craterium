@@ -5,6 +5,11 @@
     status: 'pending' | 'active' | 'done' | 'failed' | 'skipped';
     detail?: string;
     progress: number; // 0-1, or -1 when unknown
+    /** a measured job on the step (download, image pull): amount, total (0 = unknown) and rate */
+    done?: number;
+    total?: number;
+    unit?: string;
+    rate?: number;
   }
 </script>
 
@@ -13,6 +18,8 @@
   // in the style of Minecraft's XP bar.
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
+  import ProgressBar from './ProgressBar.svelte';
+  import { detailText, stepProgress } from '#lib/progress.ts';
 
   let {
     steps,
@@ -72,6 +79,10 @@
               {/each}
               <em>{Math.round(s.progress * 100)}%</em>
             </div>
+            {#if detailText(stepProgress(s))}<span class="eta">{detailText(stepProgress(s))}</span>{/if}
+          {:else if s.status === 'active' && s.unit}
+            <!-- measured, but the size is not known yet (an image whose layers are still listed) -->
+            <div class="xp-indet"><ProgressBar progress={stepProgress(s)} label="" /></div>
           {/if}
         </div>
         <span class="state small">
@@ -165,6 +176,16 @@
     font-family: var(--crt-font-mono);
     font-size: var(--crt-type-code-size);
     color: var(--crt-accent);
+  }
+
+  .eta {
+    font-family: var(--crt-font-mono);
+    font-size: var(--crt-type-code-size);
+    color: var(--crt-text-2);
+  }
+  .xp-indet {
+    margin-top: 6px;
+    max-width: 520px;
   }
 
   ol {

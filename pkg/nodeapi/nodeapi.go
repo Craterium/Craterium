@@ -15,6 +15,7 @@
 //	server.command   Command             → nothing
 //	server.note      Note                → nothing
 //	stream.open      StreamOpen          → UploadResult for uploads, else nothing; answered when the stream is done
+//	                                       (backup.store: when the archive is checked and in place)
 //	files.op         FilesOp             → the operation's result (pkg/fileops; addons.* downloads and
 //	                                       manages plugin and mod jars on the node, see fileops/addons.go)
 //	agent.update     AgentUpdate         → AgentUpdateResult (the agent restarts after answering)
@@ -37,12 +38,24 @@
 //	metrics          Metrics             node load every few seconds, with the
 //	                                     usage of its running servers (Servers,
 //	                                     from serverrt.Manager.SampleUsage)
+//	progress         Progress            how far a long call of the panel is
+//	                                     (backup.archive, backup.s3upload,
+//	                                     backup.replace, files.op addons.fetch),
+//	                                     at most every
+//	                                     250 ms per call; agents before it send
+//	                                     none and the panel shows the step only
+//
+// Image pulls and install downloads report through the runtime's own events
+// (serverrt.Event "install" steps and "progress"), which travel as event
+// notifications.
 package nodeapi
 
 import (
 	"encoding/json"
+	"sync"
 
 	"github.com/Craterium/Craterium/pkg/backupfs"
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
 
@@ -74,6 +87,7 @@ const (
 	NotifyEvent         = "event"
 	NotifyInstallResult = "install.result"
 	NotifyMetrics       = "metrics"
+	NotifyProgress      = "progress"
 )
 
 // Error codes in protocol.Reply.Code, mapped back to the runtime's errors.
@@ -190,6 +204,14 @@ const (
 	// the agent sends the backup archive Path of Server and closes; the call
 	// fails before the stream opens when the file is missing
 	StreamBackupDownload = "backup.download"
+	// StreamBackupStore: the panel sends a finished backup archive (an
+	// uploaded backup, converted on the panel) of Size bytes with SHA256 and
+	// closes; the agent stores it as <data>/backups/<Server>/<Path> through a
+	// .partial file (backupfs.Disk.BackupReceive) and answers once it is in
+	// place. It refuses before reading when the disk cannot hold it, and keeps
+	// nothing unless size and checksum match. Only agents that announce
+	// FeatureBackupStore know this kind.
+	StreamBackupStore = "backup.store"
 	// StreamSFTP carries one SFTP session (the subsystem's bytes, after the
 	// panel did SSH and the login): the agent serves it with pkg/sftpd in
 	// Server's folder until either side closes. Paths lists the files that
@@ -201,15 +223,63 @@ const (
 // Features an agent announces in protocol.AgentHello.Features, for calls and
 // stream kinds added after the first agent release.
 const (
-	FeatureSFTP = "sftp" // stream kind StreamSFTP
+	FeatureSFTP        = "sftp"         // stream kind StreamSFTP
+	FeatureBackupStore = "backup.store" // stream kind StreamBackupStore
 )
 
 type StreamOpen struct {
 	Token  string   `json:"token"`
 	Kind   string   `json:"kind"`
 	Server string   `json:"server"`
-	Path   string   `json:"path,omitempty"`  // upload; backup.download: the archive's file name
+	Path   string   `json:"path,omitempty"`  // upload; backup.download, backup.store: the archive's file name
 	Paths  []string `json:"paths,omitempty"` // download; sftp: files that may not be read
+	// backup.store: the archive's size and hex SHA-256
+	Size   int64  `json:"size,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+// Progress is how far a long call is. Task is the call's type; ID tells calls of one task on one server apart
+// where several can run at once (FilesOp.ProgressID), else "".
+type Progress struct {
+	Server   string            `json:"server"`
+	Task     string            `json:"task"`
+	ID       string            `json:"id,omitempty"`
+	Progress progress.Progress `json:"progress"`
+}
+
+// ProgressReporter returns a reporter (for progress.With) that sends a
+// call's progress with notify. Reports are throttled again here, so a
+// worker that reports too often cannot flood the connection, and sent from
+// a goroutine of their own, latest first: a slow connection drops reports
+// instead of slowing the work down.
+func ProgressReporter(notify func(typ string, data any) bool, server, task, id string) progress.Func {
+	var mu sync.Mutex
+	var pending *Progress
+	sending := false
+	return progress.Throttle(func(p progress.Progress) {
+		mu.Lock()
+		pending = &Progress{Server: server, Task: task, ID: id, Progress: p}
+		if sending {
+			mu.Unlock()
+			return
+		}
+		sending = true
+		mu.Unlock()
+		go func() {
+			for {
+				mu.Lock()
+				v := pending
+				pending = nil
+				if v == nil {
+					sending = false
+					mu.Unlock()
+					return
+				}
+				mu.Unlock()
+				notify(NotifyProgress, *v)
+			}
+		}()
+	}, progress.Every)
 }
 
 type UploadResult struct {
@@ -221,6 +291,9 @@ type FilesOp struct {
 	Server string          `json:"server"`
 	Op     string          `json:"op"`
 	Params json.RawMessage `json:"params,omitempty"`
+	// ProgressID: the panel wants progress notifications for this call
+	// (addons.fetch), with this Progress.ID.
+	ProgressID string `json:"progress_id,omitempty"`
 }
 
 // BackupArchive writes a server's folder to <data>/backups/<Server>/<File>.

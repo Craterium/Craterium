@@ -17,6 +17,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // ErrNotFound is returned for missing images and containers.
@@ -125,8 +127,9 @@ func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
 	return err == nil, err
 }
 
-// Pull downloads an image. progress gets one line per status change.
-func (c *Client) Pull(ctx context.Context, ref string, progress func(string)) error {
+// Pull downloads an image. status gets one line per status change; the bytes
+// of all layers go to the context's progress reporter (pkg/progress), if any.
+func (c *Client) Pull(ctx context.Context, ref string, status func(string)) error {
 	q := url.Values{"fromImage": {ref}}
 	if !strings.Contains(ref, "@") { // a digest reference pulls as it is
 		name, tag := ref, "latest"
@@ -142,12 +145,19 @@ func (c *Client) Pull(ctx context.Context, ref string, progress func(string)) er
 	defer res.Body.Close()
 	dec := json.NewDecoder(res.Body)
 	last := ""
+	// per-layer bytes add up to one report for the context's reporter, if any
+	var layers *progress.Layers
+	if fn := progress.From(ctx); fn != nil {
+		layers = progress.NewLayers(progress.New(fn, "Downloading the image", progress.Bytes, 0))
+	}
 	for {
 		var m struct {
 			Status, Error, ID string
 			ErrorDetail       struct{ Message string }
+			ProgressDetail    struct{ Current, Total int64 }
 		}
 		if err := dec.Decode(&m); err == io.EOF {
+			layers.Finish()
 			return nil
 		} else if err != nil {
 			return err
@@ -155,10 +165,13 @@ func (c *Client) Pull(ctx context.Context, ref string, progress func(string)) er
 		if m.Error != "" {
 			return errors.New(m.Error)
 		}
+		if m.ID != "" {
+			layers.Update(m.ID, m.Status, m.ProgressDetail.Current, m.ProgressDetail.Total)
+		}
 		// per-layer progress is noise; report the overall steps ("Pulling from",
 		// "Digest", "Downloaded newer image")
-		if progress != nil && m.ID == "" && m.Status != "" && m.Status != last {
-			progress(m.Status)
+		if status != nil && m.ID == "" && m.Status != "" && m.Status != last {
+			status(m.Status)
 			last = m.Status
 		}
 	}

@@ -7,6 +7,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import Modal from '#lib/components/Modal.svelte';
+  import ProgressBar from '#lib/components/ProgressBar.svelte';
 
   let { serverID, running }: { serverID: string; running: boolean } = $props();
 
@@ -28,8 +29,24 @@
 
   onMount(() => {
     load();
-    const t = setInterval(load, 15000);
-    return () => clearInterval(t);
+  });
+  // fast while the panel unpacks an upload or a task runs, for its progress;
+  // re-armed when that changes
+  $effect(() => {
+    const every = checking || view?.operation ? 1000 : 15000;
+    let stop = false;
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      t = setTimeout(async () => {
+        await load();
+        if (!stop) tick();
+      }, every);
+    };
+    tick();
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
   });
   // the server started or stopped: what may be changed changes
   let lastRunning: boolean | undefined;
@@ -215,7 +232,12 @@
     </p>
   {/if}
   {#if view?.operation}
-    <p class="op"><Status state="starting" label="{opLabel[view.operation.kind] ?? 'Working'}: {stepLabel[view.operation.step] ?? view.operation.step}…" /></p>
+    <div class="op">
+      <Status state="starting" label="{opLabel[view.operation.kind] ?? 'Working'}: {stepLabel[view.operation.step] ?? view.operation.step}…" />
+      {#if view.operation.step === 'worlds' || view.operation.step === 'archiving'}
+        <ProgressBar progress={view.operation.progress} />
+      {/if}
+    </div>
   {/if}
   {#if view?.can_modify && !stopped}
     <p class="note small"><Icon name="info" /> Stop the server to reset, delete or replace worlds. A new active world applies on the next start.</p>
@@ -467,6 +489,9 @@
         {#each Array(segments) as _, k (k)}<span class:on={k < Math.round(pct * segments)}></span>{/each}
       </div>
       <p class="small muted">{checking ? 'Checking the world and installing it…' : `${bytes(sent)} of ${bytes(total)}`}</p>
+      {#if checking && view?.operation}
+        <ProgressBar progress={view.operation.progress} label={view.operation.progress?.label ?? (stepLabel[view.operation.step] ?? '')} />
+      {/if}
     {/if}
   </form>
   <p class="small muted">
@@ -508,6 +533,11 @@
   }
   .op {
     border: 2px solid var(--crt-status-starting);
+    flex-wrap: wrap;
+  }
+  .op :global(.pbar) {
+    flex: 1;
+    min-width: 200px;
   }
   .done {
     border: 2px solid var(--crt-status-running);

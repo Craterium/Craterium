@@ -8,6 +8,8 @@
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import Modal from '#lib/components/Modal.svelte';
+  import ProgressBar from '#lib/components/ProgressBar.svelte';
+  import ProgressRing from '#lib/components/ProgressRing.svelte';
 
   // nodeName is set for servers on a remote node: their backups are stored on that node
   let { serverID, running, nodeName = '', rights = [] }: { serverID: string; running: boolean; nodeName?: string; rights?: readonly Right[] } = $props();
@@ -18,8 +20,9 @@
   const diskText = $derived(nodeName ? `the disk of the node ${nodeName}` : 'the node disk');
 
   let list = $state<BackupList | null>(null);
-  // agents cannot receive backup files yet: uploads for remote nodes go to S3
-  const uploadNeedsS3 = $derived(!!nodeName && !!list && !list.s3_enabled);
+  // uploads go to the node, or to S3 when its agent cannot receive them (too
+  // old, offline); "" = nowhere
+  const uploadNeedsS3 = $derived(!!list && list.upload_to === '');
   let error = $state('');
   let busy = $state(false);
   let dialogError = $state('');
@@ -87,16 +90,24 @@
 
   onMount(() => {
     load();
-    // poll fast while a task runs
+  });
+
+  // poll fast while a task runs; re-armed when a task starts or ends
+  $effect(() => {
+    const every = active || checking ? 1000 : 10000;
+    let stop = false;
     let t: ReturnType<typeof setTimeout>;
     const tick = () => {
       t = setTimeout(async () => {
         await load();
-        tick();
-      }, active ? 2000 : 10000);
+        if (!stop) tick();
+      }, every);
     };
     tick();
-    return () => clearTimeout(t);
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
   });
 
   async function act(fn: () => Promise<void>) {
@@ -177,7 +188,8 @@
     saving: 'Saving the world',
     archiving: 'Archiving',
     uploading: 'Uploading to S3',
-    storing: 'Checking and storing',
+    storing: 'Checking and converting',
+    sending: 'Sending to the node',
     stopping: 'Stopping the server',
     backup: 'Backing up',
     installing: 'Installing the new software',
@@ -197,6 +209,10 @@
     upload: 'Storing an uploaded backup',
     world: 'Changing worlds',
   };
+
+  // steps whose progress the node can measure; the others (saving, starting)
+  // show the step only
+  const measured = new Set(['archiving', 'uploading', 'storing', 'sending', 'restoring', 'worlds']);
 
   function opText(op: BackupOperation) {
     const what = opLabel[op.kind] ?? 'Working';
@@ -226,7 +242,9 @@
           <button
             class="btn btn--secondary"
             disabled={active || uploadNeedsS3}
-            title={uploadNeedsS3 ? 'Uploads for servers on remote nodes are stored in S3: set it up in Settings, Backups.' : undefined}
+            title={uploadNeedsS3
+              ? `The agent on ${nodeName || 'this node'} cannot receive backup files (too old or offline). Update it in Settings, Updates, or set up S3 in Settings, Backups.`
+              : undefined}
             onclick={openUpload}
           >
             <Icon name="upload" /> Upload backup
@@ -246,7 +264,12 @@
 
   {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
   {#if list?.operation}
-    <p class="op"><Status state="starting" label={opText(list.operation)} /><span class="muted small">since {ago(list.operation.started_at)}</span></p>
+    <div class="op-box">
+      <p class="op"><Status state="starting" label={opText(list.operation)} /><span class="muted small">since {ago(list.operation.started_at)}</span></p>
+      {#if measured.has(list.operation.step)}
+        <ProgressBar progress={list.operation.progress} label={list.operation.progress?.label ?? stepLabel[list.operation.step] ?? ''} />
+      {/if}
+    </div>
   {/if}
 
   {#if list && list.backups.length === 0}
@@ -300,7 +323,11 @@
               <td data-label="Where">{b.storage.map((s) => (s === 'local' ? diskLabel : 'S3')).join(' + ') || '–'}</td>
               <td data-label="Status">
                 {#if b.status === 'running'}
-                  <Status state="starting" label="Running" />
+                  {#if list.operation?.backup_id === b.id && measured.has(list.operation.step)}
+                    <span class="running"><ProgressRing progress={list.operation.progress} text /> <span class="small">Running</span></span>
+                  {:else}
+                    <Status state="starting" label="Running" />
+                  {/if}
                 {:else if b.status === 'failed'}
                   <Status state="error" label="Failed" />
                   <span class="small block err">{b.error}</span>
@@ -409,11 +436,14 @@
         {#each Array(segments) as _, k (k)}<span class:on={k < Math.round(pct * segments)}></span>{/each}
       </div>
       <p class="small muted">{checking ? 'Checking the archive and storing it…' : `${bytes(sent)} of ${bytes(total)}`}</p>
+      {#if checking && list?.operation?.kind === 'upload'}
+        <ProgressBar progress={list.operation.progress} label={list.operation.progress?.label ?? stepLabel[list.operation.step] ?? ''} />
+      {/if}
     {/if}
   </form>
   <p class="small muted">
     The files may sit at the top of the archive or in one folder. The archive is checked (no paths outside the server folder, no unsafe links, size limits) and stored as a
-    manual backup{nodeName ? ' in S3; the node downloads it when you restore it' : ''}. The server's files only change when you restore it.
+    manual backup{list?.upload_to === 's3' ? ' in S3; the node downloads it when you restore it' : nodeName ? ` on ${nodeName}` : ''}. The server's files only change when you restore it.
   </p>
   {#if uploadError}<p class="error" role="alert"><Icon name="alert" size={24} /> {uploadError}</p>{/if}
   {#snippet actions()}
@@ -491,13 +521,23 @@
   .scroll {
     overflow-x: auto;
   }
+  .op-box {
+    display: grid;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 2px solid var(--crt-status-starting);
+  }
   .op {
     display: flex;
     gap: 12px;
     align-items: center;
     flex-wrap: wrap;
-    padding: 8px 12px;
-    border: 2px solid var(--crt-status-starting);
+    margin: 0;
+  }
+  .running {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
   .block {
     display: block;

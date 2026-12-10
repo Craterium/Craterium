@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/pkg/craterapi"
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // Launch describes how to start an installed server.
@@ -146,17 +147,19 @@ func (m *Manager) install(ctx context.Context, i *instance, s *Server, acceptEUL
 	i.note("Downloading %s%s", art.FileName, sizeHint(art.Size))
 	i.step("download", "active", art.FileName+sizeHint(art.Size), 0)
 	lastPct := -1
-	err = m.api.Download(ctx, base, art, acceptEULA, dir, filepath.Base(file), func(done, total int64) {
-		if total > 0 {
-			p := float64(done) / float64(total)
-			i.step("download", "active", fmt.Sprintf("%s · %.1f of %.1f MB", art.FileName, float64(done)/1e6, float64(total)/1e6), p)
-			if pct := int(p * 100); pct/25 != lastPct/25 {
+	meter := progress.New(func(p progress.Progress) {
+		// amounts and ETA travel in the step's Done/Total/Rate
+		i.stepProgress("download", art.FileName+sizeHint(art.Size), p)
+		if p.Total > 0 {
+			if pct := int(p.Fraction() * 100); pct/25 != lastPct/25 {
 				lastPct = pct
 				i.note("Downloading… %d%%", pct)
 			}
-		} else {
-			i.step("download", "active", fmt.Sprintf("%s · %.1f MB", art.FileName, float64(done)/1e6), -1)
 		}
+	}, "Downloading "+art.FileName, progress.Bytes, art.Size)
+	err = m.api.Download(ctx, base, art, acceptEULA, dir, filepath.Base(file), func(done, total int64) {
+		meter.SetTotal(total)
+		meter.Set(done)
 	})
 	if err != nil {
 		return nil, err
@@ -232,7 +235,7 @@ func sizeHint(n int64) string {
 	if n <= 0 {
 		return ""
 	}
-	return fmt.Sprintf(" (%.1f MB)", float64(n)/1e6)
+	return fmt.Sprintf(" (%.1f MB)", float64(n)/(1<<20))
 }
 
 func findArgsFiles(dir string) (unix, win string) {

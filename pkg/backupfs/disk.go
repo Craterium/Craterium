@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/s3"
 )
 
@@ -147,10 +148,20 @@ func (d Disk) BackupArchive(ctx context.Context, serverID string, req ArchiveReq
 		}
 	}
 	bw := bufio.NewWriterSize(io.MultiWriter(f, h, cw), 1<<20)
-	st, err := WriteWithDatabase(d.ServerDir(serverID), ig, &ctxWriter{ctx: ctx, w: bw}, dump)
+	// progress: the files' bytes read, of the folder's size (one more walk,
+	// only when someone listens)
+	m := progress.FromContext(ctx, "Archiving", progress.Bytes, 0)
+	if m.Active() {
+		if n, err := DirSize(d.ServerDir(serverID)); err == nil {
+			m.SetTotal(n)
+		}
+		m.Flush()
+	}
+	st, err := WriteProgress(d.ServerDir(serverID), ig, &ctxWriter{ctx: ctx, w: bw}, dump, m)
 	if err != nil {
 		return res, err
 	}
+	m.Finish()
 	if err := bw.Flush(); err != nil {
 		return res, err
 	}
@@ -174,6 +185,44 @@ func (d Disk) BackupArchive(ctx context.Context, serverID string, req ArchiveReq
 // a .partial file that is renamed when complete. It returns the archive's
 // size and SHA-256.
 func (d Disk) BackupStore(ctx context.Context, serverID, file string, r io.Reader) (int64, string, error) {
+	return d.store(ctx, serverID, file, r, -1, "")
+}
+
+// ErrStoreMismatch: a received archive is not what the panel announced (size
+// or SHA-256); nothing was kept.
+var ErrStoreMismatch = errors.New("the backup file arrived incomplete or damaged (size or checksum mismatch); nothing was kept")
+
+// BackupReceive is BackupStore for an archive whose size and SHA-256 the
+// sender knows (an agent receiving an uploaded backup from the panel): it
+// refuses at once when the disk cannot hold size bytes, and keeps the file
+// only when exactly size bytes with that SHA-256 arrived.
+func (d Disk) BackupReceive(ctx context.Context, serverID, file string, r io.Reader, size int64, sha string) error {
+	if size < 0 || len(sha) != 64 {
+		return errors.New("the backup's size and SHA-256 are required")
+	}
+	if err := d.ReceiveSpace(size); err != nil {
+		return err
+	}
+	_, _, err := d.store(ctx, serverID, file, r, size, sha)
+	return err
+}
+
+// ReceiveSpace refuses (a *SpaceError) when the backups folder's disk cannot
+// hold an archive of size bytes, with the usual margin.
+func (d Disk) ReceiveSpace(size int64) error {
+	if err := os.MkdirAll(d.Root, 0o700); err != nil {
+		return err
+	}
+	free, err := FreeSpace(d.Root)
+	if err != nil {
+		return nil // unknown: go ahead, a full disk fails the write
+	}
+	return CheckSpace("the uploaded backup", "this node", size, free, "the backup is "+HumanBytes(size))
+}
+
+// store writes r through a .partial file; with want >= 0 the file is kept
+// only when it has exactly want bytes and the SHA-256 wantSHA.
+func (d Disk) store(ctx context.Context, serverID, file string, r io.Reader, want int64, wantSHA string) (int64, string, error) {
 	final, err := d.path(serverID, file)
 	if err != nil {
 		return 0, "", err
@@ -184,6 +233,9 @@ func (d Disk) BackupStore(ctx context.Context, serverID, file string, r io.Reade
 	_ = os.Chmod(d.Root, 0o700)
 	if err := os.MkdirAll(filepath.Dir(final), 0o700); err != nil {
 		return 0, "", err
+	}
+	if _, err := os.Lstat(final); err == nil {
+		return 0, "", fmt.Errorf("a backup named %s already exists", file)
 	}
 	partial := final + ".partial"
 	f, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -200,11 +252,23 @@ func (d Disk) BackupStore(ctx context.Context, serverID, file string, r io.Reade
 	h := sha256.New()
 	cw := &countWriter{}
 	bw := bufio.NewWriterSize(io.MultiWriter(f, h, cw), 1<<20)
-	if _, err := io.Copy(&ctxWriter{ctx: ctx, w: bw}, r); err != nil {
+	src := r
+	if want >= 0 {
+		src = io.LimitReader(r, want+1) // more than announced is refused, not stored
+	}
+	m := progress.FromContext(ctx, "Storing", progress.Bytes, max(want, 0))
+	if m.Active() {
+		src = m.Reader(src)
+	}
+	if _, err := io.Copy(&ctxWriter{ctx: ctx, w: bw}, src); err != nil {
 		return 0, "", err
 	}
 	if err := bw.Flush(); err != nil {
 		return 0, "", err
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	if want >= 0 && (cw.n != want || !strings.EqualFold(sum, wantSHA)) {
+		return 0, "", ErrStoreMismatch
 	}
 	if err := f.Sync(); err != nil {
 		return 0, "", err
@@ -216,7 +280,8 @@ func (d Disk) BackupStore(ctx context.Context, serverID, file string, r io.Reade
 		return 0, "", err
 	}
 	ok = true
-	return cw.n, hex.EncodeToString(h.Sum(nil)), nil
+	m.Finish()
+	return cw.n, sum, nil
 }
 
 // dumpDatabase writes the server's database dump to p (0600, in the backups
@@ -266,6 +331,7 @@ func (d Disk) BackupUpload(ctx context.Context, serverID, file string, t S3Targe
 	if err != nil {
 		return err
 	}
+	// pkg/s3 reports the bytes sent to the context's reporter
 	return c.Put(ctx, t.Key, f, fi.Size())
 }
 
@@ -311,23 +377,24 @@ func (d Disk) BackupOpen(_ context.Context, serverID, file string) (io.ReadClose
 	return f, fi.Size(), nil
 }
 
-// open returns the source's archive: the file on this disk, or else the copy in S3.
-func (d Disk) open(ctx context.Context, serverID string, src Source) (io.ReadCloser, error) {
+// open returns the source's archive and its size (-1 if unknown): the file on
+// this disk, or else the copy in S3. fromS3 tells which.
+func (d Disk) open(ctx context.Context, serverID string, src Source) (r io.ReadCloser, size int64, fromS3 bool, err error) {
 	if src.File != "" {
-		r, _, err := d.BackupOpen(ctx, serverID, src.File)
+		r, size, err := d.BackupOpen(ctx, serverID, src.File)
 		if err == nil || !errors.Is(err, ErrMissing) || src.S3 == nil {
-			return r, err
+			return r, size, false, err
 		}
 	}
 	if src.S3 == nil {
-		return nil, errors.New("the backup has no file")
+		return nil, 0, false, errors.New("the backup has no file")
 	}
 	c, err := s3.New(src.S3.Config)
 	if err != nil {
-		return nil, fmt.Errorf("the backup is in S3, but the S3 settings are incomplete: %w", err)
+		return nil, 0, true, fmt.Errorf("the backup is in S3, but the S3 settings are incomplete: %w", err)
 	}
-	r, _, err := c.Get(ctx, src.S3.Key)
-	return r, err
+	r, size, err = c.Get(ctx, src.S3.Key)
+	return r, size, true, err
 }
 
 // BackupReplace extracts the source next to the server folder, checks its
@@ -358,11 +425,22 @@ func (d Disk) BackupReplace(ctx context.Context, serverID string, src Source) ([
 		}
 	}()
 
-	r, err := d.open(ctx, serverID, src)
+	r, size, fromS3, err := d.open(ctx, serverID, src)
 	if err != nil {
 		return nil, err
 	}
-	hr := &hashReader{r: r, h: sha256.New()}
+	// progress: the archive's bytes read (downloaded, for an S3 copy)
+	label := "Restoring"
+	if fromS3 {
+		label = "Downloading from S3 and restoring"
+	}
+	m := progress.FromContext(ctx, label, progress.Bytes, max(size, 0))
+	var in io.Reader = r
+	if m.Active() {
+		m.Flush()
+		in = m.Reader(r)
+	}
+	hr := &hashReader{r: in, h: sha256.New()}
 	// a database dump goes next to the archives, never into the server folder
 	dumpPath := ""
 	saveDump := func(dr io.Reader) error {
@@ -396,6 +474,7 @@ func (d Disk) BackupReplace(ctx context.Context, serverID string, src Source) ([
 	if src.SHA256 != "" && hex.EncodeToString(hr.h.Sum(nil)) != src.SHA256 {
 		return nil, errors.New("the backup file is damaged (checksum mismatch)")
 	}
+	m.Finish()
 	if err := matchOwner(tmp, dir); err != nil {
 		return nil, fmt.Errorf("set the owner of the restored files: %w", err)
 	}

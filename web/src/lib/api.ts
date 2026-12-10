@@ -61,6 +61,7 @@ export function message(e: unknown): string {
 
 import type { Right, UserGrant } from './access.ts';
 import type { DiskStatus } from './quota.ts';
+import type { Progress } from './progress.ts';
 
 export interface Instance {
   name: string;
@@ -319,6 +320,8 @@ export interface BackupOperation {
   backup_id?: string;
   step: string;
   started_at: string;
+  /** how far the step is, where the node can measure it (older agents send none) */
+  progress?: Progress | null;
 }
 
 export interface BackupList {
@@ -332,6 +335,8 @@ export interface BackupList {
   safety_keep: number;
   /** the largest archive that can be uploaded, in bytes */
   max_upload: number;
+  /** where an uploaded backup goes: the node's disk, S3 only (its agent cannot receive it), or nowhere */
+  upload_to: 'node' | 's3' | '';
 }
 
 export type ScheduleKind = 'backup' | 'restart' | 'command';

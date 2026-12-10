@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // Uploaded backups: an archive a user uploads (a Craterium backup, or a zip
@@ -548,6 +550,12 @@ func looksLikeServer(kinds map[string]int) bool {
 // Write converts the scanned archive into a backup archive (tar.zst) on out,
 // streaming. It reads the archive again and holds it to what ScanImport saw.
 func (p *ImportPlan) Write(out io.Writer) (Stats, error) {
+	return p.WriteProgress(out, nil)
+}
+
+// WriteProgress is Write that counts the bytes of the files it converts on m
+// (nil: no counting); their total is p.Bytes.
+func (p *ImportPlan) WriteProgress(out io.Writer, m *progress.Meter) (Stats, error) {
 	var st Stats
 	zw, err := zstd.NewWriter(out, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderConcurrency(encoderConcurrency()))
 	if err != nil {
@@ -597,7 +605,11 @@ func (p *ImportPlan) Write(out io.Writer) (Stats, error) {
 			return refuse("%s: %v", name, err)
 		}
 		defer rc.Close()
-		n, err := io.CopyBuffer(errWriter{tw}, io.LimitReader(rc, e.size), buf)
+		var src io.Reader = io.LimitReader(rc, e.size)
+		if m.Active() {
+			src = m.Reader(src)
+		}
+		n, err := io.CopyBuffer(errWriter{tw}, src, buf)
 		if err != nil {
 			var we writeErr
 			if errors.As(err, &we) {

@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // Config is an S3-compatible target.
@@ -134,9 +136,21 @@ func (c *Client) objectURL(key string) *url.URL {
 // multipart upload, which is aborted on failure. Every part is signed with its
 // SHA-256, so the server rejects corrupted transfers.
 func (c *Client) Put(ctx context.Context, key string, r io.ReaderAt, size int64) error {
+	// the bytes sent go to the context's progress reporter, if any
+	m := progress.FromContext(ctx, "Uploading to S3", progress.Bytes, size)
+	sent := func(base int64) context.Context {
+		if !m.Active() {
+			return ctx
+		}
+		return context.WithValue(ctx, sentKey{}, func(n int64) { m.Set(base + n) })
+	}
 	part := partSize(size)
 	if size <= part {
-		_, err := c.do(ctx, http.MethodPut, key, nil, nil, io.NewSectionReader(r, 0, size))
+		m.Flush()
+		_, err := c.do(sent(0), http.MethodPut, key, nil, nil, io.NewSectionReader(r, 0, size))
+		if err == nil {
+			m.Finish()
+		}
 		return err
 	}
 	res, err := c.do(ctx, http.MethodPost, key, url.Values{"uploads": {""}}, nil, nil)
@@ -162,7 +176,7 @@ func (c *Client) Put(ctx context.Context, key string, r io.ReaderAt, size int64)
 	}
 	for n, off := 1, int64(0); off < size; n, off = n+1, off+part {
 		q := url.Values{"partNumber": {strconv.Itoa(n)}, "uploadId": {init.UploadID}}
-		etag, err := c.doETag(ctx, key, q, io.NewSectionReader(r, off, min(part, size-off)))
+		etag, err := c.doETag(sent(off), key, q, io.NewSectionReader(r, off, min(part, size-off)))
 		if err != nil {
 			return abort(fmt.Errorf("upload part %d: %w", n, err))
 		}
@@ -180,8 +194,30 @@ func (c *Client) Put(ctx context.Context, key string, r io.ReaderAt, size int64)
 	if e := parseError(http.StatusOK, res); e != nil {
 		return abort(e)
 	}
+	m.Finish()
 	return nil
 }
+
+// sentKey carries a func(bytes sent of this request's body) for Put's progress.
+type sentKey struct{}
+
+// countBody counts what the HTTP client reads of a request body.
+type countBody struct {
+	r    io.Reader
+	n    int64
+	sent func(int64)
+}
+
+func (b *countBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.n += int64(n)
+	if n > 0 {
+		b.sent(b.n)
+	}
+	return n, err
+}
+
+func (b *countBody) Close() error { return nil }
 
 func partSize(size int64) int64 {
 	p := minPartSize
@@ -289,11 +325,14 @@ func (c *Client) send(ctx context.Context, method, key string, q url.Values, hdr
 			return nil, err
 		}
 		if body != nil {
-			req.Body = io.NopCloser(io.NewSectionReader(body, 0, body.Size()))
-			req.ContentLength = body.Size()
-			req.GetBody = func() (io.ReadCloser, error) {
-				return io.NopCloser(io.NewSectionReader(body, 0, body.Size())), nil
+			newBody := func() io.ReadCloser { return io.NopCloser(io.NewSectionReader(body, 0, body.Size())) }
+			if sent, ok := ctx.Value(sentKey{}).(func(int64)); ok {
+				// a retry starts the count again
+				newBody = func() io.ReadCloser { return &countBody{r: io.NewSectionReader(body, 0, body.Size()), sent: sent} }
 			}
+			req.Body = newBody()
+			req.ContentLength = body.Size()
+			req.GetBody = func() (io.ReadCloser, error) { return newBody(), nil }
 		}
 		for k, v := range hdr {
 			req.Header[k] = v
