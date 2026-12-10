@@ -12,6 +12,8 @@ import pathlib
 import random
 import sys
 
+sys.dont_write_bytecode = True  # keep the icons submodule clean
+
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = pathlib.Path(__file__).resolve().parent
