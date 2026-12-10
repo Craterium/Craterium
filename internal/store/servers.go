@@ -68,8 +68,10 @@ type Server struct {
 	ExtraPorts []serverrt.Port `json:"extra_ports"`
 	// PluginPorts forwards the ports a plugin opens in the server's Docker
 	// container from the host (see pkg/serverrt/forward.go).
-	PluginPorts bool      `json:"plugin_ports"`
-	CreatedAt   time.Time `json:"created_at"`
+	PluginPorts bool `json:"plugin_ports"`
+	// Category groups the server in the server list ("" = none).
+	Category  string    `json:"category"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Wake modes: what the proxy does with a player who joins a sleeping server.
@@ -79,14 +81,14 @@ const (
 	WakeKick  = "kick"
 )
 
-const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, limbo_watermark, limbo_world, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, plugin_ports, created_at`
+const serverCols = `id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port, hostname, java_major, launch, install_state, install_error, sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, autostart, bedrock, extra_ports, limbo_op_logs, limbo_watermark, limbo_world, java_preset, java_extra, disk_quota_mb, disk_stop_minutes, plugin_ports, category, created_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var v Server
 	var created int64
 	var extra string
 	err := row.Scan(&v.ID, &v.NodeID, &v.Name, &v.Runtime, &v.Software, &v.Kind, &v.MCVersion, &v.Build, &v.MemoryMB, &v.Port,
-		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.LimboWatermark, &v.LimboWorld, &v.JavaPreset, &v.JavaExtra, &v.DiskQuotaMB, &v.DiskStopMinutes, &v.PluginPorts, &created)
+		&v.Hostname, &v.JavaMajor, &v.Launch, &v.InstallState, &v.InstallError, &v.Sleep, &v.WakeMode, &v.IdleMinutes, &v.OfflineMOTD, &v.CPULimit, &v.DockerImage, &v.DockerRelaxed, &v.Autostart, &v.Bedrock, &extra, &v.LimboOpLogs, &v.LimboWatermark, &v.LimboWorld, &v.JavaPreset, &v.JavaExtra, &v.DiskQuotaMB, &v.DiskStopMinutes, &v.PluginPorts, &v.Category, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -145,11 +147,11 @@ func (s *Store) CreateServer(ctx context.Context, v *Server, eulaBy string) erro
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO servers (id, node_id, name, runtime, software, kind, mc_version, build, memory_mb, port,
 		hostname, java_major, launch, install_state, install_error, eula_accepted_by, eula_accepted_at, created_at, updated_at,
-		sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, disk_quota_mb)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sleep, wake_mode, idle_minutes, offline_motd, cpu_limit, docker_image, docker_relaxed, disk_quota_mb, category)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		v.ID, v.NodeID, v.Name, v.Runtime, v.Software, v.Kind, v.MCVersion, v.Build, v.MemoryMB, v.Port,
 		v.Hostname, v.JavaMajor, v.Launch, v.InstallState, by, at, t, t,
-		v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.CPULimit, v.DockerImage, v.DockerRelaxed, v.DiskQuotaMB)
+		v.Sleep, v.WakeMode, v.IdleMinutes, v.OfflineMOTD, v.CPULimit, v.DockerImage, v.DockerRelaxed, v.DiskQuotaMB, v.Category)
 	if isUnique(err) {
 		return ErrConflict
 	}
@@ -214,6 +216,11 @@ func (s *Store) SetExtraPorts(ctx context.Context, id string, ports []serverrt.P
 		return err
 	}
 	return s.execOne(ctx, `UPDATE servers SET extra_ports = ?, updated_at = ? WHERE id = ?`, string(b), now(), id)
+}
+
+// SetCategory moves a server to a category of the server list ("" = none).
+func (s *Store) SetCategory(ctx context.Context, id, category string) error {
+	return s.execOne(ctx, `UPDATE servers SET category = ?, updated_at = ? WHERE id = ?`, category, now(), id)
 }
 
 // SetPluginPorts turns forwarding the ports a server's plugins open on or off.

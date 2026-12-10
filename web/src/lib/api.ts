@@ -197,6 +197,8 @@ export interface Server {
   java_extra: string;
   /** started when the panel starts */
   autostart: boolean;
+  /** groups the server in the server list; "" = none */
+  category: string;
   /** the proxy sends players who connect by IP or an unknown name here */
   default_server: boolean;
   /** what players type in the client; "" without a hostname or with the proxy off */

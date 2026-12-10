@@ -416,9 +416,19 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		// it is stopped (0 = never); admins only
 		DiskQuotaMB     *int `json:"disk_quota_mb"`
 		DiskStopMinutes *int `json:"disk_stop_minutes"`
+		// Category groups the server in the server list ("" = none)
+		Category *string `json:"category"`
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.Category != nil {
+		c, msg := cleanCategory(*in.Category)
+		if msg != "" {
+			problem(w, http.StatusUnprocessableEntity, msg)
+			return
+		}
+		in.Category = &c
 	}
 	rtName, cpu, image, relaxed := v.Runtime, v.CPULimit, v.DockerImage, v.DockerRelaxed
 	if in.Runtime != nil {
@@ -642,6 +652,12 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Autostart != nil && *in.Autostart != v.Autostart {
 		if err := s.store.SetAutostart(r.Context(), v.ID, *in.Autostart); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
+	if in.Category != nil && *in.Category != v.Category {
+		if err := s.store.SetCategory(r.Context(), v.ID, *in.Category); err != nil {
 			s.internal(w, r, err)
 			return
 		}

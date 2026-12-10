@@ -62,6 +62,7 @@
   // settings form
   let fName = $state('');
   let fHost = $state('');
+  let fCat = $state('');
   let fMem = $state(0);
   // the other servers on the node, for the memory slider (admins only)
   let others = $state<Server[]>([]);
@@ -132,6 +133,7 @@
     if (!server) return;
     fName = server.name;
     fHost = server.hostname;
+    fCat = server.category;
     fMem = server.memory_mb;
     fAuto = server.autostart;
     fDefault = server.default_server;
@@ -169,7 +171,7 @@
     try {
       // memory and the default server are admin-only (the settings right covers the rest)
       const admin = session.isAdmin ? { memory_mb: fMem, default_server: fDefault } : {};
-      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, autostart: fAuto, ...admin });
+      server = await patch<Server>('/servers/' + id, { name: fName, hostname: fHost, category: fCat, autostart: fAuto, ...admin });
       saved = true;
       setTimeout(() => (saved = false), 2000);
     } catch (e) {
@@ -184,7 +186,7 @@
   {@const info = stateInfo[server.state]}
   <div class="page-head">
     <div>
-      <p class="crumb small"><a href="/servers">Servers</a> /</p>
+      <p class="crumb small"><a href="/servers">Servers</a> /{#if server.category} {server.category} /{/if}</p>
       <h1>{server.name}</h1>
       <p class="row muted small">
         <Status state={info.status} label={info.label} />
@@ -338,6 +340,11 @@
           <label class="field">
             <span>Hostname</span>
             <input bind:value={fHost} placeholder="survival.example.com" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>Category</span>
+            <input bind:value={fCat} maxlength="40" placeholder="None" autocomplete="off" />
+            <span class="hint">Groups servers in the server list, for example Survival or Events.</span>
           </label>
           {#if session.isAdmin}
           <div class="field">

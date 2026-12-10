@@ -244,6 +244,8 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/software", s.software)
 			r.Get("/catalog/*", s.catalog)
 			r.Get("/servers", s.listServers)
+			// several servers at once; each is checked like its own endpoint (serverlist.go)
+			r.Post("/servers/bulk", s.bulkServers)
 			r.Get("/servers/{id}", s.getServer)
 			r.Get("/servers/{id}/console", s.console)
 			r.Get("/servers/{id}/chat", s.chatSocket)
