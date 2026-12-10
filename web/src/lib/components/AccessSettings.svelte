@@ -81,7 +81,8 @@
       let rights = normalize(chosen.filter((r) => !fromRole.has(r)));
       // for a restricted user the grant is the assignment itself: "view" keeps
       // them on this server with just their role's rights
-      if (rights.length === 0 && target?.restricted) rights = ['view'];
+      // on a shared server the grant is what lets the user see it at all
+      if (rights.length === 0 && (target?.restricted || server.shared)) rights = ['view'];
       if (rights.length === 0 && editing) await del(accessPath(server.id, userID));
       else if (rights.length === 0) throw new Error('Pick at least one right the user does not have yet.');
       else await put<Grant>(accessPath(server.id, userID), { rights });
@@ -118,11 +119,18 @@
       </button>
     {/if}
   </header>
+  {#if server.shared}
+    <p class="small muted">
+      {server.name} runs on {server.shared.owner_name}. Users of this panel see it only once they are listed here, with the rights you tick, never more
+      than the owner shares. Admins have everything the owner shares.
+    </p>
+  {:else}
   <p class="small muted">
     Everyone has the rights of their role on every server, except users limited to their assigned servers: they see {server.name} only once they are
     listed here. Here you give a user extra rights on {server.name} only; grants never take anything away. Admins have every right.
   </p>
-  {#if locked.size > 0}
+  {/if}
+  {#if locked.size > 0 && !server.shared}
     <p class="note small">
       <Icon name="lock" size={24} />
       <span>This server runs natively, as the panel's own user: Write files, Plugins and SFTP would let someone place code the panel runs, so only admins have them here. Switch it to Docker (Runtime, above) to grant them.</span>
@@ -144,7 +152,7 @@
           </div>
           <div class="chips">
             {#each g.rights as r (r)}
-              <span class="chip" class:off={!g.effective.includes(r)} title={!g.effective.includes(r) ? 'Does not count while the server runs natively' : ''}>
+              <span class="chip" class:off={!g.effective.includes(r)} title={!g.effective.includes(r) ? (server.shared ? 'The owner no longer shares this' : 'Does not count while the server runs natively') : ''}>
                 {#if !g.effective.includes(r)}<Icon name="lock" size={12} />{/if}{rightLabel(r)}
               </span>
             {/each}
@@ -170,7 +178,7 @@
           {#each candidates as u (u.id)}<option value={u.id}>{u.display_name || u.username} (@{u.username}, {roleLabel[u.role]}{u.restricted ? ', assigned servers only' : ''})</option>{/each}
         </select>
       </label>
-      {#if target?.restricted}
+      {#if target?.restricted && !server.shared}
         <p class="small muted">This user sees only assigned servers. Adding them here assigns {server.name}: their role's rights count here, plus what you tick.</p>
       {/if}
     {:else}
@@ -193,7 +201,7 @@
           <input type="checkbox" checked={role || chosen.includes(r.id)} disabled={role || lock} onchange={(e) => toggle(r.id, e.currentTarget.checked)} />
           <span>
             <strong>{r.label}</strong>
-            {#if role}<span class="from">role</span>{:else if lock}<span class="from"><Icon name="lock" size={12} /> admins only here</span>{/if}
+            {#if role}<span class="from">role</span>{:else if lock}<span class="from"><Icon name="lock" size={12} /> {server.shared ? 'not shared by the owner' : 'admins only here'}</span>{/if}
             <span class="hint block">{r.hint}</span>
             {#if !role && chosen.includes(r.id) && RIGHT_WARNINGS[r.id]}
               <span class="warn block"><Icon name="alert" size={12} /> {RIGHT_WARNINGS[r.id]}</span>
@@ -211,7 +219,11 @@
 </Modal>
 
 <Modal bind:open={removeOpen} title="Remove {removing?.display_name || removing?.username}?" icon="trash">
-  <p>They keep the rights of their role ({removing ? roleLabel[removing.role] : ''}) and lose the extra rights on {server.name}.</p>
+  {#if server.shared}
+    <p>They no longer see {server.name} on this panel.</p>
+  {:else}
+    <p>They keep the rights of their role ({removing ? roleLabel[removing.role] : ''}) and lose the extra rights on {server.name}.</p>
+  {/if}
   {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
   {#snippet actions()}
     <button class="btn btn--ghost" onclick={() => (removeOpen = false)}>Cancel</button>

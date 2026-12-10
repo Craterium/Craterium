@@ -38,10 +38,11 @@
     let ws: WebSocket | undefined;
     let closed = false;
     let retry: ReturnType<typeof setTimeout>;
+    let fails = 0;
     const connect = () => {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${proto}//${location.host}/api/v1/servers/${serverID}/chat`);
-      ws.onopen = () => (connected = true);
+      ws.onopen = () => ((connected = true), (fails = 0));
       ws.onmessage = (e) => {
         const ev = JSON.parse(e.data) as ChatEvent;
         if (ev.type === 'history') {
@@ -62,7 +63,8 @@
       };
       ws.onclose = () => {
         connected = false;
-        if (!closed) retry = setTimeout(connect, 2000);
+        // 2 s, then slower while it keeps failing (an owner panel that is down), up to 30 s
+        if (!closed) retry = setTimeout(connect, Math.min(2000 * 2 ** fails++, 30000));
       };
     };
     connect();

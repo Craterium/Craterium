@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/internal/auth"
+	"github.com/Craterium/Craterium/internal/federation"
 	"github.com/Craterium/Craterium/internal/store"
 )
 
@@ -79,6 +80,10 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 func (s *Server) loadSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
+			if _, cred, _ := strings.Cut(r.Header.Get("Authorization"), " "); isBearer(r) && federation.LooksLikeCredential(strings.TrimSpace(cred)) {
+				s.shareAuth(w, r, next) // another panel using a shared server
+				return
+			}
 			s.tokenAuth(w, r, next)
 			return
 		}
@@ -122,7 +127,7 @@ func sessionFrom(r *http.Request) *store.Session {
 // userFrom returns the fully authenticated user, or nil. With an API token
 // that is the token's user (tokenFrom has the token).
 func userFrom(r *http.Request) *store.User {
-	if tokenFrom(r) != nil {
+	if tokenFrom(r) != nil || shareFromCtx(r.Context()) != nil {
 		u, _ := r.Context().Value(ctxUser).(*store.User)
 		return u
 	}

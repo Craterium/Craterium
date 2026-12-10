@@ -48,6 +48,9 @@
   import ServerNotices from '#lib/components/ServerNotices.svelte';
   import MigrateDialog from '#lib/components/MigrateDialog.svelte';
   import type { MigrationView } from '#lib/migrate.ts';
+  import SharedServerCard from '#lib/components/SharedServerCard.svelte';
+  import ShareSettings from '#lib/components/ShareSettings.svelte';
+  import { sharedStatusLabel } from '#lib/sharing.ts';
   import TransferDialog from '#lib/components/TransferDialog.svelte';
   import { activeStep, headline, type TransferKind, type TransferView } from '#lib/transfer.ts';
   import { percentText as pct } from '#lib/progress.ts';
@@ -59,7 +62,9 @@
   let tab = $state<Tab>('console');
   // uploads keep going in other tabs; the Files tab shows how many are left
   const uploads = $derived(server ? uploadQueue(server.id) : null);
-  const canSftp = $derived(!!server && (session.canOperate || server.rights.includes('sftp')));
+  // another panel runs this server and shares it: only some tabs work here (sharing.ts)
+  const shared = $derived(server?.shared);
+  const canSftp = $derived(!!server && !shared && (session.canOperate || server.rights.includes('sftp')));
   let openFile = $state('');
   // files, config and the Code of Conduct need the server's files: not while it installs
   let node = $state<Node | null>(null);
@@ -142,6 +147,7 @@
   async function load() {
     try {
       server = await get<Server>('/servers/' + id);
+      if (server.shared) return; // no node or migration here: the owner panel has them
       if (!node || node.id !== server.node_id) node = await get<Node>('/nodes/' + server.node_id).catch(() => null);
       if (!fName) resetForm();
       if (session.isAdmin && (!migrationLoaded || migration?.running)) {
@@ -260,10 +266,16 @@
 </script>
 
 {#if server}
-  {@const info = stateInfo[server.state]}
+  {@const info =
+    server.shared && server.shared.status !== 'ok'
+      ? { status: (server.shared.status === 'unreachable' || server.shared.status === 'paused' ? 'info' : 'error') as 'info' | 'error', label: sharedStatusLabel[server.shared.status] }
+      : stateInfo[server.state]}
   <div class="page-head">
     <div>
-      <p class="crumb small"><a href="/servers">Servers</a> /{#if server.category} {server.category} /{/if}</p>
+      <p class="crumb small">
+        <a href="/servers">Servers</a> /{#if server.category} {server.category} /{/if}{#if shared}
+          <span class="shared-tag"><Icon name="share" size={12} /> shared from {shared.owner_name}</span>{/if}
+      </p>
       <h1>{server.name}</h1>
       <p class="row muted small">
         <Status state={info.status} label={info.label} />
@@ -287,6 +299,12 @@
   </div>
 
   {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
+  {#if shared && shared.status !== 'ok'}
+    <p class={shared.status === 'unreachable' || shared.status === 'paused' ? 'note' : 'error'} role="status">
+      <Icon name={shared.status === 'unreachable' ? 'wifi' : 'alert'} size={24} />
+      <span>{shared.message}</span>
+    </p>
+  {/if}
   {#if server.install_state === 'installed'}<ServerNotices {server} />{/if}
   {#if migration?.running && !migrateOpen}
     <p class="note migrating" role="status">
@@ -337,7 +355,7 @@
       {#if canSftp}
         <button role="tab" aria-selected={tab === 'sftp'} class:on={tab === 'sftp'} onclick={() => (tab = 'sftp')}><Icon name="transfer" /> SFTP</button>
       {/if}
-      {#if server.kind !== 'proxy'}
+      {#if server.kind !== 'proxy' && !shared}
         <!-- its own tab: the most common admin task after the console; proxies have no worlds -->
         <button role="tab" aria-selected={tab === 'worlds'} class:on={tab === 'worlds'} onclick={() => (tab = 'worlds')}>
           <Icon name="world" /> Worlds
@@ -360,7 +378,7 @@
         </button>
       {/if}
     {/if}
-    {#if hasFiles}
+    {#if hasFiles && !shared}
       <button role="tab" aria-selected={tab === 'backups'} class:on={tab === 'backups'} onclick={() => (tab = 'backups')}>
         <Icon name="backup" /> Backups
       </button>
@@ -371,8 +389,10 @@
     <button role="tab" aria-selected={tab === 'stats'} class:on={tab === 'stats'} onclick={() => (tab = 'stats')}>
       <Icon name="charts" /> Stats
     </button>
-    <button role="tab" aria-selected={tab === 'database'} class:on={tab === 'database'} onclick={() => (tab = 'database')}><Icon name="database" /> Database</button>
-    {#if has(server, 'settings') || has(server, 'resources')}
+    {#if !shared}
+      <button role="tab" aria-selected={tab === 'database'} class:on={tab === 'database'} onclick={() => (tab = 'database')}><Icon name="database" /> Database</button>
+    {/if}
+    {#if shared || has(server, 'settings') || has(server, 'resources')}
       <button role="tab" aria-selected={tab === 'settings'} class:on={tab === 'settings'} onclick={() => ((tab = 'settings'), resetForm())}>
         <Icon name="settings" /> Settings
       </button>
@@ -416,7 +436,7 @@
           <StatsTab serverID={server.id} running={isUp(server.state)} compact />
         {/if}
         <div class="console-wrap" class:hidden={installView && !showLog} class:short={installView}>
-          <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
+          <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} noShare={!!shared} />
         </div>
       {:else if tab === 'chat'}
         <Chat serverID={server.id} />
@@ -442,6 +462,9 @@
         <StatsTab serverID={server.id} running={isUp(server.state)} />
       {:else if tab === 'database'}
         <DatabaseTab serverID={server.id} serverName={server.name} />
+      {:else if shared}
+        <SharedServerCard {server} onsaved={load} />
+        {#if session.isAdmin}<AccessSettings {server} />{/if}
       {:else}
         <form class="card" onsubmit={save}>
           {#if canSettings}
@@ -583,6 +606,8 @@
 
         <AccessSettings {server} />
 
+        <ShareSettings {server} />
+
         <section class="card danger">
           <h2>Danger zone</h2>
           <div class="row">
@@ -620,7 +645,7 @@
             {server.players >= 0 && isUp(server.state) ? server.players : '–'}{server.max_players >= 0 ? ` / ${server.max_players}` : ''}
           </dd>
         {/if}
-        <dt>Node</dt>
+        <dt>{shared ? 'Runs on' : 'Node'}</dt>
         <dd>{server.node_name}</dd>
         <dt>Software</dt>
         <dd>{server.software} {server.mc_version}</dd>
@@ -894,6 +919,12 @@
     font-family: var(--crt-font-mono);
     font-size: var(--crt-type-code-size);
     overflow-wrap: anywhere;
+  }
+  .shared-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 4px;
   }
   .sleep-tag,
   .job {

@@ -175,7 +175,11 @@ func auditVia(ctx context.Context) string {
 
 // actorName is the user's name with how they acted, e.g. "Alice (token CI)".
 func actorName(name, via string) string {
-	if via == "" || name == "" {
+	if name == "" {
+		// no local user: another panel through a share ("share Friends (Panel B, Alice)")
+		return via
+	}
+	if via == "" {
 		return name
 	}
 	return name + " (" + via + ")"

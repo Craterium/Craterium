@@ -11,6 +11,8 @@
   import Players from '#lib/components/Players.svelte';
   import BedrockBadge from '#lib/components/BedrockBadge.svelte';
   import Modal from '#lib/components/Modal.svelte';
+  import AddSharedServer from '#lib/components/AddSharedServer.svelte';
+  import { sharedStatusLabel } from '#lib/sharing.ts';
   import { acceptsBedrock } from '#lib/bedrock.ts';
   import {
     filterServers,
@@ -24,6 +26,8 @@
   } from '#lib/serverlist.ts';
 
   let servers = $state<Server[]>([]);
+  // pasting a share code from another panel (AddSharedServer)
+  let addSharedOpen = $state(false);
   let error = $state('');
   let loaded = $state(false);
 
@@ -163,6 +167,7 @@
   </div>
   {#if session.isAdmin}
     <div class="row">
+      <button class="btn btn--secondary" onclick={() => (addSharedOpen = true)}><Icon name="share" /> Add shared server</button>
       <a class="btn btn--secondary" href="/servers/import"><Icon name="download" /> Import</a>
       <a class="btn btn--primary" href="/servers/new"><Icon name="plus" /> New server</a>
     </div>
@@ -176,7 +181,12 @@
     <Icon name="server" size={96} duotone />
     <h2>No servers yet</h2>
     <p>Pick a software, a version and some RAM. It takes about a minute.</p>
-    {#if session.isAdmin}<a class="btn btn--primary" href="/servers/new"><Icon name="plus" /> Create your first server</a>{/if}
+    {#if session.isAdmin}
+      <div class="row">
+        <a class="btn btn--primary" href="/servers/new"><Icon name="plus" /> Create your first server</a>
+        <button class="btn btn--secondary" onclick={() => (addSharedOpen = true)}><Icon name="share" /> Add shared server</button>
+      </div>
+    {/if}
   </div>
 {:else if loaded}
   <div class="tools">
@@ -257,7 +267,11 @@
                 <Icon name={s.kind === 'proxy' ? 'network' : 'server'} size={36} duotone />
                 <div class="title">
                   <strong>{s.name} {#if acceptsBedrock(s)}<BedrockBadge short />{/if}</strong>
-                  <span class="small muted">{s.hostname || 'no hostname'} · {s.node_name}</span>
+                  {#if s.shared}
+                    <span class="small muted"><span class="chip shared"><Icon name="share" size={12} /> shared from {s.shared.owner_name}</span></span>
+                  {:else}
+                    <span class="small muted">{s.hostname || 'no hostname'} · {s.node_name}</span>
+                  {/if}
                 </div>
               </a>
               <div class="meta">
@@ -266,7 +280,11 @@
                 {#if s.category && !view.group}<span class="chip cat"><Icon name="tag" size={12} /> {s.category}</span>{/if}
               </div>
               <div class="state">
-                <Status state={stateInfo[s.state].status} label={stateInfo[s.state].label} />
+                {#if s.shared && s.shared.status !== 'ok'}
+                  <Status state={s.shared.status === 'unreachable' || s.shared.status === 'paused' ? 'info' : 'error'} label={sharedStatusLabel[s.shared.status]} />
+                {:else}
+                  <Status state={stateInfo[s.state].status} label={stateInfo[s.state].label} />
+                {/if}
                 <span class="sub">
                   <Players players={s.players} max={s.max_players} dim={!isUp(s.state)} />
                   {#if s.started_at}<span class="small muted">{ago(s.started_at)}</span>{/if}
@@ -317,6 +335,8 @@
     {#if busy}<span class="small muted" role="status">{actionLabel[busy]}…</span>{/if}
   </div>
 {/if}
+
+{#if session.isAdmin}<AddSharedServer bind:open={addSharedOpen} />{/if}
 
 <Modal bind:open={commandOpen} title="Run a command" icon="terminal">
   <form id="bulk-command" class="stack" onsubmit={sendCommand}>
@@ -549,6 +569,11 @@
   }
   .chip.cat {
     color: var(--crt-secondary);
+  }
+  .chip.shared {
+    font-family: inherit;
+    font-size: var(--crt-type-label-size);
+    padding: 0 6px;
   }
   .state {
     display: grid;

@@ -88,6 +88,10 @@ func (s *Server) userCan(ctx context.Context, u *store.User, v *store.Server, ri
 	if u == nil || v == nil {
 		return false
 	}
+	if p := shareFromCtx(ctx); p != nil {
+		// another panel through a share: the share's rights only, never a user's
+		return slices.Contains(s.shareRights(ctx, p, v), right)
+	}
 	if t := tokenFromCtx(ctx); t != nil && t.UserID == u.ID && !t.Allows(v.ID, right) {
 		return false
 	}
@@ -116,6 +120,9 @@ func (s *Server) rightsOn(r *http.Request, v *store.Server) []string {
 	u := userFrom(r)
 	if u == nil {
 		return []string{}
+	}
+	if p := shareFromCtx(r.Context()); p != nil {
+		return s.shareRights(r.Context(), p, v)
 	}
 	var g []string
 	if u.Role != store.RoleAdmin {
