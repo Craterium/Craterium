@@ -176,6 +176,15 @@ Decided with the user: the global roles stay exactly as they were; an admin can 
 
 The page had grown into one long column of cards. Now a section list on the left (search on top, `/` focuses it) and one section at a time on the right; on phones the list is a scrolling row above. Sections and their search words live in `web/src/lib/settingsSections.ts` (tests in `scripts/settingsSections.test.ts`): every typed word must appear in the label, the one-line blurb or the keywords (field names, services like "Discord" or "MinIO"); label hits rank first. Searching switches to the best match. Admin pages of their own (Users, Privacy, Nodes) are in the list as links, so search finds them too. The section is in the hash (`/settings#backups`), so old `#notifications` links still work. New settings go into a section there, with their field names as keywords.
 
+## Server warnings (2026-12-10)
+
+A short line on a server's page when it is more open than most admins intend (`GET /servers/{id}/notices`, everyone who sees the server; `internal/players/notices.go`, `ServerNotices.svelte`). Read from server.properties when the page opens and when the server starts or stops; installed servers only, never proxies.
+
+- **Whitelist off** (not behind Velocity/BungeeCord forwarding, where the proxy decides): with a "Turn on whitelist" button for users with the players right (the same change as the Players tab).
+- **Offline mode** without forwarding: anyone can join as anyone, ops included. The built-in proxy only routes and does not authenticate, so it does not change this.
+- **RCON on** with a password under 12 characters.
+- Each can be hidden per server in this browser (localStorage); not stored on the panel, so another admin still sees it. Not shown in the server list: that would read every server's file on every list load.
+
 ## Secrets in server files (2026-12-10)
 
 Viewers could read every file, including database passwords in plugin configs. Decided with the user: viewers lose `files.read` by default, **and** secrets stay hidden from anyone without the new `secrets` right. Code: `internal/httpapi/secrets.go`, the read routes in `files.go`, `backups.go` (download).

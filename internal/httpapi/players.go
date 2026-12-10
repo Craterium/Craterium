@@ -71,6 +71,27 @@ func (s *Server) getPlayers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, playersView{Overview: o, Skins: s.store.PlayerSkins(r.Context()), ProxyOnline: s.proxy != nil})
 }
 
+// getNotices: short warnings about how open the server is (whitelist off,
+// offline mode, weak RCON), for everyone who sees it.
+func (s *Server) getNotices(w http.ResponseWriter, r *http.Request) {
+	v := s.loadServer(w, r)
+	if v == nil {
+		return
+	}
+	if v.InstallState != store.InstallInstalled {
+		writeJSON(w, http.StatusOK, []players.Notice{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	n, err := s.playerSvc.Notices(ctx, v)
+	if err != nil {
+		s.playersError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, n)
+}
+
 func (s *Server) onlinePlayers(w http.ResponseWriter, r *http.Request) {
 	v := s.loadServer(w, r)
 	if v == nil {

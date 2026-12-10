@@ -40,6 +40,7 @@
   import DiskQuota from '#lib/components/DiskQuota.svelte';
   import { usageLabel } from '#lib/quota.ts';
   import { has } from '#lib/access.ts';
+  import ServerNotices from '#lib/components/ServerNotices.svelte';
   import MigrateDialog from '#lib/components/MigrateDialog.svelte';
   import type { MigrationView } from '#lib/migrate.ts';
 
@@ -206,6 +207,7 @@
   </div>
 
   {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
+  {#if server.install_state === 'installed'}<ServerNotices {server} />{/if}
   {#if migration?.running && !migrateOpen}
     <p class="note migrating" role="status">
       <Icon name="transfer" />
