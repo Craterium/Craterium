@@ -242,6 +242,10 @@ export interface Server {
   last_crash: CrashBrief | null;
   /** set when another panel runs this server and shares it with this one (sharing.ts) */
   shared?: SharedInfo;
+  /** the server this one is a test copy of ("" = none; transfer.ts) */
+  copy_of: string;
+  /** that server's name; "" when it was deleted */
+  copy_of_name: string;
 }
 
 /** a server another panel shares with this one, as the server JSON carries it */

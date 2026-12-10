@@ -40,6 +40,8 @@ var Catalog = []EventInfo{
 	{Type: notify.ServerLagging, Label: "Server keeps lagging", Group: "Servers", Severity: notify.Warning, Default: true, Server: true, title: "{server} can't keep up"},
 	{Type: notify.BackupFailed, Label: "Backup failed", Group: "Backups and schedules", Severity: notify.Error, Default: true, Server: true, title: "Backup of {server} failed"},
 	{Type: notify.BackupDone, Label: "Backup done", Group: "Backups and schedules", Severity: notify.Success, Server: true, title: "Backup of {server} done"},
+	{Type: notify.CopyDone, Label: "Copy or move done", Group: "Backups and schedules", Severity: notify.Success, Server: true, title: "{subject}: {server} done"},
+	{Type: notify.CopyFailed, Label: "Copy or move failed", Group: "Backups and schedules", Severity: notify.Error, Default: true, Server: true, title: "{subject}: {server} failed"},
 	{Type: notify.ScheduleFailed, Label: "Schedule failed", Group: "Backups and schedules", Severity: notify.Error, Default: true, Server: true, title: "Schedule failed on {server}"},
 	{Type: notify.NodeOffline, Label: "Node went offline", Group: "Nodes", Severity: notify.Error, Default: true, title: "Node {node} is offline"},
 	{Type: notify.NodeOnline, Label: "Node came back", Group: "Nodes", Severity: notify.Success, Default: true, title: "Node {node} is back online"},

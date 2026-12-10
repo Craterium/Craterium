@@ -51,6 +51,9 @@
   import SharedServerCard from '#lib/components/SharedServerCard.svelte';
   import ShareSettings from '#lib/components/ShareSettings.svelte';
   import { sharedStatusLabel } from '#lib/sharing.ts';
+  import TransferDialog from '#lib/components/TransferDialog.svelte';
+  import { activeStep, headline, type TransferKind, type TransferView } from '#lib/transfer.ts';
+  import { percentText as pct } from '#lib/progress.ts';
 
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
@@ -109,6 +112,17 @@
   let migrateOpen = $state(false);
   let migration = $state<MigrationView | null>(null);
   let migrationLoaded = false;
+  // clone, refresh from the main server, move to another node (admins; TransferDialog)
+  let transferOpen = $state(false);
+  let transferKind = $state<TransferKind>('clone');
+  let transfer = $state<TransferView | null>(null);
+  let transferLoaded = false;
+  let unlinkOpen = $state(false);
+  const transferStep = $derived(activeStep(transfer));
+  function openTransfer(k: TransferKind) {
+    transferKind = k;
+    transferOpen = true;
+  }
 
   // the install screen shows while installing, on failure, and once right after a fresh install
   const installView = $derived(
@@ -140,6 +154,10 @@
         migrationLoaded = true;
         migration = await get<MigrationView>(`/servers/${id}/migrate`).catch(() => migration);
       }
+      if (!transferLoaded || transfer?.running) {
+        transferLoaded = true;
+        transfer = await get<TransferView>(`/servers/${id}/transfer`).catch(() => transfer);
+      }
     } catch (e) {
       error = message(e);
     }
@@ -153,6 +171,24 @@
     fAuto = server.autostart;
     fDefault = server.default_server;
   }
+  // another server's page in the same component (a clone opens its copy)
+  let shownID = '';
+  $effect(() => {
+    const cur = id;
+    if (shownID && shownID !== cur) {
+      server = null;
+      node = null;
+      fName = '';
+      migration = null;
+      migrationLoaded = false;
+      transfer = null;
+      transferLoaded = false;
+      steps = [];
+      tab = 'console';
+      load();
+    }
+    shownID = cur;
+  });
   onMount(() => {
     load();
     const t = setInterval(load, 5000);
@@ -251,6 +287,12 @@
         {#if server.started_at}<span>· up since {ago(server.started_at)}</span>{/if}
         {#if server.players >= 0 && isUp(server.state)}<span>·</span> <Players players={server.players} max={server.max_players} />{/if}
         {#if server.sleep}<span class="sleep-tag"><Icon name="moon" size={12} /> sleeps when idle</span>{/if}
+        {#if server.copy_of}
+          <span class="copy-tag">
+            <Icon name="flask" size={12} />
+            {#if server.copy_of_name}Test copy of <a href="/servers/{server.copy_of}">{server.copy_of_name}</a>{:else}Test copy of a deleted server{/if}
+          </span>
+        {/if}
       </p>
     </div>
     <PowerButtons {server} onchange={(s) => (server = s)} onerror={(m) => (error = m)} />
@@ -277,7 +319,20 @@
       <button class="btn btn--ghost btn--sm" onclick={() => (migrateOpen = true)}>Details</button>
     </p>
   {/if}
-  {#if server.install_state === 'failed' && server.install_error}
+  {#if transfer?.running && !transferOpen}
+    <p class="note migrating" role="status">
+      <Icon name="transfer" />
+      <span>{headline(transfer)}{transferStep ? `: ${transferStep.label}` : ''}{transferStep?.progress && pct(transferStep.progress) ? ` · ${pct(transferStep.progress)}` : ''}</span>
+      {#if session.isAdmin}<button class="btn btn--ghost btn--sm" onclick={() => openTransfer(transfer!.transfer!.kind)}>Show progress</button>{/if}
+    </p>
+  {:else if transfer?.transfer?.status === 'failed' && !transferOpen && Date.now() - new Date(transfer.transfer.created_at).getTime() < 86400000}
+    <p class="error">
+      <Icon name="alert" size={24} />
+      <span class="grow">{headline(transfer)}: {transfer.transfer.error}</span>
+      {#if session.isAdmin}<button class="btn btn--ghost btn--sm" onclick={() => openTransfer(transfer!.transfer!.kind)}>Details</button>{/if}
+    </p>
+  {/if}
+  {#if server.install_state === 'failed' && server.install_error && transfer?.transfer?.kind !== 'clone'}
     <p class="error"><Icon name="alert" size={24} /> Install failed: {server.install_error}</p>
   {/if}
 
@@ -489,6 +544,54 @@
             </div>
           </section>
         {/if}
+        {#if session.isAdmin}
+          <section class="card">
+            <h2>Copies and nodes</h2>
+            {#if server.copy_of}
+              <div class="row">
+                <div class="grow">
+                  <strong>Refresh from {server.copy_of_name || 'the main server'}</strong>
+                  <p class="small muted">
+                    Takes a fresh copy of the main server's files, everything or only configs and plugins. Nothing goes back to the main server.
+                  </p>
+                </div>
+                <button
+                  class="btn btn--secondary"
+                  disabled={!server.copy_of_name || server.state !== 'stopped' || !!transfer?.running}
+                  title={server.state !== 'stopped' ? 'Stop this test copy first' : undefined}
+                  onclick={() => openTransfer('refresh')}
+                >
+                  <Icon name="refresh" /> Refresh
+                </button>
+              </div>
+              <div class="row">
+                <div class="grow">
+                  <strong>Keep as its own server</strong>
+                  <p class="small muted">Removes the link to {server.copy_of_name || 'the main server'}. It can no longer be refreshed.</p>
+                </div>
+                <button class="btn btn--ghost" onclick={() => ((dialogError = ''), (unlinkOpen = true))}><Icon name="link" /> Unlink</button>
+              </div>
+            {/if}
+            <div class="row">
+              <div class="grow">
+                <strong>Clone</strong>
+                <p class="small muted">A test copy on this or another node, with or without the worlds, to try an update before it reaches this server.</p>
+              </div>
+              <button class="btn btn--secondary" disabled={server.install_state !== 'installed' || !!transfer?.running} onclick={() => openTransfer('clone')}>
+                <Icon name="copy" /> Clone
+              </button>
+            </div>
+            <div class="row">
+              <div class="grow">
+                <strong>Move to another node</strong>
+                <p class="small muted">Stops the server, moves its files and backups, checks them and starts it there. On {server.node_name} now.</p>
+              </div>
+              <button class="btn btn--secondary" disabled={server.install_state !== 'installed' || !!transfer?.running} onclick={() => openTransfer('move')}>
+                <Icon name="transfer" /> Move
+              </button>
+            </div>
+          </section>
+        {/if}
         {#if session.isAdmin}<RuntimeSettings {server} hasDocker={!!node?.info.docker?.available} cpus={node?.info.cpus} onsaved={(s) => (server = s)} />{/if}
         {#if session.isAdmin}<JavaFlags {server} onsaved={(s) => (server = s)} />{/if}
         {#if session.isAdmin}<ExtraPorts {server} onsaved={(s) => (server = s)} />{/if}
@@ -611,6 +714,36 @@
     <MigrateDialog bind:open={migrateOpen} bind:job={migration} {server} onfinished={() => ((tab = 'console'), load())} />
   {/if}
 
+  {#if session.isAdmin}
+    <TransferDialog
+      bind:open={transferOpen}
+      bind:job={transfer}
+      kind={transferKind}
+      {server}
+      onstarted={(nid) => goto(`/servers/${nid}`)}
+      onfinished={() => load()}
+    />
+    <Modal bind:open={unlinkOpen} title="Unlink from {server.copy_of_name || 'the main server'}?" icon="link">
+      <p>{server.name} stays as it is, as a server of its own. It can no longer be refreshed from {server.copy_of_name || 'the main server'}.</p>
+      {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
+      {#snippet actions()}
+        <button class="btn btn--ghost" onclick={() => (unlinkOpen = false)}>Cancel</button>
+        <button
+          class="btn btn--primary"
+          disabled={busy}
+          onclick={() =>
+            act(async () => {
+              await del(`/servers/${id}/copy-of`);
+              unlinkOpen = false;
+              await load();
+            })}
+        >
+          Unlink
+        </button>
+      {/snippet}
+    </Modal>
+  {/if}
+
   <Modal bind:open={deleteOpen} title="Delete {server.name}?" icon="trash">
     <p>This stops the server and deletes all of its files, including every world, every backup and its database, if it has one. There is no undo.</p>
     {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
@@ -639,6 +772,14 @@
   }
   .migrating span {
     flex: 1;
+  }
+  .copy-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .copy-tag a {
+    color: inherit;
   }
   .disk-warn {
     color: var(--crt-status-warning);

@@ -87,6 +87,16 @@ Decisions in docs/decisions.md ("Single sign-on"). Tested with Go tests against 
 - Invitations for OIDC match a verified email only; a provider that does not send `email_verified` needs auto-create or linking from Account.
 - `public_url` should be set before enabling OIDC; the redirect URL otherwise follows the request host.
 
+## Copies, test copies and moves: done 2026-12-10
+
+Clone (optionally without worlds or plugins, to any node), one-way refresh of a test copy (everything, or configs and plugins; optional anonymising) and moving a server to another node. See docs/decisions.md. Open:
+
+- Scheduled refreshes (e.g. nightly) as a schedule kind: not built. It needs the job to run without a request (the schedules runner has no admin actor) and a way to stop the test copy first.
+- Copying or moving a server's MariaDB database (dump and load through the agent). Today: never copied; moving is refused while the database is on.
+- Two servers on the same remote node copy through the panel (archive down, then up). An agent-side "copy archive to another server" call would keep it on the node.
+- Anonymising names and UUIDs inside player .dat files (NBT) and common plugin data files (Essentials userdata, LuckPerms YAML storage).
+- Not tried against a real agent with `backup.store` or a real Minecraft server: only the fake runtimes in `internal/httpapi/transfer_test.go` and the panel's own node in a browser.
+
 ## In progress: built-in proxy (started 2026-11-24)
 
 Decisions are in docs/decisions.md ("Networking"). Done and pushed:

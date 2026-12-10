@@ -39,6 +39,8 @@ const (
 	BackupFailed              = "backup.failed"
 	BackupDone                = "backup.done"
 	ScheduleFailed            = "schedule.failed"
+	CopyDone                  = "server.copy_done"   // a clone, refresh or move finished
+	CopyFailed                = "server.copy_failed" // a clone, refresh or move failed
 	NodeOffline               = "node.offline"
 	NodeOnline                = "node.online"
 	NodeDiskLow               = "node.disk_low"

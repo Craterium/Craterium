@@ -77,6 +77,9 @@ type serverView struct {
 	Rights []string `json:"rights"`
 	// Disk is the folder's usage and quota as last measured (quota.go).
 	Disk quota.Status `json:"disk"`
+	// CopyOfName is the name of the server this one is a test copy of ("" =
+	// not a copy, or that server was deleted); see transfer.go.
+	CopyOfName string `json:"copy_of_name"`
 	// AutoRestart is a pending or abandoned restart after a crash (nil:
 	// none); LastCrash names the latest crash the panel analysed (crash.go).
 	AutoRestart *crashwatch.Status `json:"auto_restart"`
@@ -104,6 +107,13 @@ func (s *Server) defaultServer() string {
 func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView {
 	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID), DefaultServer: s.defaultServer() == v.ID,
 		Disk: s.quota.Status(v), AutoRestart: s.crash.Status(v.ID), LastCrash: s.crash.Brief(v.ID)}
+	if v.CopyOf != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if src, err := s.store.Server(ctx, v.CopyOf); err == nil {
+			sv.CopyOfName = src.Name
+		}
+		cancel()
+	}
 	if s.proxy != nil {
 		sv.Players = s.players(v.ID)
 		if v.Hostname != "" {
