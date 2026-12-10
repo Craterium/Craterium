@@ -16,6 +16,7 @@ import (
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/crashinfo"
 	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -184,5 +185,22 @@ func TestCrashRestartFlow(t *testing.T) {
 		if !slices.Contains(actions, want) {
 			t.Errorf("audit lacks %s: %v", want, actions)
 		}
+	}
+}
+
+func TestRedactCrash(t *testing.T) {
+	a := &crashwatch.Analysis{File: "crash-reports/crash-1.txt"}
+	a.Description = "Exception in server tick loop"
+	a.Matches = []crashinfo.Match{{Rule: "x", Line: "password=hunter2"}}
+	got := redactCrash(a, false)
+	if got.Matches[0].Line != "password=********" || got.File == "" {
+		t.Fatalf("masked: %+v", got)
+	}
+	if a.Matches[0].Line != "password=hunter2" {
+		t.Fatal("the original changed")
+	}
+	got = redactCrash(a, true)
+	if got.Matches[0].Line != "" || got.Description != "" || got.File != "" || got.Matches[0].Rule != "x" {
+		t.Fatalf("secret file: %+v", got)
 	}
 }
