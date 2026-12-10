@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -291,6 +292,12 @@ func (m *Manager) exited(s *Server, i *instance, code int, err error, tailed cha
 	case stopping || code == 0:
 		i.note("Server stopped.")
 		i.setState(StateStopped)
+	case killedBySignal(err) != "":
+		// SIGKILL from outside: the kernel's out-of-memory killer, or kill -9.
+		// Java exits with a code on any signal it can handle (143 for SIGTERM).
+		i.note("\x1b[31mServer crashed\x1b[0m (killed by signal %s).", killedBySignal(err))
+		i.setState(StateCrashed)
+		m.log.Warn("server killed", "server", s.Name, "signal", killedBySignal(err))
 	case code == -1:
 		i.note("The server process ended.")
 		i.setState(StateStopped)
@@ -369,6 +376,23 @@ func readTail(path string, n int) ([]string, int64) {
 		lines = lines[len(lines)-n:]
 	}
 	return lines, size
+}
+
+// killedBySignal names the signal that ended a child process ("9 (killed)"),
+// or "" when it exited on its own.
+func killedBySignal(err error) string {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return ""
+	}
+	ws, ok := ee.Sys().(interface {
+		Signaled() bool
+		Signal() syscall.Signal
+	})
+	if !ok || !ws.Signaled() {
+		return ""
+	}
+	return fmt.Sprintf("%d (%s)", int(ws.Signal()), ws.Signal())
 }
 
 func errSuffix(err error) string {

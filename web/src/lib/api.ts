@@ -61,6 +61,7 @@ export function message(e: unknown): string {
 
 import type { Right, UserGrant } from './access.ts';
 import type { DiskStatus } from './quota.ts';
+import type { AutoRestart, CrashBrief } from './crash.ts';
 
 export interface Instance {
   name: string;
@@ -230,6 +231,14 @@ export interface Server {
   disk_stop_minutes: number;
   /** the folder's usage as last measured (quota.ts) */
   disk: DiskStatus;
+  /** start again after a crash, at most crash_max times within crash_window_minutes (crash.ts) */
+  crash_restart: boolean;
+  crash_max: number;
+  crash_window_minutes: number;
+  /** a pending or abandoned automatic restart; null when none */
+  auto_restart: AutoRestart | null;
+  /** the latest crash the panel analysed; null when none since it started */
+  last_crash: CrashBrief | null;
 }
 
 export type WakeMode = 'limbo' | 'hold' | 'kick';

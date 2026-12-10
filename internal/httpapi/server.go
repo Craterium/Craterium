@@ -23,6 +23,7 @@ import (
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/crashwatch"
 	"github.com/Craterium/Craterium/internal/gameproxy"
 	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/nodes"
@@ -105,8 +106,9 @@ type Server struct {
 	notifyBus *notify.Bus
 	pma       *phpmyadmin.Service // nil without a local node (database.go)
 
-	quota *quota.Service   // nil: disk quotas are not enforced (quota.go)
-	ticks *tickwatch.Watch // live TPS (tick.go)
+	quota *quota.Service    // nil: disk quotas are not enforced (quota.go)
+	ticks *tickwatch.Watch  // live TPS (tick.go)
+	crash *crashwatch.Watch // restarts after crashes, crash analysis (crash.go)
 
 	uploads *uploadStore // chunked uploads (uploads.go)
 
@@ -261,6 +263,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/metrics", s.serverMetrics)
 			r.Get("/servers/{id}/disk", s.getDisk)
 			r.Get("/servers/{id}/tick", s.getTick)
+			r.Get("/servers/{id}/crash", s.getCrash)
 			r.Post("/servers/{id}/disk/refresh", s.refreshDisk)
 			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
 			// the console without a WebSocket (consoleapi.go)

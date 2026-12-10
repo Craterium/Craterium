@@ -267,3 +267,14 @@ See "Disk quotas" in docs/decisions.md. Tested with Go tests (`internal/quota`: 
 - **No hard limit:** a running server can write past its quota until it is measured (and stopped, if set). Project quotas are only reported, never configured.
 - Usage and notification state live in memory: after a panel restart every folder is walked once (one per node at a time) and a server already over its quota is notified again.
 - Walks measure apparent sizes; sparse files and hard links count fully, file system overhead (blocks) not at all.
+
+## Crashes: automatic restart and analysis: done (2026-12-10)
+
+See "Crashes" in docs/decisions.md. Tested with Go tests (`pkg/crashinfo`: 20 hand-written samples of crash reports, hs_err logs and console tails, rule table checks, size bounds, a fuzz target; `internal/crashwatch`: backoff, window, give-up, permanent causes, /stop vs watchdog exits, report selection by time, JVM log and console fallback, held and offline waits, quota, cancel, manual start resets; `internal/httpapi`: a fake `java` that writes a crash report and exits 1, from Start to "gave up" with notifications, console notes, audit and cancel; `pkg/serverrt`: SIGKILL detection; `internal/store`: migration up and down) and in the browser on a dev panel with a small Java program that crashes after 4 s (countdown and Cancel in the header, "Why it crashed" with the culprit and Open in the file manager, the settings card, gave up after 2 crashes, phone width).
+
+**Still open here:**
+
+- **Not tried with real crashes** of Paper, Fabric, Forge or NeoForge servers, nor on a real remote agent. The samples follow the real formats from memory; tune rules with real reports (the Paper watchdog dump format and Fabric's mod-resolution wording change between releases).
+- **Agents** report a SIGKILL as "stopped" until rebuilt against this `pkg/serverrt`; such an exit is then only a crash when the console shows a known cause (the out-of-memory killer prints nothing to it).
+- Counts, "gave up" and analyses are in memory: a panel restart forgets them (see decisions).
+- The servers list, the dashboard and the MCP `server_status` tool do not show a pending or abandoned restart yet (the server JSON has `auto_restart` and `last_crash`).
