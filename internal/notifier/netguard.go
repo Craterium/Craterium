@@ -189,3 +189,19 @@ func checkHost(host string, allowPrivate bool) error {
 func (g guard) dialContext(ctx context.Context, address string) (net.Conn, error) {
 	return g.dialer().DialContext(ctx, "tcp", address)
 }
+
+// OutboundClient is an HTTP client with the same guard, for other features
+// that call an address an admin entered (shared servers). It follows no
+// redirects, so a credential in a header never goes anywhere else, and has
+// no overall timeout: callers set one per request with the context (a
+// WebSocket or a download runs as long as it needs). roots adds trusted CAs
+// (tests); nil uses the system's.
+func OutboundClient(allowPrivate bool, roots *x509.CertPool) *http.Client {
+	c := guard{allowPrivate: allowPrivate, roots: roots}.client(0)
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return c
+}
+
+// CheckScheme is the scheme rule of CheckURL alone: https, or http with
+// private targets allowed.
+func CheckScheme(u *url.URL, allowPrivate bool) error { return checkScheme(u, allowPrivate) }

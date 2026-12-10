@@ -278,3 +278,16 @@ See "Crashes" in docs/decisions.md. Tested with Go tests (`pkg/crashinfo`: 20 ha
 - **Agents** report a SIGKILL as "stopped" until rebuilt against this `pkg/serverrt`; such an exit is then only a crash when the console shows a known cause (the out-of-memory killer prints nothing to it).
 - Counts, "gave up" and analyses are in memory: a panel restart forgets them (see decisions).
 - The servers list, the dashboard and the MCP `server_status` tool do not show a pending or abandoned restart yet (the server JSON has `auto_restart` and `last_crash`).
+
+## Shared servers: done (2026-12-10)
+
+See "Shared servers" in docs/decisions.md. Tested with Go tests that run two panels on real HTTP (`internal/httpapi/share_test.go`: create, claim, replay, expired code, loopback refused without the switch, ceiling enforced on the owner, the credential outside its server and route list, forwarded rights only narrowing, federation version refused, local grants above the ceiling refused, a viewer limited to view, recipient API tokens refused, pause and resume, an open console closed within seconds of a revoke, revoked state, leaving ends the share, brute force rate limited, a future-version owner refused before claiming, unreachable owner with backoff and fail-fast) and in a browser with two dev panels on different ports (owner dialog, code, paste with and without the network switch, server page, files, settings with Access, list badge, pause and revoke banners, phone width).
+
+**Still open here:**
+
+- **Not federated in v1:** backups, schedules, worlds, server settings (RAM, sleep), SFTP, database, uploads (the file manager's upload, which goes through the recipient's own chunked uploads), "Share log", and bulk actions on shared servers. The recipient answers them with a clear 403; the UI hides those tabs.
+- **No local audit** of what a recipient's users do on a shared server (the owner audits it with the remote user's name); adding, removing and granting are audited locally.
+- The Users page does not list grants on shared servers; the panel inbox gets no events of shared servers (no notifications on the receiving side, by design for offers; server events could come later).
+- The owner deleting the server ends the credential, but an open console stays until its runtime subscription ends (it is not cancelled like a revoke).
+- Not tested against a real TLS owner across the internet (tests use loopback http with the network switch); the https path uses the same guarded client as notification webhooks.
+- Shares cannot be re-shared (a shared server on panel B cannot be shared again from B): by design.

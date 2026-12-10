@@ -99,6 +99,10 @@ func (s *Server) bulkServers(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[id] = true
+		if _, shared := s.remote(r.Context(), id); shared {
+			results[i].Error = "Servers shared by another panel are left out of bulk actions. Open the server to do this."
+			continue
+		}
 		v, err := s.store.Server(r.Context(), id)
 		// a server the user cannot see reads as missing, like the single endpoints
 		if errors.Is(err, store.ErrNotFound) || err == nil && (t != nil && !t.AllowsServer(v.ID) || !s.can(r, v, store.RightView)) {

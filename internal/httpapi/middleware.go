@@ -22,6 +22,7 @@ const (
 	ctxSession
 	ctxUser
 	ctxToken // *store.APIToken of a request authenticated with an API token (tokens.go)
+	ctxShare // *sharePrincipal of another panel using a shared server (share_owner.go)
 )
 
 // ---- JSON ----

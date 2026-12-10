@@ -15,7 +15,14 @@
     serverID,
     onstate,
     oninstall,
-  }: { serverID: string; onstate?: (s: ServerState) => void; oninstall?: (steps: InstallStep[]) => void } = $props();
+    noShare = false,
+  }: {
+    serverID: string;
+    onstate?: (s: ServerState) => void;
+    oninstall?: (steps: InstallStep[]) => void;
+    /** no "Share log" (a server another panel shares with this one) */
+    noShare?: boolean;
+  } = $props();
 
   let host = $state<HTMLDivElement>();
   let input = $state('');
@@ -84,10 +91,11 @@
 
     let closed = false;
     let retry: ReturnType<typeof setTimeout>;
+    let fails = 0;
     const connect = () => {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${proto}//${location.host}/api/v1/servers/${serverID}/console`);
-      ws.onopen = () => (connected = true);
+      ws.onopen = () => ((connected = true), (fails = 0));
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);
         if (msg.type === 'history') {
@@ -108,7 +116,8 @@
       };
       ws.onclose = () => {
         connected = false;
-        if (!closed) retry = setTimeout(connect, 2000);
+        // 2 s, then slower while it keeps failing (an owner panel that is down), up to 30 s
+        if (!closed) retry = setTimeout(connect, Math.min(2000 * 2 ** fails++, 30000));
       };
     };
     connect();
@@ -167,7 +176,7 @@
     <button class="btn btn--secondary btn--sm" disabled={!connected || !canWrite || !canCommand || !input.trim()}>
       <Icon name="arrow-right" /> Send
     </button>
-    {#if shareHost && canWrite}
+    {#if shareHost && canWrite && !noShare}
       <button
         type="button"
         class="btn btn--ghost btn--sm"

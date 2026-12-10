@@ -28,6 +28,11 @@ import (
 // session (answered with 401).
 func (s *Server) socketCheck(w http.ResponseWriter, r *http.Request, v *store.Server, right string, had bool) func() bool {
 	u := userFrom(r)
+	if shareFromCtx(r.Context()) != nil && u != nil {
+		// another panel: the share is checked again each time (and revoking
+		// it ends the request at once, share_owner.go)
+		return func() bool { return s.userCan(context.WithoutCancel(r.Context()), u, v, right) == had }
+	}
 	ss, _ := r.Context().Value(ctxSession).(*store.Session)
 	if ss == nil || u == nil {
 		problem(w, http.StatusUnauthorized, "Sign in first.")
@@ -161,7 +166,11 @@ func (s *Server) sendChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userFrom(r)
-	if !s.chatLimit.Allow(u.ID) {
+	limitKey := u.ID
+	if p := shareFromCtx(r.Context()); p != nil {
+		limitKey = "share:" + p.id
+	}
+	if !s.chatLimit.Allow(limitKey) {
 		problem(w, http.StatusTooManyRequests, "Slow down: at most one message a second.")
 		return
 	}

@@ -141,13 +141,21 @@ func (s *Server) listServers(w http.ResponseWriter, r *http.Request) {
 	}
 	names := s.nodeNames(r.Context())
 	s.loadPlayerLimits(r.Context(), list)
-	out := make([]serverView, 0, len(list))
+	out := make([]any, 0, len(list))
 	t := tokenFrom(r)
 	for _, v := range list {
 		if t != nil && !t.AllowsServer(v.ID) || !s.can(r, v, store.RightView) {
 			continue
 		}
 		out = append(out, s.viewServerFor(r, v, names))
+	}
+	// servers other panels share with this one, for signed-in users (share_remote.go)
+	if u := userFrom(r); t == nil && shareFromCtx(r.Context()) == nil && u != nil {
+		for _, e := range s.remoteList(r.Context()) {
+			if rights := s.localRemoteRights(r.Context(), u, &e.rs); len(rights) > 0 {
+				out = append(out, s.remoteView(&e, rights, nil))
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
