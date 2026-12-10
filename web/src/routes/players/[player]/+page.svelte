@@ -146,7 +146,9 @@
       <p class="small muted">The built-in proxy is off, so the panel does not know who is online.</p>
     {/if}
     {#if p.from_mojang}
-      <p class="small muted">No server you can see knows this name. The UUID comes from Mojang; the servers below know this account under another name.</p>
+      <p class="small muted">
+        No server you can see knows this name; the UUID comes from Mojang.{#if p.servers.length} The servers below know this account under another name.{/if}
+      </p>
     {/if}
   </section>
 
@@ -417,6 +419,10 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
     gap: var(--crt-space-4);
+  }
+  /* grid items: no stacking margin between cards */
+  .servers > li.card {
+    margin: 0;
   }
   .srv p {
     margin: 0;
