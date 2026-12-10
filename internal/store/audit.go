@@ -30,7 +30,7 @@ type AuditQuery struct {
 	Actions []string // only these actions (this or ActionPrefixes is required)
 	// ActionPrefixes: actions starting with one of these ("" matches every action)
 	ActionPrefixes []string
-	Target  string   // "" = any target
+	Target         string // "" = any target
 	// Targets, when not nil, limits the entries to these targets (empty:
 	// none at all)
 	Targets []string
