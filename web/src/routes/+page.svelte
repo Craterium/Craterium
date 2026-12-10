@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { get, message, type Node, type NodeMetric, type Server } from '#lib/api.ts';
+  import { sounds } from '#lib/sounds.svelte.ts';
   import { session } from '#lib/session.svelte.ts';
   import { routeState, eventLabel, eventIcon, eventTypes, eventsQuery, mergeEvents, type PanelEvent, type EventPage } from '#lib/network.ts';
   import { isUp } from '#lib/servers.ts';
@@ -56,6 +57,7 @@
   async function loadServers() {
     try {
       servers = await get<Server[]>('/servers');
+      sounds.observe(servers);
       error = '';
     } catch (e) {
       error = message(e);

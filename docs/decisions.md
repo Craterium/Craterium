@@ -454,3 +454,15 @@ Code: `internal/countdown` (marks, messages, the run), `internal/httpapi/countdo
 - **Shared servers:** the power route already reaches the owner through a share, so warnings work there with the share's power right; `DELETE countdown` is added to the federation route list on purpose (the same right). The server JSON always carries `countdown` (null when none): the recipient's UI offers warnings only when it is there, so a share from an owner panel without this feature keeps immediate Restart and Stop (and such an owner would refuse `warn_seconds` with 400 as an unknown field rather than act at once). Bulk actions skip shared servers as before.
 - **Audit:** `server.countdown` (detail "restart in 5 minutes", plus "bulk"), `server.countdown_canceled`, and the action itself when it happens as `server.restart`/`server.stop` with "after a warning of 5 minutes", "early: nobody was online" or "now, by …", by the user who started it (with the share's `via` when it came through one).
 - **In memory:** a panel restart ends running countdowns without acting (the servers keep running); the lock and the chip go with them.
+
+## Sounds in the panel (2026-12-10)
+
+Short sounds when a server the user can see starts, stops, crashes or finishes installing. Code: `web/src/lib/soundlogic.ts` (which change plays what), `web/src/lib/sounds.svelte.ts` (the store), Account, Sounds.
+
+- **On by default, per browser.** Turned off or changed per device in Account, Sounds (localStorage, like the theme). No server-side setting: sound is a property of the device someone sits at.
+- **What plays:** a change between two looks at a server. The first look only records the state, so opening the panel is silent. A node coming back (`unknown` to a state) is not a change. The end of an install plays "installed", not "stopped".
+- **Sleeping servers** start and stop on their own, so their start and stop sounds are off unless the user turns them on. Crashes and installs play either way.
+- **Where it comes from:** pages that already poll servers (dashboard, server list, a server page) pass what they loaded; elsewhere a poll of `/servers` every 8 s runs while sounds are on and someone is signed in. No new endpoint.
+- **One tab plays:** the same event on the same server plays once within 30 s across tabs (shared record in localStorage).
+- **Autoplay:** browsers refuse sound before the first click on the page; those sounds are skipped silently.
+- **Files:** `web/static/sounds/*.mp3`, made from the WAVs the project owner supplied: trailing silence trimmed, loudness matched to about -18 LUFS (the crash sound was about 20 dB quieter than the rest), MP3 128 kbit/s for every browser. The 8-second melody is an alternative install sound.

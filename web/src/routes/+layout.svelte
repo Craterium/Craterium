@@ -9,6 +9,7 @@
   import Logo from '#lib/components/Logo.svelte';
   import Mark from '#lib/components/Mark.svelte';
   import NotificationBell from '#lib/components/NotificationBell.svelte';
+  import { sounds } from '#lib/sounds.svelte.ts';
 
   let { children } = $props();
   let loadError = $state('');
@@ -32,6 +33,11 @@
     } catch (e) {
       loadError = message(e);
     }
+  });
+
+  // server sounds: only while someone is signed in
+  $effect(() => {
+    if (session.me) return sounds.attach();
   });
 
   const path = $derived(page.url.pathname);

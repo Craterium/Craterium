@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { get, post, message, type Server } from '#lib/api.ts';
+  import { sounds } from '#lib/sounds.svelte.ts';
   import type { Right } from '#lib/access.ts';
   import { session } from '#lib/session.svelte.ts';
   import { stateInfo, mb, isUp } from '#lib/servers.ts';
@@ -38,6 +39,7 @@
   async function load() {
     try {
       servers = await get<Server[]>('/servers');
+      sounds.observe(servers);
     } catch (e) {
       error = message(e);
     } finally {

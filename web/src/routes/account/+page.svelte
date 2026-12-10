@@ -11,6 +11,7 @@
   import PasswordMeter from '#lib/components/PasswordMeter.svelte';
   import ApiTokens from '#lib/components/ApiTokens.svelte';
   import LinkedAccounts from '#lib/components/LinkedAccounts.svelte';
+  import SoundSettings from '#lib/components/SoundSettings.svelte';
 
   let passkeys = $state<Passkey[]>([]);
   let error = $state('');
@@ -125,6 +126,8 @@
       </header>
     </section>
   {/if}
+
+  <SoundSettings />
 
   <ApiTokens />
 

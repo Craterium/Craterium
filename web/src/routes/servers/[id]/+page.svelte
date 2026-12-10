@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { get, patch, post, del, message, isUnverified, type Node, type Server, type ServerState } from '#lib/api.ts';
+  import { sounds } from '#lib/sounds.svelte.ts';
   import { session } from '#lib/session.svelte.ts';
   import { stateInfo, mb, isUp, ramAdvice } from '#lib/servers.ts';
   import { ago } from '#lib/format.ts';
@@ -151,6 +152,7 @@
   async function load() {
     try {
       server = await get<Server>('/servers/' + id);
+      sounds.observe([server], false);
       if (server.shared) return; // no node or migration here: the owner panel has them
       if (!node || node.id !== server.node_id) node = await get<Node>('/nodes/' + server.node_id).catch(() => null);
       if (!fName) resetForm();
