@@ -27,7 +27,9 @@ type AuditEntry struct {
 
 // AuditQuery selects audit entries, newest first.
 type AuditQuery struct {
-	Actions []string // required: only these actions
+	Actions []string // only these actions (this or ActionPrefixes is required)
+	// ActionPrefixes: actions starting with one of these ("" matches every action)
+	ActionPrefixes []string
 	Target  string   // "" = any target
 	// Targets, when not nil, limits the entries to these targets (empty:
 	// none at all)
@@ -66,14 +68,27 @@ func ValidAuditCursor(c string) bool {
 // QueryAudit returns audit entries matching q, newest first (by time, then by
 // insertion order, so paging with Before is stable within one second).
 func (s *Store) QueryAudit(ctx context.Context, q AuditQuery) ([]AuditEntry, error) {
-	if len(q.Actions) == 0 || q.Limit <= 0 {
+	if len(q.Actions) == 0 && len(q.ActionPrefixes) == 0 || q.Limit <= 0 {
 		return nil, nil
 	}
-	args := make([]any, 0, len(q.Actions)+5)
-	for _, a := range q.Actions {
-		args = append(args, a)
+	args := make([]any, 0, len(q.Actions)+2*len(q.ActionPrefixes)+5)
+	var or []string
+	if len(q.Actions) > 0 {
+		for _, a := range q.Actions {
+			args = append(args, a)
+		}
+		or = append(or, `a.action IN (?`+strings.Repeat(", ?", len(q.Actions)-1)+`)`)
 	}
-	where := `a.action IN (?` + strings.Repeat(", ?", len(q.Actions)-1) + `)`
+	for _, p := range q.ActionPrefixes {
+		if p == "" {
+			or = append(or, `1`)
+			continue
+		}
+		// substr, not LIKE: action names contain "_", a LIKE wildcard
+		or = append(or, `substr(a.action, 1, ?) = ?`)
+		args = append(args, len(p), p)
+	}
+	where := `(` + strings.Join(or, ` OR `) + `)`
 	if q.Target != "" {
 		where += ` AND a.target = ?`
 		args = append(args, q.Target)

@@ -46,6 +46,7 @@
   import { usageLabel } from '#lib/quota.ts';
   import { has } from '#lib/access.ts';
   import ServerNotices from '#lib/components/ServerNotices.svelte';
+  import ActivityTab from '#lib/components/ActivityTab.svelte';
   import MigrateDialog from '#lib/components/MigrateDialog.svelte';
   import type { MigrationView } from '#lib/migrate.ts';
   import SharedServerCard from '#lib/components/SharedServerCard.svelte';
@@ -58,7 +59,7 @@
   const id = $derived(page.params.id!);
   let server = $state<Server | null>(null);
   let error = $state('');
-  type Tab = 'console' | 'chat' | 'players' | 'files' | 'sftp' | 'worlds' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'settings';
+  type Tab = 'console' | 'chat' | 'players' | 'files' | 'sftp' | 'worlds' | 'config' | 'coc' | 'backups' | 'schedules' | 'plugins' | 'stats' | 'database' | 'activity' | 'settings';
   let tab = $state<Tab>('console');
   // uploads keep going in other tabs; the Files tab shows how many are left
   const uploads = $derived(server ? uploadQueue(server.id) : null);
@@ -71,7 +72,7 @@
   // a remote node keeps the backups of its servers on its own disk
   const remote = $derived(!!node && !node.local);
   const hasFiles = $derived(!!server && server.install_state === 'installed');
-  const wide = $derived(tab === 'players' || tab === 'files' || tab === 'worlds' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules' || tab === 'plugins');
+  const wide = $derived(tab === 'players' || tab === 'files' || tab === 'worlds' || tab === 'config' || tab === 'coc' || tab === 'backups' || tab === 'schedules' || tab === 'plugins' || tab === 'activity');
 
   // settings form
   let fName = $state('');
@@ -392,6 +393,9 @@
     {#if !shared}
       <button role="tab" aria-selected={tab === 'database'} class:on={tab === 'database'} onclick={() => (tab = 'database')}><Icon name="database" /> Database</button>
     {/if}
+    {#if !shared}
+      <button role="tab" aria-selected={tab === 'activity'} class:on={tab === 'activity'} onclick={() => (tab = 'activity')}><Icon name="activity" /> Activity</button>
+    {/if}
     {#if shared || has(server, 'settings') || has(server, 'resources')}
       <button role="tab" aria-selected={tab === 'settings'} class:on={tab === 'settings'} onclick={() => ((tab = 'settings'), resetForm())}>
         <Icon name="settings" /> Settings
@@ -462,6 +466,8 @@
         <StatsTab serverID={server.id} running={isUp(server.state)} />
       {:else if tab === 'database'}
         <DatabaseTab serverID={server.id} serverName={server.name} />
+      {:else if tab === 'activity'}
+        <ActivityTab serverID={server.id} />
       {:else if shared}
         <SharedServerCard {server} onsaved={load} />
         {#if session.isAdmin}<AccessSettings {server} />{/if}

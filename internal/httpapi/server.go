@@ -375,6 +375,7 @@ func (s *Server) Handler() http.Handler {
 			// players: everyone reads, the players right changes (players.go)
 			r.Get("/servers/{id}/players", s.getPlayers)
 			r.Get("/servers/{id}/notices", s.getNotices)
+			r.Get("/servers/{id}/activity", s.serverActivity)
 			r.Get("/servers/{id}/players/online", s.onlinePlayers)
 			r.Get("/players/{uuid}/head", s.playerHead)
 			r.With(s.need(store.RightPlayers)).Post("/servers/{id}/players", s.changePlayers)

@@ -205,6 +205,13 @@ A short line on a server's page when it is more open than most admins intend (`G
 - **RCON on** with a password under 12 characters.
 - Each can be hidden per server in this browser (localStorage); not stored on the panel, so another admin still sees it. Not shown in the server list: that would read every server's file on every list load.
 
+## Activity log per server (2026-12-10)
+
+An Activity tab on every server (not on shared servers: the owner audits those): the audit entries whose target is the server, newest first, 50 per page with "Load more" (`GET /servers/{id}/activity?group=&before=`, `internal/httpapi/activity.go`, `ActivityTab.svelte`, labels in `#lib/activity.ts`). Every server-related audit entry already used the server id as target, so it is a query, not a new log. Migration 00038 adds an index on `(target, at)` so the query stays cheap on large logs.
+
+- **Filtered by rights, in SQL** (so paging stays correct): entries are grouped by action prefix, each group needs one of some rights on that server: power, install and chat `view`; console commands `console`; files and worlds `files.read`; config `config` or `files.read`; players `players`; plugins `plugins`; backups `backups`; schedule changes `schedules`; settings and database `settings`. Access changes, shares, SFTP sign-ins (they carry addresses), clone/refresh/move and privacy actions are admin-only. Admins also see actions no group knows yet. Restricted users only reach servers they can see anyway (`serverVisible`).
+- The answer lists the groups the user has, so the UI shows only those filters.
+
 ## Secrets in server files (2026-12-10)
 
 Viewers could read every file, including database passwords in plugin configs. Decided with the user: viewers lose `files.read` by default, **and** secrets stay hidden from anyone without the new `secrets` right. Code: `internal/httpapi/secrets.go`, the read routes in `files.go`, `backups.go` (download).
