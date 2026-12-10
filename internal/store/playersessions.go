@@ -7,7 +7,7 @@ import (
 )
 
 // PlayerSession is one stay of a player on a server as the built-in proxy
-// saw it (migration 00038): from the forwarded login to the disconnect.
+// saw it (migration 00039): from the forwarded login to the disconnect.
 type PlayerSession struct {
 	ID       int64     `json:"-"`
 	ServerID string    `json:"server_id"`
