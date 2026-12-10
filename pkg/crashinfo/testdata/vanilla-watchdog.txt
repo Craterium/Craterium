@@ -1,0 +1,50 @@
+---- Minecraft Crash Report ----
+// Don't do that.
+
+Time: 2026-12-09 21:14:03
+Description: Watching Server
+
+java.lang.Error: ServerHangWatchdog detected that a single server tick took 60.00 seconds (should be max 0.05)
+	at java.base/java.lang.Object.wait0(Native Method)
+	at java.base/java.lang.Object.wait(Object.java:366)
+	at net.minecraft.util.thread.BlockableEventLoop.waitForTasks(BlockableEventLoop.java:159)
+	at net.minecraft.server.level.ServerChunkCache.getChunk(ServerChunkCache.java:132)
+	at net.minecraft.world.level.Level.getChunk(Level.java:298)
+	at net.minecraft.server.MinecraftServer.tickServer(MinecraftServer.java:901)
+	at net.minecraft.server.MinecraftServer.runServer(MinecraftServer.java:768)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Server Watchdog
+Stacktrace:
+	at java.base/java.lang.Object.wait0(Native Method)
+
+-- Thread Dump --
+Details:
+	Threads: "Server thread" prio=5 Id=42 WAITING
+
+-- Performance stats --
+Details:
+	Random tick rate: 3
+	Level stats: ResourceKey[minecraft:dimension / minecraft:overworld]: players: 1, entities: 2210,0,812,301,0,0,0 [minecraft:item:1530,minecraft:zombie:214]
+Stacktrace:
+	at net.minecraft.server.dedicated.ServerWatchdog.run(ServerWatchdog.java:43)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+-- System Details --
+Details:
+	Minecraft Version: 1.21.4
+	Minecraft Version ID: 1.21.4
+	Operating System: Linux (amd64) version 6.8.0-51-generic
+	Java Version: 21.0.5, Eclipse Adoptium
+	Java VM Version: OpenJDK 64-Bit Server VM (mixed mode, sharing), Eclipse Adoptium
+	Memory: 1288412160 bytes (1228 MiB) / 4294967296 bytes (4096 MiB) up to 4294967296 bytes (4096 MiB)
+	CPUs: 4
+	Server Running: true
+	Player Count: 1 / 20; [ServerPlayer['Steve'/183, l='ServerLevel[world]', x=102.30, y=64.00, z=-48.70]]
+	Is Modded: Probably not. Server jar signature and brand is untouched
+	Type: Dedicated Server (map_server.txt)

@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Craterium/Craterium/internal/crashwatch"
 	"github.com/Craterium/Craterium/internal/gameproxy/limbo"
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/quota"
@@ -79,6 +80,10 @@ type serverView struct {
 	// CopyOfName is the name of the server this one is a test copy of ("" =
 	// not a copy, or that server was deleted); see transfer.go.
 	CopyOfName string `json:"copy_of_name"`
+	// AutoRestart is a pending or abandoned restart after a crash (nil:
+	// none); LastCrash names the latest crash the panel analysed (crash.go).
+	AutoRestart *crashwatch.Status `json:"auto_restart"`
+	LastCrash   *crashwatch.Brief  `json:"last_crash"`
 }
 
 // viewServerFor is viewServer with the signed-in user's rights.
@@ -101,7 +106,7 @@ func (s *Server) defaultServer() string {
 
 func (s *Server) viewServer(v *store.Server, nodes map[string]string) serverView {
 	sv := serverView{Server: v, NodeName: nodes[v.NodeID], State: serverrt.StateStopped, Players: -1, MaxPlayers: s.netw.limits.peek(v.ID), DefaultServer: s.defaultServer() == v.ID,
-		Disk: s.quota.Status(v)}
+		Disk: s.quota.Status(v), AutoRestart: s.crash.Status(v.ID), LastCrash: s.crash.Brief(v.ID)}
 	if v.CopyOf != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		if src, err := s.store.Server(ctx, v.CopyOf); err == nil {
@@ -429,6 +434,10 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		DiskStopMinutes *int `json:"disk_stop_minutes"`
 		// Category groups the server in the server list ("" = none)
 		Category *string `json:"category"`
+		// restart after a crash (crash.go)
+		CrashRestart       *bool `json:"crash_restart"`
+		CrashMax           *int  `json:"crash_max"`
+		CrashWindowMinutes *int  `json:"crash_window_minutes"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -586,6 +595,24 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	crashOn, crashMax, crashWindow := v.CrashRestart, v.CrashMax, v.CrashWindowMinutes
+	if in.CrashRestart != nil {
+		crashOn = *in.CrashRestart
+	}
+	if in.CrashMax != nil {
+		crashMax = *in.CrashMax
+		if crashMax < 1 || crashMax > crashwatch.MaxRestarts {
+			problem(w, http.StatusUnprocessableEntity, fmt.Sprintf("Restarts after a crash must be 1 to %d.", crashwatch.MaxRestarts))
+			return
+		}
+	}
+	if in.CrashWindowMinutes != nil {
+		crashWindow = *in.CrashWindowMinutes
+		if crashWindow < 1 || crashWindow > crashwatch.MaxWindowMinutes {
+			problem(w, http.StatusUnprocessableEntity, "The crash window must be 1 minute to 24 hours.")
+			return
+		}
+	}
 	if in.ExtraPorts != nil {
 		if msg := s.checkExtraPorts(r.Context(), v, *in.ExtraPorts); msg != "" {
 			problem(w, http.StatusUnprocessableEntity, msg)
@@ -680,6 +707,20 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if crashOn != v.CrashRestart || crashMax != v.CrashMax || crashWindow != v.CrashWindowMinutes {
+		if err := s.store.SetCrashRestart(r.Context(), v.ID, crashOn, crashMax, crashWindow); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if !crashOn {
+			s.crash.Cancel(v.ID, userFrom(r).Username+" (restart after a crash turned off)")
+		}
+		detail := "off"
+		if crashOn {
+			detail = fmt.Sprintf("on, %d in %d min", crashMax, crashWindow)
+		}
+		s.store.Audit(r.Context(), userFrom(r).ID, "server.crash_settings", v.ID, detail)
+	}
 	if in.Autostart != nil && *in.Autostart != v.Autostart {
 		if err := s.store.SetAutostart(r.Context(), v.ID, *in.Autostart); err != nil {
 			s.internal(w, r, err)
@@ -735,6 +776,7 @@ func (s *Server) deleteServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.quota.Forget(v.ID)
+	s.crash.Forget(v.ID)
 	s.proxyChanged()
 	s.store.Audit(r.Context(), userFrom(r).ID, "server.deleted", v.ID, v.Name)
 	w.WriteHeader(http.StatusNoContent)
@@ -765,6 +807,12 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	case "start":
 		err = rt.Start(v.Spec())
 	case "stop":
+		// Stop on a crashed server waiting for its automatic restart keeps it down
+		if st, _ := rt.Status(v.ID); (st == serverrt.StateCrashed || st == serverrt.StateStopped) && s.crash.Cancel(v.ID, userFrom(r).Username) {
+			s.store.Audit(r.Context(), userFrom(r).ID, "server.restart_canceled", v.ID, "")
+			writeJSON(w, http.StatusOK, s.viewServerFor(r, v, s.nodeNames(r.Context())))
+			return
+		}
 		err = rt.Stop(v.ID)
 	case "restart":
 		err = rt.Restart(v.Spec())
@@ -777,6 +825,9 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		problem(w, http.StatusConflict, capitalize(err.Error())+".")
 		return
+	}
+	if in.Action == "start" || in.Action == "restart" {
+		s.crash.Reset(v.ID) // a start by a user: the crash count starts over
 	}
 	s.store.Audit(r.Context(), userFrom(r).ID, "server."+in.Action, v.ID, "")
 	writeJSON(w, http.StatusOK, s.viewServerFor(r, v, s.nodeNames(r.Context())))

@@ -1,0 +1,4 @@
+[12:00:01] [Server thread/INFO]: Done (14.302s)! For help, type "help"
+[12:40:13] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 2390ms or 47 ticks behind
+[craterium] Out of memory: the container hit its 5120 MB limit. Give the server more RAM or fewer plugins.
+[craterium] Server crashed (exit code 137).

@@ -31,6 +31,7 @@ var Catalog = []EventInfo{
 	{Type: notify.ServerCrashed, Label: "Server crashed", Group: "Servers", Severity: notify.Error, Default: true, Server: true, title: "{server} crashed"},
 	{Type: notify.ServerStartFailed, Label: "Server failed to start", Group: "Servers", Severity: notify.Error, Default: true, Server: true, title: "{server} failed to start"},
 	{Type: notify.ServerStoppedUnexpectedly, Label: "Server stopped unexpectedly", Group: "Servers", Severity: notify.Warning, Default: true, Server: true, title: "{server} stopped unexpectedly"},
+	{Type: notify.ServerCrashLoop, Label: "Gave up restarting after crashes", Group: "Servers", Severity: notify.Error, Default: true, Server: true, title: "{server} stays down after crashing"},
 	{Type: notify.ServerInstallFailed, Label: "Install failed", Group: "Servers", Severity: notify.Error, Default: true, Server: true, title: "{server}: install failed"},
 	{Type: notify.ServerStarted, Label: "Server started", Group: "Servers", Severity: notify.Success, Server: true, title: "{server} started"},
 	{Type: notify.ServerStopped, Label: "Server stopped", Group: "Servers", Severity: notify.Info, Server: true, title: "{server} stopped"},

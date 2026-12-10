@@ -35,6 +35,7 @@ const (
 	ServerDiskWarning         = "server.disk_warning"
 	ServerDiskOver            = "server.disk_over"
 	ServerLagging             = "server.lagging"
+	ServerCrashLoop           = "server.crash_loop"
 	BackupFailed              = "backup.failed"
 	BackupDone                = "backup.done"
 	ScheduleFailed            = "schedule.failed"
@@ -119,6 +120,13 @@ type ServerWatch struct {
 	bus  *Bus
 	mu   sync.Mutex
 	last map[string]string // server id → last known state ("unknown" is skipped)
+
+	// OnCrash, when set, gets the events of a server that crashed or ended on
+	// its own (ServerCrashed, ServerStartFailed after a crash, and
+	// ServerStoppedUnexpectedly) instead of the bus, with the states before
+	// and after. It must publish them itself (after adding what it found)
+	// and must not block. Set it before the first Observe.
+	OnCrash func(ev Event, prev, state string)
 }
 
 // NewServerWatch publishes to bus.
@@ -168,6 +176,10 @@ func (w *ServerWatch) Observe(serverID, state string) {
 	case "install_failed":
 		ev.Type = ServerInstallFailed
 	default:
+		return
+	}
+	if w.OnCrash != nil && (state == "crashed" || ev.Type == ServerStoppedUnexpectedly) {
+		w.OnCrash(ev, prev, state)
 		return
 	}
 	w.bus.Publish(ev)

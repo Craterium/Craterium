@@ -1,0 +1,5 @@
+[16:20:31] [Server thread/INFO]: Steve joined the game
+[16:20:33] [Worker-Main-4/ERROR]: Couldn't load chunk [-31, 12]
+net.minecraft.ReportedException: Exception reading /srv/minecraft/world/region/r.-1.0.mca
+	at net.minecraft.world.level.chunk.storage.RegionFile.getChunkDataInputStream(RegionFile.java:118) ~[server-1.21.4.jar:?]
+Caused by: java.io.EOFException: Unexpected end of ZLIB input stream

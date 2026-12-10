@@ -40,6 +40,9 @@
   import DatabaseTab from '#lib/components/DatabaseTab.svelte';
   import AccessSettings from '#lib/components/AccessSettings.svelte';
   import DiskQuota from '#lib/components/DiskQuota.svelte';
+  import CrashRestart from '#lib/components/CrashRestart.svelte';
+  import CrashCard from '#lib/components/CrashCard.svelte';
+  import RestartChip from '#lib/components/RestartChip.svelte';
   import { usageLabel } from '#lib/quota.ts';
   import { has } from '#lib/access.ts';
   import ServerNotices from '#lib/components/ServerNotices.svelte';
@@ -267,6 +270,7 @@
         {#if job}
           <span class="job" aria-live="polite"><ProgressRing progress={job.progress} label={job.label} /> {job.label}{job.progress && percentText(job.progress) ? ` · ${percentText(job.progress)}` : ''}</span>
         {/if}
+        <RestartChip {server} onchange={(s) => (server = s)} onerror={(m) => (error = m)} />
         <span>{server.software} {server.mc_version}{server.build ? ` · build ${server.build}` : ''}</span>
         {#if server.started_at}<span>· up since {ago(server.started_at)}</span>{/if}
         {#if server.players >= 0 && isUp(server.state)}<span>·</span> <Players players={server.players} max={server.max_players} />{/if}
@@ -407,7 +411,10 @@
             {/snippet}
           </InstallProgress>
         {/if}
-        {#if !installView}<StatsTab serverID={server.id} running={isUp(server.state)} compact />{/if}
+        {#if !installView}
+          <CrashCard {server} onopen={hasFiles ? (p) => ((openFile = p), (tab = 'files')) : undefined} />
+          <StatsTab serverID={server.id} running={isUp(server.state)} compact />
+        {/if}
         <div class="console-wrap" class:hidden={installView && !showLog} class:short={installView}>
           <Console serverID={server.id} {onstate} oninstall={(s) => (steps = s)} />
         </div>
@@ -566,6 +573,7 @@
         {#if session.isAdmin}<JavaFlags {server} onsaved={(s) => (server = s)} />{/if}
         {#if session.isAdmin}<ExtraPorts {server} onsaved={(s) => (server = s)} />{/if}
         {#if server.install_state === 'installed'}<DiskQuota {server} onsaved={(s) => (server = s)} />{/if}
+        <CrashRestart {server} onsaved={(s) => (server = s)} />
 
         {#if server.kind !== 'proxy'}
           <SleepSettings {server} onsaved={(s) => (server = s)} />
@@ -839,7 +847,8 @@
   .main.fixed {
     height: calc(100vh - 300px);
   }
-  .main.fixed:has(:global(.install)) {
+  .main.fixed:has(:global(.install)),
+  .main.fixed:has(:global(.crash)) {
     height: auto;
   }
   /* the file editor fills the viewport; the file list grows with its content */

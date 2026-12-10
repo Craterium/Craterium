@@ -1,0 +1,8 @@
+[10:00:01] [Server thread/INFO]: Starting minecraft server version 1.21.4
+[10:00:01] [Server thread/INFO]: Loading properties
+[10:00:01] [Server thread/INFO]: Default game type: SURVIVAL
+[10:00:01] [Server thread/INFO]: Starting Minecraft server on *:31007
+[10:00:01] [Server thread/WARN]: **** FAILED TO BIND TO PORT!
+[10:00:01] [Server thread/WARN]: The exception was: io.netty.channel.unix.Errors$NativeIoException: bind(..) failed: Address already in use
+[10:00:01] [Server thread/WARN]: Perhaps a server is already running on that port?
+[10:00:01] [Server thread/INFO]: Stopping server

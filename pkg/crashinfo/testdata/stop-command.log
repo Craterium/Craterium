@@ -1,0 +1,10 @@
+[20:10:00] [Server thread/INFO]: Alex joined the game
+[20:11:02] [Server thread/ERROR]: Could not pass event PlayerInteractEvent to ExampleShops v3.4.1
+java.util.ConcurrentModificationException: null
+	at java.base/java.util.ArrayList$Itr.checkForComodification(ArrayList.java:1095) ~[?:?]
+	at net.example.shops.listener.ClickListener.onClick(ClickListener.java:30) ~[ExampleShops-3.4.1.jar:?]
+[20:15:44] [Server thread/INFO]: Alex issued server command: /stop
+[20:15:44] [Server thread/INFO]: Stopping the server
+[20:15:44] [Server thread/INFO]: Stopping server
+[20:15:44] [Server thread/INFO]: Saving players
+[20:15:45] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved

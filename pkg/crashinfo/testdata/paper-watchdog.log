@@ -1,0 +1,27 @@
+[21:02:11] [Server thread/INFO]: Steve joined the game
+[21:02:40] [Server thread/INFO]: Steve issued server command: /shop open
+[21:03:41] [Paper Watchdog Thread/ERROR]: ------------------------------
+[21:03:41] [Paper Watchdog Thread/ERROR]: The server has stopped responding! This is (probably) not a Paper bug.
+[21:03:41] [Paper Watchdog Thread/ERROR]: If you see a plugin in the Server thread dump below, then please report it to that author
+[21:03:41] [Paper Watchdog Thread/ERROR]: 	 *Especially* if it looks like HTTP or MySQL operations are occurring
+[21:03:41] [Paper Watchdog Thread/ERROR]: If you see a world save or edit, then it means you did far more than your server can handle at once
+[21:03:41] [Paper Watchdog Thread/ERROR]: Paper version: 1.21.4-231-ver/1.21.4@4bd5a5f (2026-11-02T10:14:37Z) (Implementing API version 1.21.4-R0.1-SNAPSHOT)
+[21:03:41] [Paper Watchdog Thread/ERROR]: ------------------------------
+[21:03:41] [Paper Watchdog Thread/ERROR]: Server thread dump (Look for plugins here before reporting to Paper!):
+[21:03:41] [Paper Watchdog Thread/ERROR]: ------------------------------
+[21:03:41] [Paper Watchdog Thread/ERROR]: Current Thread: Server thread
+[21:03:41] [Paper Watchdog Thread/ERROR]: 	PID: 42 | Suspended: false | Native: true | State: RUNNABLE
+[21:03:41] [Paper Watchdog Thread/ERROR]: 	Stack:
+[21:03:41] [Paper Watchdog Thread/ERROR]: 		java.base/sun.nio.ch.Net.connect0(Native Method)
+[21:03:41] [Paper Watchdog Thread/ERROR]: 		java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:592)
+[21:03:41] [Paper Watchdog Thread/ERROR]: 		com.mysql.cj.protocol.StandardSocketFactory.connect(StandardSocketFactory.java:153)
+[21:03:41] [Paper Watchdog Thread/ERROR]: 		net.example.shops.storage.SqlStore.load(SqlStore.java:88)
+[21:03:41] [Paper Watchdog Thread/ERROR]: 		net.example.shops.command.ShopCommand.onCommand(ShopCommand.java:41)
+[21:03:41] [Paper Watchdog Thread/ERROR]: 		org.bukkit.command.PluginCommand.execute(PluginCommand.java:45)
+[21:03:41] [Paper Watchdog Thread/ERROR]: 		net.minecraft.server.MinecraftServer.tickServer(MinecraftServer.java:1601)
+[21:03:41] [Paper Watchdog Thread/ERROR]: ------------------------------
+[21:03:41] [Paper Watchdog Thread/ERROR]: --- DO NOT REPORT THIS TO PAPER - THIS IS NOT A BUG OR A CRASH ---
+[21:04:41] [Paper Watchdog Thread/ERROR]: The server has stopped responding! This is (probably) not a Paper bug.
+[21:04:46] [Server thread/INFO]: Stopping server
+[21:04:46] [Server thread/INFO]: Saving players
+[21:04:47] [Server thread/INFO]: Saving worlds

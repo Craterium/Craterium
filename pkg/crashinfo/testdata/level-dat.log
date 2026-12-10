@@ -1,0 +1,6 @@
+[07:30:02] [Server thread/INFO]: Preparing level "world"
+[07:30:02] [Server thread/ERROR]: Exception reading ./world/level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:176) ~[?:?]
+	at net.minecraft.nbt.NbtIo.readCompressed(NbtIo.java:62) ~[server-1.21.4.jar:?]
+[07:30:02] [Server thread/ERROR]: Failed to start the minecraft server

@@ -1,0 +1,8 @@
+[03:12:55] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 5112ms or 102 ticks behind
+[03:13:20] [Server thread/ERROR]: Encountered an unexpected exception
+java.lang.OutOfMemoryError: Java heap space
+	at java.base/java.util.Arrays.copyOf(Arrays.java:3540) ~[?:?]
+	at net.minecraft.world.level.chunk.storage.RegionFile.write(RegionFile.java:241) ~[paper-1.21.4.jar:1.21.4-231-4bd5a5f]
+	at net.minecraft.server.MinecraftServer.tickServer(MinecraftServer.java:1601) ~[paper-1.21.4.jar:1.21.4-231-4bd5a5f]
+[03:13:21] [Server thread/ERROR]: This crash report has been saved to: /srv/minecraft/./crash-reports/crash-2026-12-10_03.13.21-server.txt
+[03:13:21] [Server thread/INFO]: Stopping server
