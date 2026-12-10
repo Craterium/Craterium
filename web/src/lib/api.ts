@@ -95,6 +95,8 @@ export interface Me {
   user: User;
   totp: boolean;
   passkeys: number;
+  /** false for accounts made by single sign-on, which have no password */
+  password?: boolean;
   /** shown after sign-in until dismissed (e.g. an admin reset the authenticator app) */
   notice?: string;
 }

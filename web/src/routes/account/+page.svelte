@@ -10,6 +10,7 @@
   import TotpDialog from '#lib/components/TotpDialog.svelte';
   import PasswordMeter from '#lib/components/PasswordMeter.svelte';
   import ApiTokens from '#lib/components/ApiTokens.svelte';
+  import LinkedAccounts from '#lib/components/LinkedAccounts.svelte';
 
   let passkeys = $state<Passkey[]>([]);
   let error = $state('');
@@ -67,6 +68,8 @@
 {#if notice}<p class="row"><Status state="running" label={notice} /></p>{/if}
 
 <div class="stack wide">
+  <LinkedAccounts />
+
   <section class="card">
     <header class="row">
       <Icon name="key" size={36} duotone />
@@ -110,16 +113,18 @@
     </header>
   </section>
 
-  <section class="card">
-    <header class="row">
-      <Icon name="lock" size={36} duotone />
-      <div class="grow">
-        <h2>Password</h2>
-        <p class="small muted">Changing it signs you out on all other devices.</p>
-      </div>
-      <button class="btn btn--secondary btn--sm" onclick={() => ((current = next = ''), (pwOpen = true))}>Change</button>
-    </header>
-  </section>
+  {#if session.me?.password !== false}
+    <section class="card">
+      <header class="row">
+        <Icon name="lock" size={36} duotone />
+        <div class="grow">
+          <h2>Password</h2>
+          <p class="small muted">Changing it signs you out on all other devices.</p>
+        </div>
+        <button class="btn btn--secondary btn--sm" onclick={() => ((current = next = ''), (pwOpen = true))}>Change</button>
+      </header>
+    </section>
+  {/if}
 
   <ApiTokens />
 
@@ -151,7 +156,9 @@
       })
     )}
   >
-    <label class="field"><span>Your password</span><input type="password" bind:value={current} autocomplete="current-password" required /></label>
+    {#if session.me?.password !== false}
+      <label class="field"><span>Your password</span><input type="password" bind:value={current} autocomplete="current-password" required /></label>
+    {/if}
     <label class="field">
       <span>Current code from the app</span>
       <input bind:value={totpCode} inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" required />

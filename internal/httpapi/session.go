@@ -38,6 +38,12 @@ func (s *Server) secure(r *http.Request) bool {
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID string, mfaPending bool) error {
+	return s.startSessionVia(w, r, userID, mfaPending, "")
+}
+
+// startSessionVia records how the user signed in (password, passkey, oidc,
+// ldap); a pending second factor keeps it for the audit entry.
+func (s *Server) startSessionVia(w http.ResponseWriter, r *http.Request, userID string, mfaPending bool, method string) error {
 	token, hash := auth.NewToken(sessionTokenPrefix)
 	now := time.Now()
 	ttl := s.cfg.Auth.SessionTTL.Duration
@@ -51,7 +57,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID str
 	if err := s.store.CreateSession(r.Context(), &store.Session{
 		TokenHash: hash, UserID: userID, MFAPending: mfaPending,
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(ttl),
-		UserAgent: ua, IP: truncatedIP(r),
+		UserAgent: ua, IP: truncatedIP(r), Method: method,
 	}); err != nil {
 		return err
 	}

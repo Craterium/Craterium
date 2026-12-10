@@ -37,6 +37,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ['craterium api', 'api url', 'downloads', 'jars', 'paper', 'purpur', 'fabric', 'self-hosted api', 'public instance'],
   },
   {
+    id: 'signin',
+    label: 'Sign-in',
+    icon: 'login',
+    blurb: 'Single sign-on: OIDC and LDAP',
+    keywords: ['sso', 'single sign-on', 'oidc', 'openid', 'oauth', 'authentik', 'authelia', 'keycloak', 'ldap', 'active directory', 'lldap', 'groups', 'login', 'password sign-in', 'auto-create', 'two-factor'],
+  },
+  {
     id: 'notifications',
     label: 'Notifications',
     icon: 'bell',
@@ -70,6 +77,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     icon: 'lock',
     blurb: 'Files hidden from users without Secrets',
     keywords: ['secrets', 'passwords', 'tokens', 'keys', 'hidden files', 'masked', 'patterns', 'forwarding secret', 'viewer'],
+  },
+  {
+    id: 'protection',
+    label: 'Bot protection',
+    icon: 'shield',
+    blurb: 'Join limits and under attack mode (Network page)',
+    keywords: ['bot', 'bots', 'attack', 'under attack', 'ddos', 'flood', 'join limit', 'rate limit', 'known players', 'antibot', 'proxy'],
+    href: '/network',
   },
   {
     id: 'users',

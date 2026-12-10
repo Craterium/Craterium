@@ -72,6 +72,7 @@ func run() error {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	dev := flag.Bool("dev", os.Getenv(config.EnvPrefix+"_DEV") == "1", "development mode: seed a test admin (dev / craterium-dev) and a local node (env "+config.EnvPrefix+"_DEV=1)")
 	resetTOTP := flag.String("reset-totp", "", "turn off the authenticator app of this user (a lost phone, e.g. of the last admin) and exit")
+	setPassword := flag.String("set-password", "", "set a new password for this user, read from standard input, and exit (e.g. an admin who signs in only through an identity server that is down)")
 	flag.Parse()
 
 	switch {
@@ -117,6 +118,9 @@ func run() error {
 	defer st.Close()
 	if *resetTOTP != "" {
 		return resetUserTOTP(ctx, st, *resetTOTP)
+	}
+	if *setPassword != "" {
+		return setUserPassword(ctx, st, *setPassword, os.Stdin)
 	}
 	if *dev {
 		if err := seedDev(ctx, st, log); err != nil {

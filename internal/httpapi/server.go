@@ -110,6 +110,8 @@ type Server struct {
 
 	uploads *uploadStore // chunked uploads (uploads.go)
 
+	sso *ssoState // single sign-on: OIDC and LDAP (sso.go)
+
 	router http.Handler // what Handler built; MCP tools call the API through it (mcp.go)
 	mig    *migrations  // software changes (migrate.go)
 }
@@ -140,6 +142,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		heads:        players.NewHeads(),
 		uploads:      newUploadStore(cfg.Data.Dir),
 		mig:          newMigrations(),
+		sso:          newSSOState(),
 	}
 	s.playerSvc = s.newPlayers()
 	return s, nil
@@ -212,6 +215,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/passkey/finish", s.passkeyLoginFinish)
 			r.Post("/logout", s.logout)
 			r.With(s.requireUser).Get("/me", s.me)
+			s.ssoAuthRoutes(r) // single sign-on (sso.go)
 		})
 
 		r.Group(func(r chi.Router) {
@@ -233,6 +237,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/tokens", s.listMyTokens)
 				r.Post("/tokens", s.createToken)
 				r.Delete("/tokens/{id}", s.revokeMyToken)
+				s.ssoAccountRoutes(r) // linked identity server accounts (sso.go)
 			})
 			// MCP for AI assistants, with an API token only (mcp.go)
 			r.With(requireToken).Handle("/mcp", s.mcpHandler())
@@ -421,6 +426,7 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/tokens", s.listAllTokens)
 				s.privacyRoutes(r) // retention, player data export and erasure (privacy.go)
 				r.Delete("/tokens/{id}", s.revokeAnyToken)
+				s.ssoAdminRoutes(r) // single sign-on settings and links (sso.go)
 			})
 		})
 

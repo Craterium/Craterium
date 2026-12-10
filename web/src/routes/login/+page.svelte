@@ -2,7 +2,8 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
-  import { post, message, type Me } from '#lib/api.ts';
+  import { get, post, message, type Me } from '#lib/api.ts';
+  import { ssoErrorText, type AuthMethods } from '#lib/sso.ts';
   import { session } from '#lib/session.svelte.ts';
   import { loginWithPasskey, passkeyProblem } from '#lib/webauthn.ts';
   import Icon from '#lib/components/Icon.svelte';
@@ -19,13 +20,48 @@
   const passkeyIssue = $derived(mounted ? passkeyProblem(session.instance?.public_url) : 'not yet');
   const canPasskey = $derived(!passkeyIssue);
   let codeInput = $state<HTMLInputElement>();
+  let methods = $state<AuthMethods | null>(null);
+  const oidcLabel = $derived(methods?.oidc.label ?? 'single sign-on');
+  // with password sign-in for admins only, the identity server is the main way in
+  const ssoFirst = $derived(!!methods?.oidc.enabled && methods.local === 'admins');
 
-  onMount(() => (mounted = true));
+  onMount(async () => {
+    mounted = true;
+    const q = page.url.searchParams;
+    // back from the identity server: the panel's own authenticator app is still due
+    if (q.get('step') === 'totp') {
+      step = 'totp';
+      queueMicrotask(() => codeInput?.focus());
+    }
+    try {
+      methods = await get<AuthMethods>('/auth/methods');
+    } catch {
+      // older panel or offline: password and passkey only
+    }
+    const sso = q.get('sso_error');
+    if (sso) error = ssoErrorText(sso, oidcLabel);
+  });
+
+  function nextPath() {
+    const next = page.url.searchParams.get('next');
+    return next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/';
+  }
 
   function done(me: Me) {
     session.me = me;
-    const next = page.url.searchParams.get('next');
-    goto(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
+    goto(nextPath());
+  }
+
+  async function oidc() {
+    busy = true;
+    error = '';
+    try {
+      const res = await post<{ url: string }>('/auth/oidc/start', { next: nextPath() });
+      location.href = res.url;
+    } catch (e) {
+      error = message(e);
+      busy = false;
+    }
   }
 
   async function submit(e: SubmitEvent) {
@@ -63,6 +99,12 @@
   }
 </script>
 
+{#snippet ssoButton(primary: boolean)}
+  <button class="btn {primary ? 'btn--primary' : 'btn--secondary'}" onclick={oidc} disabled={busy}>
+    <Icon name="login" /> Sign in with {oidcLabel}
+  </button>
+{/snippet}
+
 <main class="auth">
   <div class="panel">
     <div class="head">
@@ -72,6 +114,11 @@
         <p class="muted">{session.instance?.name ?? 'Craterium'}</p>
       </div>
     </div>
+
+    {#if step === 'password' && ssoFirst}
+      {@render ssoButton(true)}
+      <div class="or"><span>or, for admins</span></div>
+    {/if}
 
     <form class="stack" onsubmit={submit}>
       {#if step === 'password'}
@@ -100,16 +147,25 @@
         </label>
       {/if}
 
+      {#if step === 'password' && methods?.ldap}
+        <p class="small muted hint">Your panel account or your directory (LDAP) account.</p>
+      {/if}
+
       {#if error}<p class="error" role="alert"><Icon name="alert" size={24} /> {error}</p>{/if}
 
-      <button class="btn btn--primary" disabled={busy}>
+      <button class="btn {ssoFirst ? 'btn--secondary' : 'btn--primary'}" disabled={busy}>
         {step === 'password' ? 'Sign in' : 'Verify'}
         <Icon name="arrow-right" />
       </button>
     </form>
 
-    {#if step === 'password' && canPasskey}
+    {#if step === 'password' && methods?.oidc.enabled && !ssoFirst}
       <div class="or"><span>or</span></div>
+      {@render ssoButton(false)}
+    {/if}
+
+    {#if step === 'password' && canPasskey}
+      {#if !methods?.oidc.enabled || ssoFirst}<div class="or"><span>or</span></div>{/if}
       <button class="btn btn--secondary" onclick={passkey} disabled={busy}>
         <Icon name="key" /> Sign in with a passkey
       </button>

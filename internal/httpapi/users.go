@@ -70,6 +70,10 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		Role        string `json:"role"`
 		Restricted  bool   `json:"restricted"`
 		Password    string `json:"password"`
+		// SSOInvite: email or directory username of the identity server
+		// account that may claim this user at its first single sign-on; with
+		// it the password may be left empty (sso.go)
+		SSOInvite string `json:"sso_invite"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -90,14 +94,22 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnprocessableEntity, restrictedAdmin)
 		return
 	}
-	if err := auth.CheckPasswordPolicy(in.Password); err != nil {
-		problem(w, http.StatusUnprocessableEntity, capitalize(err.Error())+".")
+	in.SSOInvite = strings.TrimSpace(in.SSOInvite)
+	if !validInvite(in.SSOInvite) {
+		problem(w, http.StatusUnprocessableEntity, "Enter an email address or a directory username without spaces.")
 		return
 	}
-	hash, err := auth.HashPassword(in.Password)
-	if err != nil {
-		s.internal(w, r, err)
-		return
+	var hash string
+	if in.Password != "" || in.SSOInvite == "" {
+		if err := auth.CheckPasswordPolicy(in.Password); err != nil {
+			problem(w, http.StatusUnprocessableEntity, capitalize(err.Error())+".")
+			return
+		}
+		var err error
+		if hash, err = auth.HashPassword(in.Password); err != nil {
+			s.internal(w, r, err)
+			return
+		}
 	}
 	u := store.NewUser(in.Username, in.DisplayName, in.Role, hash)
 	u.Restricted = in.Restricted
@@ -107,6 +119,17 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		s.internal(w, r, err)
 		return
+	}
+	if in.SSOInvite != "" {
+		if err := s.store.SetSSOInvite(r.Context(), u.ID, in.SSOInvite); err != nil {
+			_ = s.store.DeleteUser(r.Context(), u.ID)
+			if errors.Is(err, store.ErrConflict) {
+				problem(w, http.StatusConflict, "Another user is already invited under this name.")
+				return
+			}
+			s.internal(w, r, err)
+			return
+		}
 	}
 	s.store.Audit(r.Context(), userFrom(r).ID, "user.created", u.ID, u.Username)
 	writeJSON(w, http.StatusCreated, userView{User: u})

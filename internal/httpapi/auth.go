@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/internal/auth"
+	"github.com/Craterium/Craterium/internal/sso"
 	"github.com/Craterium/Craterium/internal/store"
 )
 
@@ -16,6 +17,8 @@ type meResponse struct {
 	User     *store.User `json:"user"`
 	TOTP     bool        `json:"totp"`
 	Passkeys int         `json:"passkeys"`
+	// Password: the user has one (accounts made by single sign-on have none)
+	Password bool `json:"password"`
 	// Notice is shown once after signing in until dismissed (an admin reset
 	// the authenticator app); "" = none.
 	Notice string `json:"notice,omitempty"`
@@ -30,7 +33,7 @@ func (s *Server) meFor(ctx context.Context, u *store.User) (meResponse, error) {
 	if err != nil {
 		return meResponse{}, err
 	}
-	return meResponse{User: u, TOTP: u.TOTPEnabled(), Passkeys: len(pk), Notice: notice}, nil
+	return meResponse{User: u, TOTP: u.TOTPEnabled(), Passkeys: len(pk), Password: u.PasswordHash != "", Notice: notice}, nil
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
@@ -60,31 +63,71 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
 		return
 	}
-	// argon2id takes 64 MiB per check: bound how many run at once
-	select {
-	case s.hashSlots <- struct{}{}:
-		defer func() { <-s.hashSlots }()
-	case <-r.Context().Done():
-		return
-	}
-	u, err := s.store.UserByUsername(r.Context(), in.Username)
-	if errors.Is(err, store.ErrNotFound) {
-		auth.BurnPasswordTime(in.Password)
-		s.noteLoginFailed(name, ip)
-		problem(w, http.StatusUnauthorized, "Wrong username or password.")
-		return
-	}
+	c, err := s.ssoSettings(r.Context())
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	if err := auth.VerifyPassword(u.PasswordHash, in.Password); err != nil {
-		s.store.Audit(r.Context(), u.ID, "login.failed", "", ip)
-		s.noteLoginFailed(u.Username, ip)
+	// one form for panel passwords and the LDAP directory, in the order the
+	// admin chose; the limits above count both
+	var u *store.User
+	method := methodPassword
+	var ldapErr error
+	tryLDAP := func() bool {
+		if !c.LDAP.Enabled || u != nil {
+			return false
+		}
+		lu, ok, err := s.ldapLogin(r.Context(), c, in.Username, in.Password)
+		if err != nil {
+			s.log.Warn("ldap: sign-in", "err", err)
+			ldapErr = err
+		}
+		if ok {
+			u, method = lu, methodLDAP
+		}
+		return ok
+	}
+	if c.LDAP.Order == sso.OrderLDAPFirst {
+		tryLDAP()
+	}
+	var wrong *store.User // a panel user whose password did not match
+	if u == nil {
+		local, err := s.store.UserByUsername(r.Context(), in.Username)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.internal(w, r, err)
+			return
+		}
+		// argon2id takes 64 MiB per check: bound how many run at once
+		select {
+		case s.hashSlots <- struct{}{}:
+		case <-r.Context().Done():
+			return
+		}
+		if local == nil || local.PasswordHash == "" || !localAllowed(c, local) {
+			auth.BurnPasswordTime(in.Password)
+		} else if err := auth.VerifyPassword(local.PasswordHash, in.Password); err == nil {
+			u = local
+		} else {
+			wrong = local
+		}
+		<-s.hashSlots
+	}
+	if c.LDAP.Order != sso.OrderLDAPFirst {
+		tryLDAP()
+	}
+	if u == nil {
+		if wrong != nil {
+			s.store.Audit(r.Context(), wrong.ID, "login.failed", "", ip)
+		}
+		s.noteLoginFailed(name, ip)
+		if ldapErr != nil {
+			problem(w, http.StatusUnauthorized, "Wrong username or password, or the directory server is not reachable.")
+			return
+		}
 		problem(w, http.StatusUnauthorized, "Wrong username or password.")
 		return
 	}
-	if err := s.startSession(w, r, u.ID, u.TOTPEnabled()); err != nil {
+	if err := s.startSessionVia(w, r, u.ID, u.TOTPEnabled(), method); err != nil {
 		s.internal(w, r, err)
 		return
 	}
@@ -93,7 +136,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.noteLogin(r.Context(), u, ip)
-	s.store.Audit(r.Context(), u.ID, "login", "password", ip)
+	s.store.Audit(r.Context(), u.ID, "login", method, ip)
 	s.respondMe(w, r, u)
 }
 
@@ -122,14 +165,18 @@ func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnauthorized, "That code is not valid. Codes change every 30 seconds.")
 		return
 	}
+	method := ss.Method
+	if method == "" {
+		method = methodPassword
+	}
 	// issue a fresh token rather than upgrading the pending one
 	_ = s.store.DeleteSession(r.Context(), ss.TokenHash)
-	if err := s.startSession(w, r, u.ID, false); err != nil {
+	if err := s.startSessionVia(w, r, u.ID, false, method); err != nil {
 		s.internal(w, r, err)
 		return
 	}
 	s.noteLogin(r.Context(), u, truncatedIP(r))
-	s.store.Audit(r.Context(), u.ID, "login", "password+totp", truncatedIP(r))
+	s.store.Audit(r.Context(), u.ID, "login", method+"+totp", truncatedIP(r))
 	s.respondMe(w, r, u)
 }
 
@@ -279,9 +326,12 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
 		return
 	}
-	if err := auth.VerifyPassword(u.PasswordHash, in.Password); err != nil {
-		problem(w, http.StatusForbidden, "Your password is not correct.")
-		return
+	// accounts made by single sign-on have no password: the code is the proof
+	if u.PasswordHash != "" {
+		if err := auth.VerifyPassword(u.PasswordHash, in.Password); err != nil {
+			problem(w, http.StatusForbidden, "Your password is not correct.")
+			return
+		}
 	}
 	if !s.checkTOTP(r.Context(), u, in.Code) {
 		s.store.Audit(r.Context(), u.ID, "totp.disable_failed", "", truncatedIP(r))

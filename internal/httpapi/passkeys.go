@@ -299,9 +299,16 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	if cred.Authenticator.CloneWarning {
 		s.log.Warn("passkey clone warning", "user", found.u.Username)
 	}
+	if c, err := s.ssoSettings(r.Context()); err != nil {
+		s.internal(w, r, err)
+		return
+	} else if !localAllowed(c, found.u) {
+		problem(w, http.StatusForbidden, "Passkeys and passwords are for admins only here. "+ssoHint(c))
+		return
+	}
 	data, _ := json.Marshal(cred)
 	_ = s.store.UpdatePasskeyAfterLogin(r.Context(), cred.ID, string(data))
-	if err := s.startSession(w, r, found.u.ID, false); err != nil {
+	if err := s.startSessionVia(w, r, found.u.ID, false, methodPasskey); err != nil {
 		s.internal(w, r, err)
 		return
 	}

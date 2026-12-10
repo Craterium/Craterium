@@ -16,12 +16,15 @@ type Session struct {
 	ExpiresAt  time.Time
 	UserAgent  string
 	IP         string
+	// Method is how it was signed in: password, passkey, oidc, ldap ("" for
+	// setup and dev sign-ins). A pending second factor keeps it.
+	Method string
 }
 
 func (s *Store) CreateSession(ctx context.Context, ss *Session) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, mfa_pending, created_at, last_seen_at, expires_at, user_agent, ip)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		ss.TokenHash, ss.UserID, ss.MFAPending, ss.CreatedAt.Unix(), ss.LastSeenAt.Unix(), ss.ExpiresAt.Unix(), ss.UserAgent, ss.IP)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, mfa_pending, created_at, last_seen_at, expires_at, user_agent, ip, method)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ss.TokenHash, ss.UserID, ss.MFAPending, ss.CreatedAt.Unix(), ss.LastSeenAt.Unix(), ss.ExpiresAt.Unix(), ss.UserAgent, ss.IP, ss.Method)
 	return err
 }
 
@@ -29,9 +32,9 @@ func (s *Store) CreateSession(ctx context.Context, ss *Session) error {
 func (s *Store) SessionByHash(ctx context.Context, h []byte) (*Session, error) {
 	var ss Session
 	var created, seen, exp int64
-	err := s.db.QueryRowContext(ctx, `SELECT token_hash, user_id, mfa_pending, created_at, last_seen_at, expires_at, user_agent, ip
+	err := s.db.QueryRowContext(ctx, `SELECT token_hash, user_id, mfa_pending, created_at, last_seen_at, expires_at, user_agent, ip, method
 		FROM sessions WHERE token_hash = ? AND expires_at > ?`, h, now()).
-		Scan(&ss.TokenHash, &ss.UserID, &ss.MFAPending, &created, &seen, &exp, &ss.UserAgent, &ss.IP)
+		Scan(&ss.TokenHash, &ss.UserID, &ss.MFAPending, &created, &seen, &exp, &ss.UserAgent, &ss.IP, &ss.Method)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

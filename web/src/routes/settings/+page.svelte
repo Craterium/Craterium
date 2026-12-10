@@ -10,6 +10,7 @@
   import PhpMyAdminCard from '#lib/components/PhpMyAdminCard.svelte';
   import OrphansCard from '#lib/components/OrphansCard.svelte';
   import SecretFilesCard from '#lib/components/SecretFilesCard.svelte';
+  import SsoSettings from '#lib/components/settings/SsoSettings.svelte';
   import { SETTINGS_SECTIONS, searchSections, sectionFromHash } from '#lib/settingsSections.ts';
 
   // one section at a time, picked from the list or by search; the hash keeps
@@ -234,6 +235,8 @@
           {#if saved === 'api'}<Status state="running" label="Saved" />{/if}
         </div>
       </form>
+      {:else if section === 'signin'}
+        <SsoSettings />
       {:else if section === 'notifications'}
         <NotificationsCard />
       {:else if section === 'bedrock'}
