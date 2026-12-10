@@ -98,6 +98,7 @@ type Server struct {
 	images *addons.Images // their icons and description images, proxied
 
 	playerSvc *players.Service // the players tab (players.go)
+	profile   *profileState    // one player across servers (profile.go)
 	heads     *players.Heads
 
 	geyser    *geyser.Service // nil without a local node (bedrock.go)
@@ -160,6 +161,7 @@ func New(cfg config.Config, st *store.Store, hub *agentlink.Hub, log *slog.Logge
 		sso:          newSSOState(),
 	}
 	s.playerSvc = s.newPlayers()
+	s.profile = newProfileState(s) // the player profile (profile.go)
 	return s, nil
 }
 
@@ -378,6 +380,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/activity", s.serverActivity)
 			r.Get("/servers/{id}/players/online", s.onlinePlayers)
 			r.Get("/players/{uuid}/head", s.playerHead)
+			r.Get("/players/profile", s.playerProfile) // one player across visible servers (profile.go)
 			r.With(s.need(store.RightPlayers)).Post("/servers/{id}/players", s.changePlayers)
 			r.With(requireRole(store.RoleAdmin)).Put("/settings/player-skins", s.putPlayerSkins)
 			r.Get("/nodes", s.listNodes)

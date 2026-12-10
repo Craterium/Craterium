@@ -99,7 +99,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: 'Privacy',
     icon: 'shield',
     blurb: 'Retention and player data (GDPR)',
-    keywords: ['gdpr', 'retention', 'audit log', 'purge', 'player data', 'export', 'erase', 'delete player'],
+    keywords: ['gdpr', 'retention', 'audit log', 'purge', 'player data', 'export', 'erase', 'delete player', 'known players', 'play sessions'],
     href: '/privacy',
   },
   {

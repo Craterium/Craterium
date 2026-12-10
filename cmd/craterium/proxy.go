@@ -47,6 +47,8 @@ func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *ht
 		}
 		bus.Publish(notify.Event{Type: typ, ServerID: serverID, Subject: name, Key: strings.ToLower(name)})
 	}
+	// play sessions for the player profile (panelsrc/sessions.go)
+	p.OnSession = panelsrc.NewSessions(ctx, st, log.With("component", "proxy")).Ended
 	srv.SetProxy(src, p.Players)
 	srv.SetOnlinePlayers(p.Online)
 	if err := setupGuard(ctx, st, p.Guard, bus, log); err != nil {
