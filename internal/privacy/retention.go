@@ -43,11 +43,14 @@ type Settings struct {
 	// its bot protection lets in while under attack; counted from their
 	// last join.
 	KnownPlayerDays int `json:"known_player_days"`
+	// SessionDays: play sessions the proxy saw (server, name, UUID, from,
+	// to), shown on the player profile; counted from the session's end.
+	SessionDays int `json:"session_days"`
 }
 
-// Defaults: sign-in addresses for 90 days, known players for 180 days after
-// their last join, the rest is kept until set.
-var Defaults = Settings{SignInDays: 90, KnownPlayerDays: 180}
+// Defaults: sign-in addresses and play sessions for 90 days, known players
+// for 180 days after their last join, the rest is kept until set.
+var Defaults = Settings{SignInDays: 90, KnownPlayerDays: 180, SessionDays: 90}
 
 // MaxDays bounds every period (about ten years).
 const MaxDays = 3650
@@ -56,7 +59,7 @@ const settingKey = "privacy"
 
 // Validate checks the periods.
 func (s Settings) Validate() error {
-	for _, d := range []int{s.SignInDays, s.AuditDays, s.LogDays, s.KnownPlayerDays} {
+	for _, d := range []int{s.SignInDays, s.AuditDays, s.LogDays, s.KnownPlayerDays, s.SessionDays} {
 		if d < 0 || d > MaxDays {
 			return fmt.Errorf("retention periods are 0 (keep) to %d days", MaxDays)
 		}
@@ -127,6 +130,8 @@ type PurgeResult struct {
 	LogFiles int   `json:"log_files"`
 	// KnownPlayers: rows of players the proxy saw join.
 	KnownPlayers int64 `json:"known_players"`
+	// Sessions: play sessions of the player profile.
+	Sessions int64 `json:"sessions"`
 	// Skipped: servers whose logs could not be checked (node offline, ...)
 	Skipped []string `json:"skipped"`
 }
@@ -161,6 +166,11 @@ func (s *Service) Purge(ctx context.Context) (PurgeResult, error) {
 			return res, err
 		}
 	}
+	if set.SessionDays > 0 {
+		if res.Sessions, err = s.st.PurgePlayerSessions(ctx, now.Add(-time.Duration(set.SessionDays)*day)); err != nil {
+			return res, err
+		}
+	}
 	if set.LogDays > 0 {
 		servers, err := s.st.Servers(ctx)
 		if err != nil {
@@ -178,8 +188,8 @@ func (s *Service) Purge(ctx context.Context) (PurgeResult, error) {
 			}
 		}
 	}
-	if res.SignIns+res.Audit+res.KnownPlayers > 0 || res.LogFiles > 0 {
-		s.log.Info("privacy purge", "signins", res.SignIns, "audit", res.Audit, "log_files", res.LogFiles, "known_players", res.KnownPlayers)
+	if res.SignIns+res.Audit+res.KnownPlayers+res.Sessions > 0 || res.LogFiles > 0 {
+		s.log.Info("privacy purge", "signins", res.SignIns, "audit", res.Audit, "log_files", res.LogFiles, "known_players", res.KnownPlayers, "sessions", res.Sessions)
 	}
 	return res, nil
 }

@@ -270,3 +270,33 @@ func TestProtectionSeenAfterStaying(t *testing.T) {
 		t.Fatalf("a short session is suspicious: %d", n)
 	}
 }
+
+// A session is handed to OnSession when it ends, but only once it lasted as
+// long as a known player's.
+func TestSessionReported(t *testing.T) {
+	dir := &fakeDir{targets: map[string]*Target{}}
+	p := New(dir, fakeBans{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	now := time.Unix(1_700_000_000, 0)
+	p.now = func() time.Time { return now }
+	type got struct {
+		id         string
+		who        LoginStart
+		start, end time.Time
+	}
+	var out []got
+	p.OnSession = func(id string, who LoginStart, start, end time.Time) { out = append(out, got{id, who, start, end}) }
+
+	done := p.watchSession("s1", LoginStart{Name: "Quick"})
+	now = now.Add(p.knownAfter - time.Second)
+	done()
+	if len(out) != 0 {
+		t.Fatalf("a short stay was reported: %+v", out)
+	}
+	start := now
+	done = p.watchSession("s1", LoginStart{Name: "Stayer", UUID: "u", Bedrock: true})
+	now = now.Add(time.Hour)
+	done()
+	if len(out) != 1 || out[0].id != "s1" || out[0].who.Name != "Stayer" || !out[0].who.Bedrock || !out[0].start.Equal(start) || out[0].end.Sub(out[0].start) != time.Hour {
+		t.Fatalf("session: %+v", out)
+	}
+}
