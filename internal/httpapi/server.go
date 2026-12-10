@@ -109,6 +109,7 @@ type Server struct {
 	ticks *tickwatch.Watch // live TPS (tick.go)
 
 	uploads *uploadStore // chunked uploads (uploads.go)
+	jobs    jobBoard     // progress of plugin installs (progress.go)
 
 	sso *ssoState // single sign-on: OIDC and LDAP (sso.go)
 
@@ -261,6 +262,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/servers/{id}/metrics", s.serverMetrics)
 			r.Get("/servers/{id}/disk", s.getDisk)
 			r.Get("/servers/{id}/tick", s.getTick)
+			r.Get("/servers/{id}/progress", s.getProgress)
 			r.Post("/servers/{id}/disk/refresh", s.refreshDisk)
 			r.With(s.need(store.RightPower)).Post("/servers/{id}/power", s.powerServer)
 			// the console without a WebSocket (consoleapi.go)

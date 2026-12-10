@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // MetaDir is Craterium's own folder in a server (console log, pidfile, FIFO).
@@ -72,6 +74,12 @@ func Write(dir string, ig *Ignore, out io.Writer) (Stats, error) {
 // read from the node's disk, never from the server folder) as DatabaseEntry.
 // dump "" adds nothing.
 func WriteWithDatabase(dir string, ig *Ignore, out io.Writer, dump string) (Stats, error) {
+	return WriteProgress(dir, ig, out, dump, nil)
+}
+
+// WriteProgress is WriteWithDatabase that counts the bytes of the files it
+// reads on m (nil: no counting).
+func WriteProgress(dir string, ig *Ignore, out io.Writer, dump string, m *progress.Meter) (Stats, error) {
 	var st Stats
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -101,7 +109,7 @@ func WriteWithDatabase(dir string, ig *Ignore, out io.Writer, dump string) (Stat
 			}
 			return nil
 		}
-		return addEntry(root, tw, rel, d, &st)
+		return addEntry(root, tw, rel, d, &st, m)
 	})
 	if walkErr != nil {
 		zw.Close()
@@ -120,7 +128,7 @@ func WriteWithDatabase(dir string, ig *Ignore, out io.Writer, dump string) (Stat
 	return st, zw.Close()
 }
 
-func addEntry(root *os.Root, tw *tar.Writer, rel string, d fs.DirEntry, st *Stats) error {
+func addEntry(root *os.Root, tw *tar.Writer, rel string, d fs.DirEntry, st *Stats, m *progress.Meter) error {
 	fi, err := d.Info()
 	if err != nil {
 		st.warn("%s: %v", rel, unwrapPath(err))
@@ -155,14 +163,14 @@ func addEntry(root *os.Root, tw *tar.Writer, rel string, d fs.DirEntry, st *Stat
 		st.Symlinks++
 		return tw.WriteHeader(hdr)
 	case fi.Mode().IsRegular():
-		return addFile(root, tw, rel, hdr, st)
+		return addFile(root, tw, rel, hdr, st, m)
 	default:
 		st.warn("%s: left out, not a regular file (%s)", rel, fi.Mode().Type())
 		return nil
 	}
 }
 
-func addFile(root *os.Root, tw *tar.Writer, rel string, hdr *tar.Header, st *Stats) error {
+func addFile(root *os.Root, tw *tar.Writer, rel string, hdr *tar.Header, st *Stats, m *progress.Meter) error {
 	f, err := root.Open(rel)
 	if err != nil {
 		// deleted since the listing (logs, temp files) or unreadable
@@ -181,7 +189,11 @@ func addFile(root *os.Root, tw *tar.Writer, rel string, hdr *tar.Header, st *Sta
 	if err := tw.WriteHeader(hdr); err != nil {
 		return err
 	}
-	n, err := io.CopyN(tw, f, hdr.Size)
+	var src io.Reader = f
+	if m.Active() {
+		src = m.Reader(f)
+	}
+	n, err := io.CopyN(tw, src, hdr.Size)
 	if err != nil && !errors.Is(err, io.EOF) {
 		var pe *fs.PathError
 		if !errors.As(err, &pe) {

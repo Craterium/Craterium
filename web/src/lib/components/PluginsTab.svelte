@@ -25,6 +25,8 @@
   import Icon from '#lib/components/Icon.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import Status from '#lib/components/Status.svelte';
+  import ProgressRing from '#lib/components/ProgressRing.svelte';
+  import type { Progress } from '#lib/progress.ts';
 
   // Plugins (Paper, Velocity, ...) or mods (Fabric, NeoForge, ...) from Modrinth
   // and Hangar. The panel looks everything up; the server's node downloads and
@@ -33,6 +35,38 @@
   let { serverID, running, rights = [] }: { serverID: string; running: boolean; rights?: readonly Right[] } = $props();
 
   const base = $derived(`/servers/${serverID}/addons`);
+
+  // downloads in flight: the node reports them on GET /servers/{id}/progress
+  // ("addon:<version id>"); polled only while an install request is pending
+  let jobs = $state<Record<string, Progress>>({});
+  let pending = 0;
+  let jobTimer: ReturnType<typeof setTimeout> | undefined;
+  async function pollJobs() {
+    try {
+      const r = await get<{ jobs: { key: string; progress: Progress }[] }>(`/servers/${serverID}/progress`);
+      jobs = Object.fromEntries(r.jobs.map((j) => [j.key, j.progress]));
+    } catch {
+      // the install's own answer says what went wrong
+    }
+  }
+  async function tracked<T>(fn: () => Promise<T>): Promise<T> {
+    if (pending++ === 0) {
+      const loop = async () => {
+        await pollJobs();
+        if (pending > 0) jobTimer = setTimeout(loop, 500);
+      };
+      jobTimer = setTimeout(loop, 250);
+    }
+    try {
+      return await fn();
+    } finally {
+      if (--pending === 0) {
+        clearTimeout(jobTimer);
+        jobs = {};
+      }
+    }
+  }
+  const jobOf = (versionID: string | undefined) => (versionID ? (jobs['addon:' + versionID] ?? null) : null);
 
   let info = $state<AddonInfo | null>(null);
   let error = $state('');
@@ -232,7 +266,7 @@
     cardInstalling = hitKey(h);
     searchError = '';
     try {
-      const r = await post<InstallResult>(base + '/install', { source: v.source, project: v.project_id, version: v.id });
+      const r = await tracked(() => post<InstallResult>(base + '/install', { source: v.source, project: v.project_id, version: v.id }));
       notice = r.already && !r.replaced ? `${h.title} ${v.number} is already installed.` : `Installed ${h.title} ${v.number}.`;
       if (r.replaced && r.replaced !== r.file) notice += ` It replaced ${r.replaced}.`;
       restartNeeded ||= r.restart_needed;
@@ -258,7 +292,7 @@
     notice = '';
     projectError = '';
     try {
-      const r = await post<InstallResult>(base + '/install', { source: v.source, project: v.project_id, version: v.id });
+      const r = await tracked(() => post<InstallResult>(base + '/install', { source: v.source, project: v.project_id, version: v.id }));
       notice = r.already && !r.replaced ? `${title} ${v.number} is already installed.` : `Installed ${title} ${v.number} as ${r.file}.`;
       if (r.replaced && r.replaced !== r.file) notice += ` It replaced ${r.replaced}.`;
       restartNeeded ||= r.restart_needed;
@@ -317,12 +351,14 @@
 
   const update = (it: Installed) =>
     rowAction(it, async () => {
-      const r = await post<InstallResult>(base + '/install', {
-        source: it.source,
-        project: it.project_id,
-        version: it.update!.version_id,
-        replace: it.file,
-      });
+      const r = await tracked(() =>
+        post<InstallResult>(base + '/install', {
+          source: it.source,
+          project: it.project_id,
+          version: it.update!.version_id,
+          replace: it.file,
+        }),
+      );
       offerDeps(it.title || it.file, r.deps);
       return r;
     });
@@ -535,7 +571,10 @@
               {#if canWrite}
                 <div class="acts">
                   {#if it.update}
-                    <button class="btn btn--primary btn--sm" disabled={rowBusy[it.file]} onclick={() => update(it)}><Icon name="update" /> Update</button>
+                    <button class="btn btn--primary btn--sm" disabled={rowBusy[it.file]} onclick={() => update(it)}>
+                      {#if rowBusy[it.file] && jobOf(it.update.version_id)}<ProgressRing progress={jobOf(it.update.version_id)} label="Downloading the update" />{:else}<Icon name="update" />{/if}
+                      Update
+                    </button>
                   {/if}
                   <label class="toggle" title={it.enabled ? 'Enabled' : 'Disabled'}>
                     <input type="checkbox" role="switch" checked={it.enabled} disabled={rowBusy[it.file]} onchange={() => toggle(it)} />
@@ -622,7 +661,8 @@
                     <a class="btn btn--ghost btn--sm" href={safeHref(v.file.external)} target="_blank" rel="noopener noreferrer"><Icon name="external-link" /> External</a>
                   {:else if canWrite && v.file}
                     <button class="btn btn--sm" class:btn--primary={v.compatible} class:btn--secondary={!v.compatible} disabled={!!installing} onclick={() => install(v, project!.title)}>
-                      <Icon name="download" /> {installing === v.id ? 'Installing…' : have ? 'Switch' : 'Install'}
+                      {#if installing === v.id}<ProgressRing progress={jobOf(v.id)} label="Downloading {v.number}" />{:else}<Icon name="download" />{/if}
+                      {installing === v.id ? 'Installing…' : have ? 'Switch' : 'Install'}
                     </button>
                   {/if}
                 </li>
@@ -732,7 +772,8 @@
                 <span class="spacer"></span>
                 {#if canWrite && v && !has}
                   <button class="btn btn--primary btn--sm" disabled={!!cardInstalling} onclick={() => quickInstall(h)}>
-                    <Icon name="download" /> {cardInstalling === k ? 'Installing…' : 'Install'}
+                    {#if cardInstalling === k}<ProgressRing progress={jobOf(v.id)} label="Downloading {h.title}" />{:else}<Icon name="download" />{/if}
+                    {cardInstalling === k ? 'Installing…' : 'Install'}
                   </button>
                 {/if}
               </div>

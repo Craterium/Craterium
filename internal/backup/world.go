@@ -35,5 +35,5 @@ func (s *Service) WorldTask(ctx context.Context, srv *store.Server, note, by str
 		}
 	}
 	s.SetStep(srv.ID, "worlds")
-	return b, fn(ctx)
+	return b, fn(s.tracked(ctx, srv.ID))
 }

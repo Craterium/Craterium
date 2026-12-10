@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Craterium/Craterium/pkg/backupfs"
 	"github.com/Craterium/Craterium/pkg/nodeapi"
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -113,11 +116,14 @@ func backupErr(err error) error {
 	return err
 }
 
-func (r *Remote) longCall(ctx context.Context, typ string, params, out any) error {
+// longCall runs a call on serverID that may take hours. The agent's
+// progress notifications for it go to the context's reporter, if any.
+func (r *Remote) longCall(ctx context.Context, serverID, typ string, params, out any) error {
 	p, err := r.peerOrErr()
 	if err != nil {
 		return err
 	}
+	defer r.watchProgress(serverID, typ, "", progress.From(ctx))()
 	cctx, cancel := context.WithTimeout(ctx, longCallTimeout)
 	defer cancel()
 	return backupErr(p.Call(cctx, typ, params, out))
@@ -125,24 +131,63 @@ func (r *Remote) longCall(ctx context.Context, typ string, params, out any) erro
 
 func (r *Remote) BackupArchive(ctx context.Context, serverID string, req backupfs.ArchiveRequest) (backupfs.ArchiveResult, error) {
 	var res backupfs.ArchiveResult
-	err := r.longCall(ctx, nodeapi.CallBackupArchive, nodeapi.BackupArchive{Server: serverID, ArchiveRequest: req}, &res)
+	err := r.longCall(ctx, serverID, nodeapi.CallBackupArchive, nodeapi.BackupArchive{Server: serverID, ArchiveRequest: req}, &res)
 	return res, err
 }
 
 func (r *Remote) BackupUpload(ctx context.Context, serverID, file string, t backupfs.S3Target) error {
-	return r.longCall(ctx, nodeapi.CallBackupUpload, nodeapi.BackupUpload{Server: serverID, File: file, Target: t}, nil)
+	return r.longCall(ctx, serverID, nodeapi.CallBackupUpload, nodeapi.BackupUpload{Server: serverID, File: file, Target: t}, nil)
 }
 
 func (r *Remote) BackupRemove(ctx context.Context, serverID, file string) error {
 	cctx, cancel := context.WithTimeout(ctx, 2*callTimeout) // a whole folder of archives
 	defer cancel()
-	return r.longCall(cctx, nodeapi.CallBackupRemove, nodeapi.BackupRemove{Server: serverID, File: file}, nil)
+	return r.longCall(progress.With(cctx, nil), serverID, nodeapi.CallBackupRemove, nodeapi.BackupRemove{Server: serverID, File: file}, nil)
 }
 
 func (r *Remote) BackupReplace(ctx context.Context, serverID string, src backupfs.Source) ([]string, error) {
 	var res nodeapi.BackupReplaced
-	err := r.longCall(ctx, nodeapi.CallBackupReplace, nodeapi.BackupReplace{Server: serverID, Source: src}, &res)
+	err := r.longCall(ctx, serverID, nodeapi.CallBackupReplace, nodeapi.BackupReplace{Server: serverID, Source: src}, &res)
 	return res.Warnings, err
+}
+
+// CanReceiveBackups reports whether the node's agent is connected (online)
+// and can store a backup archive the panel sends (ok: it announced
+// nodeapi.FeatureBackupStore).
+func (r *Remote) CanReceiveBackups() (ok, online bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.peer != nil && slices.Contains(r.features, nodeapi.FeatureBackupStore), r.peer != nil
+}
+
+// BackupReceive sends a finished backup archive of size bytes with the
+// SHA-256 sha to the node (stream kind nodeapi.StreamBackupStore), which
+// keeps it only when both match. The bytes sent go to the context's
+// reporter (the node writes them as they come).
+func (r *Remote) BackupReceive(ctx context.Context, serverID, file string, body io.Reader, size int64, sha string) error {
+	m := progress.FromContext(ctx, "Sending to the node", progress.Bytes, size)
+	c, reply, err := r.stream(ctx, nodeapi.StreamOpen{Kind: nodeapi.StreamBackupStore, Server: serverID, Path: file, Size: size, SHA256: sha}, nil)
+	if err != nil {
+		var re *protocol.RemoteError
+		if errors.As(err, &re) && strings.Contains(re.Message, "unknown stream kind") {
+			return ErrAgentTooOld
+		}
+		return backupErr(err)
+	}
+	if m.Active() {
+		body = m.Reader(body)
+	}
+	_, cerr := io.Copy(c, body)
+	c.Close()
+	// the agent answers once the file is checked and in place (or refused)
+	if err := <-reply; err != nil {
+		return backupErr(err)
+	}
+	if cerr != nil {
+		return cerr
+	}
+	m.Finish()
+	return nil
 }
 
 // ErrAgentTooOld: the agent does not know the call; it needs an update.

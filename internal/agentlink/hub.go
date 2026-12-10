@@ -105,6 +105,7 @@ type conn struct {
 	ws        *websocket.Conn
 	nodeID    string
 	docker    bool
+	features  []string // AgentHello.Features
 	since     time.Time
 	cancel    context.CancelFunc
 	writeLock sync.Mutex
@@ -235,7 +236,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.RLock()
 	behind := h.behindProxy
 	h.mu.RUnlock()
-	if err := remote.attach(ctx, peer, c.docker, nodeapi.Restore{Servers: store.Specs(servers), BehindProxy: behind}); err != nil {
+	if err := remote.attach(ctx, peer, c.docker, c.features, nodeapi.Restore{Servers: store.Specs(servers), BehindProxy: behind}); err != nil {
 		log.Warn("agent: restore failed", "err", err)
 		ws.Close(websocket.StatusInternalError, truncate(err.Error(), 120))
 		return
@@ -331,6 +332,7 @@ func (h *Hub) handshake(ctx context.Context, c *conn, node *store.Node) error {
 		return errors.New("protocol mismatch")
 	}
 	c.docker = hello.Docker.Available
+	c.features = hello.Features
 	info, _ := json.Marshal(hello)
 	if err := h.store.NodeSeen(ctx, node.ID, hello.AgentVersion, info); err != nil {
 		return err

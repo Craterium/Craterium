@@ -31,6 +31,8 @@ type fakeAgent struct {
 	ws     *websocket.Conn
 	starts chan string
 	extra  func(p *protocol.Peer) // more handlers, set before connect
+	// features announced in the hello
+	features []string
 }
 
 func (f *fakeAgent) connect(ctx context.Context) {
@@ -42,7 +44,7 @@ func (f *fakeAgent) connect(ctx context.Context) {
 		f.t.Fatal(err)
 	}
 	f.ws = ws
-	env, _ := protocol.New(protocol.TypeHello, "", protocol.AgentHello{Protocol: protocol.Version, AgentVersion: "test", Hostname: "node-a"})
+	env, _ := protocol.New(protocol.TypeHello, "", protocol.AgentHello{Protocol: protocol.Version, AgentVersion: "test", Hostname: "node-a", Features: f.features})
 	if err := wsjson.Write(ctx, ws, env); err != nil {
 		f.t.Fatal(err)
 	}

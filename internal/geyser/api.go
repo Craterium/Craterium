@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // DownloadHost is GeyserMC's download API. Geyser and Floodgate come from
@@ -135,7 +137,18 @@ func (c *Client) Fetch(ctx context.Context, b Build, platform, dst string) error
 		return err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(res.Body, maxJar+1))
+	// the bytes downloaded go to the context's progress reporter, if any
+	total := res.ContentLength
+	if total <= 0 || total > maxJar {
+		total = 0
+	}
+	m := progress.FromContext(ctx, "Downloading "+d.Name, progress.Bytes, total)
+	var body io.Reader = io.LimitReader(res.Body, maxJar+1)
+	if m.Active() {
+		m.Flush()
+		body = m.Reader(body)
+	}
+	n, err := io.Copy(io.MultiWriter(f, h), body)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -151,5 +164,6 @@ func (c *Client) Fetch(ctx context.Context, b Build, platform, dst string) error
 		_ = os.Remove(part)
 		return err
 	}
+	m.Finish()
 	return os.Rename(part, dst)
 }

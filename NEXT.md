@@ -56,7 +56,7 @@ Tested: Go tests (archive round trip, traversal and symlink rejection, retention
   - **Deleting a remote server** removes its backups folder through `backup.remove` (tested with a fake agent, not end to end).
   - The node must reach S3 itself; "Test connection" runs from the panel only. A per-node S3 test would need a call.
   - An agent older than these calls answers them with an unknown-call error; the panel does not check the agent version first.
-- No **upload/import** of a backup archive and no **per-file restore** (browse an archive); no **progress percentage** (only the step).
+- No **per-file restore** (browse an archive). ~~Progress percentage~~ **done 2026-12-10** (docs/decisions.md "Progress of long jobs"); older agents send no progress (indeterminate). Not checked end to end: a real remote agent (progress notifications, `backup.store`), Docker pull progress against a daemon, S3 against a real server.
 - ~~**Free-space check**~~ **done 2026-12-04** before backups, restores, imports and zip uploads (estimates in docs/decisions.md). Remote folder sizes need an agent built against this `pkg/fileops` (`disk.usage`); older agents are estimated from the newest backup.
 - **Backups dir is fixed** to `<data>/backups` (panel and agent); a config key for another disk would be easy (the restore temp folder must stay next to the server folders).
 - A **download of an S3-only backup** is streamed through the panel (no presigned URL). Restores of S3-only backups download it on the server's node (the panel host for local servers).

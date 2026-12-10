@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sync/atomic"
 	"time"
+
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // ImportJob brings an existing server's files into a new server folder.
@@ -105,16 +108,21 @@ func (m *Manager) runImport(ctx context.Context, i *instance, s *Server, job Imp
 	i.step("copy", "active", "", progressOf(0, job.Total))
 	i.note("Copying the files of %s into %s", s.Name, dir)
 	lastPct := -1
-	summary, err := job.Copy(ctx, root, func(n int64, files int) {
-		detail := fmt.Sprintf("%d files · %.1f MB", files, float64(n)/1e6)
+	var files atomic.Int64
+	meter := progress.New(func(p progress.Progress) {
+		n := p.Done
+		detail := fmt.Sprintf("%d files", files.Load()) // bytes and ETA travel in Done/Total/Rate
 		if job.Total > 0 {
-			detail = fmt.Sprintf("%d files · %.1f of %.1f MB", files, float64(n)/1e6, float64(job.Total)/1e6)
 			if pct := int(float64(n) / float64(job.Total) * 100); pct/25 != lastPct/25 {
 				lastPct = pct
 				i.note("Copying… %d%%", min(pct, 100))
 			}
 		}
-		i.step("copy", "active", detail, progressOf(n, job.Total))
+		i.stepProgress("copy", detail, p)
+	}, "Copying", progress.Bytes, job.Total)
+	summary, err := job.Copy(ctx, root, func(n int64, f int) {
+		files.Store(int64(f))
+		meter.Set(n)
 	})
 	if err != nil {
 		return err

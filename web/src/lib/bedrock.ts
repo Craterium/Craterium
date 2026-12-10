@@ -1,6 +1,7 @@
 // Types and helpers for Bedrock players: the panel's Geyser (Settings,
 // GET/PUT /settings/geyser), the public endpoint (GET /bedrock) and Floodgate
 // per server (GET/PUT /servers/{id}/bedrock).
+import type { Progress } from './progress.ts';
 
 export type GeyserTransport = 'both' | 'nethernet';
 
@@ -31,6 +32,8 @@ export interface GeyserStatus extends GeyserSettings {
   proxy_port: number;
   media_port: number;
   proxy_off?: boolean;
+  /** the jar download while state is downloading */
+  progress?: Progress | null;
 }
 
 export interface BedrockInfo {

@@ -1,5 +1,6 @@
 // The Worlds tab (internal/httpapi/worlds.go, internal/worlds). Types and
 // helpers without the API client, so the tests can run this file alone.
+import type { Progress } from './progress.ts';
 
 export interface WorldLevel {
   level_name?: string;
@@ -44,6 +45,8 @@ export interface WorldOperation {
   kind: string;
   step: string;
   started_at: string;
+  /** how far the step is (pkg/progress), where it can be measured */
+  progress?: Progress | null;
 }
 
 export interface WorldsView {

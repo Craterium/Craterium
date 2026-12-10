@@ -20,6 +20,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Craterium/Craterium/internal/store"
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -216,8 +217,13 @@ func TestFetchChecksSHA256(t *testing.T) {
 		t.Fatal("a download with an unsafe name was kept")
 	}
 	dst := filepath.Join(t.TempDir(), "g", "Geyser-Standalone.jar")
-	if err := c.Fetch(ctx, b, "standalone", dst); err != nil {
+	var last progress.Progress
+	pctx := progress.With(ctx, func(p progress.Progress) { last = p })
+	if err := c.Fetch(pctx, b, "standalone", dst); err != nil {
 		t.Fatal(err)
+	}
+	if last.Done != int64(len("jar bytes")) || last.Unit != progress.Bytes {
+		t.Fatalf("progress %+v", last)
 	}
 	if got, _ := os.ReadFile(dst); string(got) != "jar bytes" {
 		t.Fatalf("%q", got)

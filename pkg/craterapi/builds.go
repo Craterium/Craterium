@@ -206,7 +206,7 @@ type progressReader struct {
 func (p *progressReader) Read(b []byte) (int, error) {
 	n, err := p.r.Read(b)
 	p.done += int64(n)
-	if p.fn != nil && (time.Since(p.last) > 500*time.Millisecond || err == io.EOF) {
+	if p.fn != nil && (time.Since(p.last) > 200*time.Millisecond || err == io.EOF) {
 		p.last = time.Now()
 		p.fn(p.done, p.total)
 	}

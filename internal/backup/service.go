@@ -26,6 +26,7 @@ import (
 	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/backupfs"
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/s3"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -83,6 +84,10 @@ type Operation struct {
 	BackupID  string    `json:"backup_id,omitempty"`
 	Step      string    `json:"step"`
 	StartedAt time.Time `json:"started_at"`
+	// Progress of the current step where it can be measured (archive,
+	// restore, S3 upload, an upload's conversion); reset by every new step.
+	// Remote nodes report it with agents that send progress notifications.
+	Progress *progress.Progress `json:"progress,omitempty"`
 }
 
 type Service struct {
@@ -186,9 +191,21 @@ func (s *Service) setOp(id string, op Operation) {
 func (s *Service) SetStep(id, step string) {
 	s.mu.Lock()
 	if op := s.ops[id]; op != nil {
-		op.Step = step
+		op.Step, op.Progress = step, nil
 	}
 	s.mu.Unlock()
+}
+
+// tracked returns ctx with a progress reporter that shows on the server's
+// running task (Operation.Progress).
+func (s *Service) tracked(ctx context.Context, id string) context.Context {
+	return progress.With(ctx, func(p progress.Progress) {
+		s.mu.Lock()
+		if op := s.ops[id]; op != nil {
+			op.Progress = &p
+		}
+		s.mu.Unlock()
+	})
 }
 
 // Current returns the task running for the server, or nil.
@@ -491,7 +508,7 @@ func (s *Service) archive(ctx context.Context, n Node, srv *store.Server, b *sto
 
 	s.SetStep(srv.ID, "archiving")
 	file := b.CreatedAt.Format("20060102-150405") + "-" + b.ID + ".tar.zst"
-	res, err := n.BackupArchive(ctx, srv.ID, backupfs.ArchiveRequest{File: file, Ignore: ignore, Database: s.withDatabase(ctx, srv.ID, true)})
+	res, err := n.BackupArchive(s.tracked(ctx, srv.ID), srv.ID, backupfs.ArchiveRequest{File: file, Ignore: ignore, Database: s.withDatabase(ctx, srv.ID, true)})
 	if err != nil {
 		return err
 	}
@@ -588,7 +605,7 @@ func (s *Service) upload(ctx context.Context, n Node, b *store.Backup) {
 	}
 	s.SetStep(b.ServerID, "uploading")
 	key := remoteKey(cfg.Prefix, b.ServerID, b.File)
-	if err := n.BackupUpload(ctx, b.ServerID, b.File, backupfs.S3Target{Config: cfg.Config, Key: key}); err != nil {
+	if err := n.BackupUpload(s.tracked(ctx, b.ServerID), b.ServerID, b.File, backupfs.S3Target{Config: cfg.Config, Key: key}); err != nil {
 		b.Warnings = append(b.Warnings, "Upload to S3 failed, the backup is only on the node disk: "+err.Error())
 		return
 	}

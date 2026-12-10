@@ -15,6 +15,8 @@
   import PowerButtons from '#lib/components/PowerButtons.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import InstallProgress, { type InstallStep } from '#lib/components/InstallProgress.svelte';
+  import ProgressRing from '#lib/components/ProgressRing.svelte';
+  import { stepProgress, percentText, type Progress } from '#lib/progress.ts';
   import FileManager from '#lib/components/FileManager.svelte';
   import SftpCard from '#lib/components/SftpCard.svelte';
   import { uploadQueue } from '#lib/uploads.svelte.ts';
@@ -148,6 +150,35 @@
     return () => clearInterval(t);
   });
 
+  // the header shows a long job while the server installs or starts (an image
+  // pull): GET /servers/{id}/progress, polled only then
+  let job = $state<{ label: string; progress: Progress | null } | null>(null);
+  const jobWanted = $derived(!!server && (server.state === 'installing' || server.state === 'starting'));
+  $effect(() => {
+    if (!jobWanted) {
+      job = null;
+      return;
+    }
+    let stop = false;
+    let t: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const r = await get<{ task: Progress | null; step: InstallStep | null }>(`/servers/${id}/progress`);
+        if (r.task) job = { label: r.task.label ?? 'Working', progress: r.task };
+        else if (r.step) job = { label: r.step.label, progress: stepProgress(r.step) };
+        else job = null;
+      } catch {
+        job = null;
+      }
+      if (!stop) t = setTimeout(poll, 1000);
+    };
+    poll();
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  });
+
   function onstate(s: ServerState) {
     if (server && server.state !== s) {
       server.state = s;
@@ -197,6 +228,9 @@
       <h1>{server.name}</h1>
       <p class="row muted small">
         <Status state={info.status} label={info.label} />
+        {#if job}
+          <span class="job" aria-live="polite"><ProgressRing progress={job.progress} label={job.label} /> {job.label}{job.progress && percentText(job.progress) ? ` · ${percentText(job.progress)}` : ''}</span>
+        {/if}
         <span>{server.software} {server.mc_version}{server.build ? ` · build ${server.build}` : ''}</span>
         {#if server.started_at}<span>· up since {ago(server.started_at)}</span>{/if}
         {#if server.players >= 0 && isUp(server.state)}<span>·</span> <Players players={server.players} max={server.max_players} />{/if}
@@ -711,7 +745,8 @@
     font-size: var(--crt-type-code-size);
     overflow-wrap: anywhere;
   }
-  .sleep-tag {
+  .sleep-tag,
+  .job {
     display: inline-flex;
     align-items: center;
     gap: 4px;

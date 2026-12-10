@@ -10,6 +10,7 @@ import (
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/pkg/fileops"
 	"github.com/Craterium/Craterium/pkg/nodeapi"
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/protocol"
 )
 
@@ -46,7 +47,13 @@ func (r *Remote) FileOp(ctx context.Context, serverID, op string, params, out an
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return fileErr(p.Call(cctx, nodeapi.CallFiles, nodeapi.FilesOp{Server: serverID, Op: op, Params: raw}, out))
+	call := nodeapi.FilesOp{Server: serverID, Op: op, Params: raw}
+	if fn := progress.From(ctx); fn != nil && op == fileops.OpAddonFetch {
+		// several installs on one server can run at once: each gets an id
+		call.ProgressID, _ = auth.NewToken("")
+		defer r.watchProgress(serverID, nodeapi.CallFiles, call.ProgressID, fn)()
+	}
+	return fileErr(p.Call(cctx, nodeapi.CallFiles, call, out))
 }
 
 // stream opens a stream of the given kind. The call's reply arrives when the

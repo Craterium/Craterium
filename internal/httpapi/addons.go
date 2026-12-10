@@ -493,7 +493,10 @@ func (s *Server) fetchAddon(ctx context.Context, v *store.Server, rt nodes.Runti
 	if err != nil {
 		return res, err
 	}
-	if err := rt.FileOp(ctx, v.ID, fileops.OpAddonFetch, fileops.AddonFetchParams{
+	// the page polls GET /servers/{id}/progress for the download
+	pctx, done := s.jobs.track(ctx, v.ID, "addon:"+ver.ID)
+	defer done()
+	if err := rt.FileOp(pctx, v.ID, fileops.OpAddonFetch, fileops.AddonFetchParams{
 		Dir: p.Dir, Name: name, URL: ver.File.URL, Size: ver.File.Size,
 		SHA1: ver.File.SHA1, SHA256: ver.File.SHA256, SHA512: ver.File.SHA512, Replace: replace,
 	}, &res); err != nil {

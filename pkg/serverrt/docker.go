@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Craterium/Craterium/pkg/dockerapi"
+	"github.com/Craterium/Craterium/pkg/progress"
 )
 
 // Docker runtime: the server runs in a container from Craterium's Java image
@@ -94,7 +95,19 @@ func (m *Manager) image(ctx context.Context, s *Server, i *instance, pull bool) 
 			}
 		}
 		i.note("Pulling %s…", ref)
-		err := dc.Pull(ctx, ref, func(line string) {
+		// the layers' bytes: on the install's Java step, or else as the
+		// server's progress until the pull ends
+		var report progress.Func
+		if pull {
+			report = func(p progress.Progress) { i.stepProgress("java", p.Label+" "+ref, p) }
+		} else {
+			report = func(p progress.Progress) {
+				p.Label += " " + ref
+				i.setTask(&p)
+			}
+			defer i.setTask(nil)
+		}
+		err := dc.Pull(progress.With(ctx, report), ref, func(line string) {
 			if strings.HasPrefix(line, "Status:") || strings.HasPrefix(line, "Digest:") {
 				i.note("%s", line)
 			}

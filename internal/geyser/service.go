@@ -21,6 +21,7 @@ import (
 	"github.com/Craterium/Craterium/internal/notify"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/dockerapi"
+	"github.com/Craterium/Craterium/pkg/progress"
 	"github.com/Craterium/Craterium/pkg/protocol"
 	"github.com/Craterium/Craterium/pkg/serverrt"
 )
@@ -104,6 +105,8 @@ type Status struct {
 	ProxyPort   int        `json:"proxy_port"` // the proxy's Geyser listener on 127.0.0.1
 	MediaPort   int        `json:"media_port"`
 	ProxyOff    bool       `json:"proxy_off,omitempty"`
+	// Progress of the jar download while State is downloading.
+	Progress *progress.Progress `json:"progress,omitempty"`
 }
 
 // Service keeps Geyser in the state the settings ask for.
@@ -126,6 +129,7 @@ type Service struct {
 	nextStart  time.Time // a restart after a crash is due
 	lastErr    string
 	busy       string // "downloading"
+	progress   *progress.Progress
 	timer      *time.Timer
 	// Geyser can give up while its JVM keeps running (e.g. it cannot reach
 	// Microsoft's servers at startup): selfStop marks a run the panel ended
@@ -389,7 +393,7 @@ func (s *Service) setErr(err error) {
 
 func (s *Service) setBusy(b string) {
 	s.mu.Lock()
-	s.busy = b
+	s.busy, s.progress = b, nil
 	s.mu.Unlock()
 }
 
@@ -570,7 +574,12 @@ func (s *Service) install(ctx context.Context) (Build, error) {
 		return b, err
 	}
 	s.storeLatest(ctx, b)
-	if err := s.api.Fetch(ctx, b, platform, filepath.Join(s.Dir(), jarName)); err != nil {
+	pctx := progress.With(ctx, func(p progress.Progress) {
+		s.mu.Lock()
+		s.progress = &p
+		s.mu.Unlock()
+	})
+	if err := s.api.Fetch(pctx, b, platform, filepath.Join(s.Dir(), jarName)); err != nil {
 		return b, err
 	}
 	raw, _ := json.Marshal(b)
@@ -675,6 +684,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	out.Restarts = s.failures
 	if s.busy != "" {
 		out.State = s.busy
+		out.Progress = s.progress
 	}
 	if !s.nextStart.IsZero() && time.Now().Before(s.nextStart) {
 		t := s.nextStart
