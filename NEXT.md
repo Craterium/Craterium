@@ -63,6 +63,18 @@ Tested: Go tests (archive round trip, traversal and symlink rejection, retention
 - The S3 secret is stored in plain text in the database, like TOTP secrets.
 - ~~Notifications on failed backups or schedules~~ done with notifications (2026-12-04).
 
+## Single sign-on: done 2026-12-10
+
+Decisions in docs/decisions.md ("Single sign-on"). Tested with Go tests against an in-process OIDC provider (`internal/sso/ssotest`: discovery, JWKS, token endpoint with PKCE; bad signature, wrong audience, azp, expired, nonce, issuer, state mismatch, other browser, replay, key rotation, userinfo groups) and an in-memory LDAP directory behind the connection interface (filter evaluation, injection, direct bind, groups, service account errors), an LDAPS handshake test with a custom CA, and a Playwright pass against a fake provider (settings, login button, sign-in, Account, Users).
+
+**Still open here:**
+
+- **Not tried against a real Authentik, Authelia, Keycloak, OpenLDAP, lldap or Active Directory.** StartTLS and the real LDAP wire protocol are only covered by go-ldap itself. objectGUID as hex and AD's `memberOf` are untested.
+- No back-channel or front-channel logout: disabling a user at the identity server ends nothing in the panel until the session expires (or an admin deletes the user / signs them out).
+- One OIDC provider and one directory. No nested AD groups (`LDAP_MATCHING_RULE_IN_CHAIN`).
+- Invitations for OIDC match a verified email only; a provider that does not send `email_verified` needs auto-create or linking from Account.
+- `public_url` should be set before enabling OIDC; the redirect URL otherwise follows the request host.
+
 ## In progress: built-in proxy (started 2026-11-24)
 
 Decisions are in docs/decisions.md ("Networking"). Done and pushed:

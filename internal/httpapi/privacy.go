@@ -232,6 +232,11 @@ func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	identities, err := s.store.Identities(ctx, u.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	var inbox []store.Notification
 	for before := ""; ; {
 		page, err := s.store.Notifications(ctx, u.ID, before, 100)
@@ -247,14 +252,15 @@ func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="craterium-account-%s.json"`, u.Username))
 	writeJSON(w, http.StatusOK, map[string]any{
-		"exported_at":   time.Now().UTC(),
-		"account":       map[string]any{"id": u.ID, "username": u.Username, "display_name": u.DisplayName, "role": u.Role, "restricted": u.Restricted, "created_at": u.CreatedAt, "authenticator_app": u.TOTPEnabled()},
-		"passkeys":      passkeys,
-		"sessions":      sessions,
-		"api_tokens":    tokens,
-		"server_grants": grants,
-		"activity":      audit,
-		"notifications": inbox,
-		"about":         "Passwords, passkey keys and token secrets are stored only as hashes or public keys and are not included. Addresses are shortened (IPv4 /24, IPv6 /48).",
+		"exported_at":     time.Now().UTC(),
+		"account":         map[string]any{"id": u.ID, "username": u.Username, "display_name": u.DisplayName, "role": u.Role, "restricted": u.Restricted, "created_at": u.CreatedAt, "authenticator_app": u.TOTPEnabled()},
+		"passkeys":        passkeys,
+		"sessions":        sessions,
+		"api_tokens":      tokens,
+		"server_grants":   grants,
+		"linked_accounts": identities,
+		"activity":        audit,
+		"notifications":   inbox,
+		"about":           "Passwords, passkey keys and token secrets are stored only as hashes or public keys and are not included. Addresses are shortened (IPv4 /24, IPv6 /48).",
 	})
 }

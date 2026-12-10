@@ -9,6 +9,7 @@
   import NotificationsCard from '#lib/components/NotificationsCard.svelte';
   import PhpMyAdminCard from '#lib/components/PhpMyAdminCard.svelte';
   import OrphansCard from '#lib/components/OrphansCard.svelte';
+  import SsoSettings from '#lib/components/settings/SsoSettings.svelte';
 
   interface Settings {
     instance_name: string;
@@ -170,6 +171,8 @@
         {#if saved === 'api'}<Status state="running" label="Saved" />{/if}
       </div>
     </form>
+
+    <SsoSettings />
 
     <NotificationsCard />
 

@@ -7,12 +7,17 @@
   import Icon from '#lib/components/Icon.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import PasswordMeter from '#lib/components/PasswordMeter.svelte';
+  import UserSso from '#lib/components/UserSso.svelte';
+  import type { UsersSSO } from '#lib/sso.ts';
 
   let users = $state<User[]>([]);
+  // linked identity server accounts and invitations (sso.go); null: single sign-on unknown
+  let sso = $state<UsersSSO | null>(null);
+  const ssoOn = $derived(!!sso && (sso.oidc || sso.ldap));
   let error = $state('');
 
   let createOpen = $state(false);
-  const blank = () => ({ username: '', display_name: '', role: 'operator' as Role, restricted: false, servers: [] as string[], password: '' });
+  const blank = () => ({ username: '', display_name: '', role: 'operator' as Role, restricted: false, servers: [] as string[], password: '', sso: false, invite: '' });
   let form = $state(blank());
   let servers = $state<Pick<Server, 'id' | 'name'>[]>([]);
   // "Assigned servers" of a restricted user
@@ -35,7 +40,7 @@
 
   async function load() {
     try {
-      [users, servers] = await Promise.all([get<User[]>('/users'), get<Server[]>('/servers')]);
+      [users, servers, sso] = await Promise.all([get<User[]>('/users'), get<Server[]>('/servers'), get<UsersSSO>('/users/sso').catch(() => null)]);
     } catch (e) {
       error = message(e);
     }
@@ -118,6 +123,17 @@
           <td>
             <strong>{u.display_name || u.username}</strong>
             <span class="muted small">@{u.username}</span>
+            {#if sso}
+              <div>
+                <UserSso
+                  userId={u.id}
+                  identities={sso.users[u.id]?.identities ?? []}
+                  invite={sso.users[u.id]?.invite ?? ''}
+                  noPassword={sso.no_password.includes(u.id)}
+                  onchange={load}
+                />
+              </div>
+            {/if}
           </td>
           <td>
             <select value={u.role} onchange={(e) => setRole(u, e.currentTarget.value as Role)} disabled={u.id === session.me?.user.id} aria-label="Role">
@@ -181,7 +197,14 @@
       e.preventDefault(),
       act(async () => {
         const restricted = form.role !== 'admin' && form.restricted;
-        const u = await post<User>('/users', { username: form.username, display_name: form.display_name, role: form.role, restricted, password: form.password });
+        const u = await post<User>('/users', {
+          username: form.username,
+          display_name: form.display_name,
+          role: form.role,
+          restricted,
+          password: form.sso ? '' : form.password,
+          sso_invite: form.sso ? form.invite : '',
+        });
         if (restricted) await assign({ ...u, grants: [] }, form.servers);
         createOpen = false;
         await load();
@@ -217,11 +240,36 @@
         </div>
       {/if}
     {/if}
-    <label class="field">
-      <span>Initial password</span>
-      <input type="password" bind:value={form.password} autocomplete="new-password" required />
-    </label>
-    <PasswordMeter value={form.password} />
+    {#if ssoOn}
+      <fieldset class="roles">
+        <legend class="label">Sign-in</legend>
+        <label class="role" class:on={!form.sso}>
+          <input type="radio" name="signin" value={false} bind:group={form.sso} />
+          <strong>Password</strong>
+          <span class="small muted">You set an initial password and pass it on.</span>
+        </label>
+        <label class="role" class:on={form.sso}>
+          <input type="radio" name="signin" value={true} bind:group={form.sso} />
+          <strong>Single sign-on</strong>
+          <span class="small muted">No password. Their first sign-in through your identity server claims this account.</span>
+        </label>
+      </fieldset>
+    {/if}
+    {#if form.sso && ssoOn}
+      <label class="field">
+        <span>Email or directory username</span>
+        <input bind:value={form.invite} autocomplete="off" spellcheck="false" required />
+        <span class="hint"
+          >OpenID Connect matches the verified email address; LDAP matches the directory username or email. Used once, then the account is linked.</span
+        >
+      </label>
+    {:else}
+      <label class="field">
+        <span>Initial password</span>
+        <input type="password" bind:value={form.password} autocomplete="new-password" required />
+      </label>
+      <PasswordMeter value={form.password} />
+    {/if}
   </form>
   {#if dialogError}<p class="error"><Icon name="alert" size={24} /> {dialogError}</p>{/if}
   {#snippet actions()}
