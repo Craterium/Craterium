@@ -49,6 +49,8 @@ var Catalog = []EventInfo{
 	{Type: notify.SecurityNewLocation, Label: "Sign-in from a new address", Group: "Security", Severity: notify.Warning, Default: true, AdminOnly: true, title: "{subject} signed in from a new address"},
 	{Type: notify.PlayerJoined, Label: "Player joined", Group: "Players", Severity: notify.Info, Server: true, title: "{subject} joined {server}"},
 	{Type: notify.PlayerLeft, Label: "Player left", Group: "Players", Severity: notify.Info, Server: true, title: "{subject} left {server}"},
+	{Type: notify.ProxyUnderAttack, Label: "Under attack mode on", Group: "Network", Severity: notify.Warning, Default: true, title: "Only known players can join now"},
+	{Type: notify.ProxyAttackOver, Label: "Under attack mode off", Group: "Network", Severity: notify.Success, Default: true, title: "Everyone can join again"},
 }
 
 var testInfo = EventInfo{Type: notify.Test, Label: "Test", Severity: notify.Info, title: "Test notification"}

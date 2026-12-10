@@ -23,6 +23,7 @@ import (
 	"github.com/Craterium/Craterium/internal/auth"
 	"github.com/Craterium/Craterium/internal/backup"
 	"github.com/Craterium/Craterium/internal/config"
+	"github.com/Craterium/Craterium/internal/gameproxy"
 	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/nodes"
 	"github.com/Craterium/Craterium/internal/notifier"
@@ -74,7 +75,8 @@ type Server struct {
 	nodes     *nodes.Registry  // every node's runtime
 	upd       *updater.Updater // nil: updates off
 
-	proxy   ProxyState // nil when the built-in proxy is off
+	proxy   ProxyState       // nil when the built-in proxy is off
+	guard   *gameproxy.Guard // bot protection; nil when the proxy is off (protection.go)
 	proxyLn ProxyListener
 	players func(serverID string) int
 	netw    *networkState // player limits and the DNS check (network.go)
@@ -345,6 +347,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/nodes/{id}", s.getNode)
 			r.Get("/nodes/{id}/metrics", s.nodeMetrics)
 			r.Get("/network", s.network)
+			s.protectionRoutes(r) // bot protection (protection.go)
 			r.Get("/bedrock", s.bedrockInfo)
 			r.Get("/servers/{id}/bedrock", s.getServerBedrock)
 			r.With(requireRole(store.RoleAdmin, store.RoleOperator)).Get("/bedrock/bedrockconnect.json", s.bedrockConnectList)

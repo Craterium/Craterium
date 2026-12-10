@@ -9,6 +9,7 @@
     signin_days: number;
     audit_days: number;
     log_days: number;
+    known_player_days: number;
   }
   interface Entry {
     name: string;
@@ -57,6 +58,7 @@
   let eraseBans = $state(false);
   let eraseLogs = $state(true);
   let erased = $state<EraseResult[] | null>(null);
+  let erasedKnown = $state<{ n: number; error: string } | null>(null);
   let confirm = $state('');
 
   const changed = $derived(!!set && !!saved && JSON.stringify(set) !== JSON.stringify(saved));
@@ -91,9 +93,9 @@
     error = '';
     purgeNote = '';
     try {
-      const r = await post<{ signins: number; audit: number; log_files: number; skipped: string[] }>('/settings/privacy/purge');
+      const r = await post<{ signins: number; audit: number; log_files: number; known_players: number; skipped: string[] }>('/settings/privacy/purge');
       purgeNote =
-        `Removed ${r.signins} sign-in ${r.signins === 1 ? 'entry' : 'entries'}, ${r.audit} other log ${r.audit === 1 ? 'entry' : 'entries'} and ${r.log_files} log ${r.log_files === 1 ? 'file' : 'files'}.` +
+        `Removed ${r.signins} sign-in ${r.signins === 1 ? 'entry' : 'entries'}, ${r.audit} other log ${r.audit === 1 ? 'entry' : 'entries'}, ${r.log_files} log ${r.log_files === 1 ? 'file' : 'files'} and ${r.known_players} known ${r.known_players === 1 ? 'player' : 'players'}.` +
         (r.skipped.length ? ` Could not check: ${r.skipped.join(', ')}.` : '');
     } catch (e) {
       error = message(e);
@@ -108,6 +110,7 @@
     playerError = '';
     report = null;
     erased = null;
+    erasedKnown = null;
     try {
       report = await post<Report>('/privacy/players/find', { player: player.trim(), servers: picked });
     } catch (err) {
@@ -125,8 +128,14 @@
     busy = true;
     playerError = '';
     try {
-      const r = await post<{ servers: EraseResult[] }>('/privacy/players/erase', { player: player.trim(), servers: picked, bans: eraseBans, logs: eraseLogs });
+      const r = await post<{ servers: EraseResult[]; known_players: number; known_players_error: string }>('/privacy/players/erase', {
+        player: player.trim(),
+        servers: picked,
+        bans: eraseBans,
+        logs: eraseLogs,
+      });
       erased = r.servers;
+      erasedKnown = { n: r.known_players, error: r.known_players_error };
       eraseOpen = false;
       const again = await post<Report>('/privacy/players/find', { player: player.trim(), servers: picked });
       report = again;
@@ -180,6 +189,11 @@
         <span>Minecraft logs (days)</span>
         <input type="number" min="0" max="3650" bind:value={set.log_days} />
         <span class="hint">Rotated files in each server's logs folder: player names, chat and addresses. latest.log stays.</span>
+      </label>
+      <label class="field">
+        <span>Known players (days)</span>
+        <input type="number" min="0" max="3650" bind:value={set.known_player_days} />
+        <span class="hint">Name, UUID and join times the proxy keeps, so "under attack" mode can let them in. Counted from the last join.</span>
       </label>
     </form>
     <div class="row">
@@ -274,6 +288,13 @@
             {:else}{r.files} files, {r.entries} list entries, {r.log_lines} log lines in {r.log_files} files{/if}
           </li>
         {/each}
+        {#if erasedKnown}
+          <li>
+            <strong>Proxy:</strong>
+            {#if erasedKnown.error}<span class="error-text">{erasedKnown.error}</span>
+            {:else}{erasedKnown.n} known player {erasedKnown.n === 1 ? 'record' : 'records'} (all servers){/if}
+          </li>
+        {/if}
       </ul>
     </div>
   {/if}

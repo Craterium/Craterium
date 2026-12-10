@@ -120,6 +120,12 @@ const (
 	// maxConns bounds all connections, players included, so a flood from many
 	// addresses cannot take the panel process down with it.
 	maxConns = 8192
+	// knownAfter: a forwarded login that stays connected this long counts as
+	// a player who joined (Guard.Seen). Bots the server refuses, and players
+	// it kicks (whitelist, ban, wrong version), are gone well before.
+	knownAfter = 20 * time.Second
+	// shortSession: a forwarded login that ends sooner is suspicious.
+	shortSession = 3 * time.Second
 )
 
 type Proxy struct {
@@ -135,6 +141,9 @@ type Proxy struct {
 	// OnPlayer is told when a login is forwarded to a server and when that
 	// connection ends (notifications). It must not block. Set before Serve.
 	OnPlayer func(serverID, name string, joined bool)
+	// Guard is the bot protection (guard.go): rate limits and "under attack"
+	// mode. Always set; configure it before Serve.
+	Guard *Guard
 
 	mu       sync.Mutex
 	perIP    map[netip.Addr]int // by limitKey
@@ -146,7 +155,8 @@ type Proxy struct {
 	online map[string]map[uint64]OnlinePlayer
 	connID uint64
 
-	now func() time.Time
+	knownAfter time.Duration // see the constant; tests shorten it
+	now        func() time.Time
 }
 
 // OnlinePlayer is a player the proxy forwards to a server right now.
@@ -165,8 +175,10 @@ func New(dir Directory, bans Bans, log *slog.Logger) *Proxy {
 	return &Proxy{
 		dir: dir, bans: bans, log: log,
 		perIP: map[netip.Addr]int{}, players: map[string]int{}, idleFrom: map[string]time.Time{},
-		online: map[string]map[uint64]OnlinePlayer{},
-		now:    time.Now,
+		online:     map[string]map[uint64]OnlinePlayer{},
+		Guard:      NewGuard(),
+		now:        time.Now,
+		knownAfter: knownAfter,
 	}
 }
 
@@ -199,6 +211,7 @@ func (p *Proxy) Online(serverID string) []OnlinePlayer {
 // Serve accepts players until ctx ends.
 func (p *Proxy) Serve(ctx context.Context, ln net.Listener) error {
 	go p.idleLoop(ctx)
+	go p.guardLoop(ctx)
 	return acceptLoop(ctx, ln, func(c net.Conn) { p.handle(ctx, c) })
 }
 
@@ -331,6 +344,9 @@ func (p *Proxy) serveConn(ctx context.Context, conn net.Conn, br *bufio.Reader, 
 		return // garbage, port scanners, legacy pings
 	}
 	login := hs.Intent != IntentStatus
+	if !login && !bedrock && !p.Guard.AllowPing(client.Addr()) {
+		return // over the ping limit: no answer at all, the cheapest refusal
+	}
 	if bedrock && !login {
 		// Geyser's MOTD and player count passthrough: one answer for the
 		// whole network, without waking or even asking a server
@@ -364,6 +380,10 @@ func (p *Proxy) serveConn(ctx context.Context, conn net.Conn, br *bufio.Reader, 
 	}
 	if !ok {
 		if login {
+			if reason := p.Guard.AllowLogin("", client.Addr(), false); reason != "" {
+				conn.Write(LoginDisconnect(RefusalMessage(reason)))
+				return
+			}
 			conn.Write(LoginDisconnect("There is no server at " + host + "."))
 		} else {
 			p.answerStatus(conn, br, hs, "§cNo server at §f"+host, 0, 0)
@@ -384,9 +404,48 @@ func (p *Proxy) serveConn(ctx context.Context, conn net.Conn, br *bufio.Reader, 
 		return
 	}
 
+	// Login Start names the player: read it here for the bot protection,
+	// then pass it on unchanged. Logins that only get "offline" or "not
+	// installed" are answered without it (after the rate limits).
+	var loginStart []byte
+	var who LoginStart
+	if login && (t.State == StateRunning || (t.Installed && (t.Sleep || t.State == StateStarting))) {
+		pkt, err := ReadPacket(br, MaxLoginStart)
+		if err != nil || pkt.ID != 0x00 {
+			return
+		}
+		loginStart = Frame(pkt.ID, pkt.Data)
+		who, _ = ParseLoginStart(hs.Protocol, pkt.Data)
+		known := p.Guard.IsKnown(who)
+		// rate limits before anything else is done for the login; a refused
+		// login never wakes a server
+		if reason := p.Guard.AllowLogin(t.ServerID, client.Addr(), known); reason != "" {
+			p.log.Debug("login refused", "reason", reason, "server", t.ServerID)
+			conn.Write(LoginDisconnect(RefusalMessage(reason)))
+			return
+		}
+		v := p.Guard.CheckPlayer(t.ServerID, who, client.Addr(), known)
+		if v.NeedWhitelist && !p.Guard.Whitelisted(ctx, t, who, bedrock) {
+			v.Refused = RefusedUnknown
+		}
+		if v.Refused != "" {
+			// Debug: under a flood this would be a line per bot
+			p.log.Debug("login refused", "reason", v.Refused, "server", t.ServerID, "player", who.Name)
+			conn.Write(LoginDisconnect(RefusalMessage(v.Refused)))
+			return
+		}
+	}
+
+	if login && loginStart == nil {
+		if reason := p.Guard.AllowLogin(t.ServerID, client.Addr(), false); reason != "" {
+			conn.Write(LoginDisconnect(RefusalMessage(reason)))
+			return
+		}
+	}
+
 	switch {
 	case t.State == StateRunning:
-		p.forward(conn, br, hs, t, client, bedrock, nil)
+		p.forward(conn, br, hs, t, client, bedrock, loginStart)
 	case !login:
 		p.answerStatus(conn, br, hs, statusMOTD(t), 0, 0)
 	case !t.Installed:
@@ -394,7 +453,7 @@ func (p *Proxy) serveConn(ctx context.Context, conn net.Conn, br *bufio.Reader, 
 	case !t.Sleep && t.State != StateStarting:
 		conn.Write(LoginDisconnect(t.Name + " is offline."))
 	default:
-		p.wake(ctx, conn, br, hs, t, client, bedrock)
+		p.wake(ctx, conn, br, hs, t, client, bedrock, loginStart, who)
 	}
 }
 
@@ -502,6 +561,9 @@ func (p *Proxy) forward(conn net.Conn, br *bufio.Reader, hs Handshake, t Target,
 			p.OnPlayer(t.ServerID, who.Name, true)
 			defer p.OnPlayer(t.ServerID, who.Name, false)
 		}
+		if who.Name != "" {
+			defer p.watchSession(t.ServerID, who)()
+		}
 	}
 	done := make(chan struct{}, 2)
 	go func() { io.Copy(backend, conn); closeWrite(backend); done <- struct{}{} }()
@@ -602,20 +664,13 @@ func (p *Proxy) startServer(ctx context.Context, t Target) <-chan error {
 	return out
 }
 
-func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool) {
+func (p *Proxy) wake(ctx context.Context, conn net.Conn, br *bufio.Reader, hs Handshake, t Target, client netip.AddrPort, bedrock bool, loginStart []byte, who LoginStart) {
 	mode := WakeModeFor(t.WakeMode, bedrock)
 	if mode == "limbo" && (p.Limbo == nil || hs.Protocol < MinTransferProtocol || (p.LimboSupports != nil && !p.LimboSupports(hs.Protocol))) {
 		// no Transfer packet before 1.20.5; unknown packet ids for releases newer than the limbo's table
 		mode = "hold"
 	}
-	// Login Start names the player; it is passed on to the limbo or the server
-	pkt, err := ReadPacket(br, MaxLoginStart)
-	if err != nil || pkt.ID != 0x00 {
-		return
-	}
-	loginStart := Frame(pkt.ID, pkt.Data)
-	who, _ := ParseLoginStart(hs.Protocol, pkt.Data)
-
+	// loginStart (read by serveConn) is passed on to the limbo or the server
 	var check WakeCheck
 	if t.Access != nil {
 		actx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -733,6 +788,38 @@ func LimboUnsupported(software string) bool {
 
 // MinTransferProtocol is 1.20.5, the first version with the Transfer packet.
 const MinTransferProtocol = 766
+
+// watchSession records the player as known once the connection has lasted
+// knownAfter, and counts a session that ends within shortSession as
+// suspicious. Call the returned func when the connection ends.
+func (p *Proxy) watchSession(serverID string, who LoginStart) func() {
+	start := p.now()
+	timer := time.AfterFunc(p.knownAfter, func() {
+		if p.Guard.Seen != nil {
+			p.Guard.Seen(serverID, who)
+		}
+	})
+	return func() {
+		timer.Stop()
+		if p.now().Sub(start) < shortSession {
+			p.Guard.Suspicious()
+		}
+	}
+}
+
+// guardLoop lets the bot protection switch off by itself when it is quiet.
+func (p *Proxy) guardLoop(ctx context.Context) {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			p.Guard.Tick()
+		}
+	}
+}
 
 // ---- idle stop ----
 

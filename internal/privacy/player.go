@@ -146,6 +146,7 @@ func (s *Service) Resolve(ctx context.Context, servers []*store.Server, q string
 	}
 	// two rounds: a UUID leads to names, a name to UUIDs
 	for range 2 {
+		s.resolveKnown(ctx, &id, addName, addUUID)
 		for _, v := range servers {
 			rt, err := s.runtime(v)
 			if err != nil {
@@ -349,8 +350,13 @@ func (s *Service) Export(ctx context.Context, servers []*store.Server, id Identi
 		"  files/      files named after the player's UUID (player data, statistics, advancements, plugin data)\n"+
 		"  lists.json  the player's entries in whitelist.json, ops.json, banned-players.json and usercache.json\n"+
 		"  logs.txt    every line of the server's log files that mentions the player\n\n"+
+		"known_players.json (at the top): when the panel's proxy saw the player join each server\n"+
+		"(its bot protection lets known players in while the network is under attack).\n\n"+
 		"Not included: backups, block data in the worlds (signs, books, pets) and plugin databases.\n",
 		strings.Join(id.Names, ", "), strings.Join(id.UUIDs, ", "), s.now().UTC().Format(time.RFC3339))
+	if err := s.exportKnown(ctx, zw, servers, id); err != nil {
+		return err
+	}
 	for _, v := range servers {
 		dir := folderName(v)
 		rep := s.inspect(ctx, v, id)

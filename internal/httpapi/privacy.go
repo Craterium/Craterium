@@ -190,6 +190,13 @@ func (s *Server) erasePlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res := s.privacy.Erase(ctx, servers, id, in.EraseOptions)
+	// the proxy's record of the player (bot protection), on every server
+	known, err := s.privacy.EraseKnown(ctx, id)
+	knownErr := ""
+	if err != nil {
+		s.log.Warn("erasing known players", "err", err)
+		knownErr = "The proxy's record of the player could not be erased. Try again."
+	}
 	done := 0
 	for _, x := range res {
 		if x.Skipped == "" && x.Error == "" {
@@ -197,7 +204,7 @@ func (s *Server) erasePlayer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.store.Audit(ctx, userFrom(r).ID, "privacy.erase", "", fmt.Sprintf("%d of %d servers", done, len(res)))
-	writeJSON(w, http.StatusOK, map[string]any{"player": id, "servers": res})
+	writeJSON(w, http.StatusOK, map[string]any{"player": id, "servers": res, "known_players": known, "known_players_error": knownErr})
 }
 
 // ---- the signed-in user's own data ----

@@ -47,6 +47,8 @@ const (
 	SecurityNewLocation       = "security.new_location"
 	PlayerJoined              = "player.joined"
 	PlayerLeft                = "player.left"
+	ProxyUnderAttack          = "proxy.under_attack"
+	ProxyAttackOver           = "proxy.attack_over"
 	Test                      = "test"
 
 	// LoginFailed is raw input: the notifier counts these and publishes

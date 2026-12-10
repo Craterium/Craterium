@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Craterium/Craterium/internal/config"
 	"github.com/Craterium/Craterium/internal/gameproxy"
@@ -48,6 +49,10 @@ func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *ht
 	}
 	srv.SetProxy(src, p.Players)
 	srv.SetOnlinePlayers(p.Online)
+	if err := setupGuard(ctx, st, p.Guard, bus, log); err != nil {
+		return 0, err
+	}
+	srv.SetProtection(p.Guard)
 
 	pl, err := listenProxy(ctx, cfg, st, p, log)
 	if err != nil {
@@ -66,6 +71,51 @@ func startProxy(ctx context.Context, cfg config.Config, st *store.Store, srv *ht
 		}
 	}()
 	return gl.Addr().(*net.TCPAddr).Port, nil
+}
+
+// setupGuard wires the bot protection: known players from the store, the
+// saved settings, a mode an admin left on, and an event plus an audit entry
+// for every automatic switch.
+func setupGuard(ctx context.Context, st *store.Store, g *gameproxy.Guard, bus *notify.Bus, log *slog.Logger) error {
+	known, err := panelsrc.NewKnownPlayers(ctx, st, log.With("component", "proxy"))
+	if err != nil {
+		return fmt.Errorf("proxy: known players: %w", err)
+	}
+	g.Known, g.Seen = known.Known, known.Seen
+	cfg, err := panelsrc.LoadProtection(ctx, st)
+	if err != nil {
+		return err
+	}
+	if err := g.SetConfig(cfg); err != nil {
+		return err
+	}
+	if s, ok := panelsrc.LoadProtectionState(ctx, st); ok {
+		g.RestoreState(s)
+	}
+	g.OnChange = func(s gameproxy.ProtectionState) {
+		typ := notify.ProxyAttackOver
+		if s.On {
+			typ = notify.ProxyUnderAttack
+		}
+		bus.Publish(notify.Event{Type: typ, Message: s.Reason})
+		if !s.Auto {
+			return // switched by hand: the API audits it with the user
+		}
+		go func() {
+			actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			state := "off"
+			if s.On {
+				state = "on"
+			}
+			st.Audit(actx, "", "proxy.protection", "", "automatically "+state+": "+s.Reason)
+			if err := panelsrc.SaveProtectionState(actx, st, s); err != nil {
+				log.Warn("proxy: saving the protection state failed", "err", err)
+			}
+		}()
+		log.Warn("minecraft proxy: under attack mode switched", "on", s.On, "reason", s.Reason)
+	}
+	return nil
 }
 
 // banKey is the secret that keys IP hashes of "ban this player's IP" bans.

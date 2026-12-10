@@ -354,6 +354,8 @@ func (s *Service) message(ctx context.Context, ev notify.Event, count int) (Mess
 		m.Link = "/nodes/" + m.NodeID
 	case ev.Type == notify.UpdateAvailable || ev.Type == notify.GeyserFailed:
 		m.Link = "/settings"
+	case ev.Type == notify.ProxyUnderAttack || ev.Type == notify.ProxyAttackOver:
+		m.Link = "/network"
 	}
 	m.Instance = "Craterium"
 	if s.Instance != nil {

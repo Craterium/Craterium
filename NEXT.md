@@ -63,6 +63,18 @@ Tested: Go tests (archive round trip, traversal and symlink rejection, retention
 - The S3 secret is stored in plain text in the database, like TOTP secrets.
 - ~~Notifications on failed backups or schedules~~ done with notifications (2026-12-04).
 
+## Bot protection in the proxy: done 2026-12-10
+
+Decisions in docs/decisions.md ("Bot protection in the proxy"). Tested with Go tests (limiter math, automatic switching, known-player matching, names per address, whitelist path, API roles, metrics, privacy retention/export/erase) and fake clients against the real proxy (a flood from 150 addresses is refused and trips the mode, a known player still gets in, a restart burst of 50 passes, a refused login does not wake a sleeping server), plus a flood against the built binary from loopback and the Network card in a browser.
+
+**Still open here:**
+
+- **No real client yet:** check that the disconnect texts show in a 1.21/26.x client, and that a known Bedrock player (through Geyser) is recognised on a second join.
+- Existing installs start with **no known players**: until players have joined once after the update, "under attack" mode lets in only whitelisted players and operators. Seeding from `usercache.json` was not built (it holds everyone the server ever saw, bots included).
+- The existing **16 connections per address** cap (from the security review) still applies to loopback, so a tunnel with more than 16 players connecting at the same moment drops the rest silently; the new login limits skip loopback, that cap does not.
+- The settings sit in a dialog on the Network page; `ProtectionSettings.svelte` is self-contained and can be dropped into Settings (`<ProtectionSettings servers={...} />`) once that page's rework is merged.
+- Counters for the last hour are in memory; a panel restart clears them (the Prometheus totals too).
+
 ## In progress: built-in proxy (started 2026-11-24)
 
 Decisions are in docs/decisions.md ("Networking"). Done and pushed:

@@ -281,3 +281,74 @@ func TestRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestKnownPlayers(t *testing.T) {
+	s, rt, servers, _ := setup(t)
+	ctx := context.Background()
+	node, err := s.st.EnsureLocalNode(ctx, "local", []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &store.Server{NodeID: node.ID, Name: "Survival", Runtime: "native", Software: "paper", Kind: "server", MCVersion: "1.21.11", MemoryMB: 1024, Port: 30001}
+	if err := s.st.CreateServer(ctx, v, ""); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(rt.dir, v.ID), 0o755)
+	now := time.Now()
+	const bedrockUUID = "00000000-0000-0000-0009-01f4e1e5a1b2"
+	for _, p := range []store.KnownPlayer{
+		{ServerID: v.ID, Name: "Steve", UUID: steveUUID, LastSeen: now},
+		{ServerID: v.ID, Name: "Alex", UUID: alexUUID, LastSeen: now.Add(-200 * 24 * time.Hour)},
+		{ServerID: v.ID, Name: "Builder", UUID: bedrockUUID, Bedrock: true, LastSeen: now},             // Geyser sends no prefix
+		{ServerID: v.ID, Name: "Builder", UUID: "77777777-7777-4777-8777-777777777777", LastSeen: now}, // a Java player of that name
+	} {
+		if err := s.st.SeeKnownPlayer(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// retention: 180 days after the last join by default
+	res, err := s.Purge(ctx)
+	if err != nil || res.KnownPlayers != 1 {
+		t.Fatalf("purge: %+v %v", res, err)
+	}
+
+	// the Bedrock player ".Builder": their row goes, the Java "Builder" stays,
+	// and the Java player's UUID does not join the identity
+	id, err := s.Resolve(ctx, servers, ".Builder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range id.UUIDs {
+		if u == "77777777-7777-4777-8777-777777777777" {
+			t.Fatalf("the Java player joined the identity: %+v", id)
+		}
+	}
+	if n, err := s.EraseKnown(ctx, id); err != nil || n != 1 {
+		t.Fatalf("erase bedrock: %d %v", n, err)
+	}
+	// Steve by UUID alone: the row links to the name, and goes
+	id, _ = s.Resolve(ctx, servers, steveUUID)
+	var buf bytes.Buffer
+	if err := s.Export(ctx, []*store.Server{{ID: v.ID, Name: "Survival", NodeID: node.ID}}, id, &buf); err != nil {
+		t.Fatal(err)
+	}
+	zr, _ := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	found := false
+	for _, f := range zr.File {
+		if f.Name == "known_players.json" {
+			rc, _ := f.Open()
+			b, _ := io.ReadAll(rc)
+			found = strings.Contains(string(b), steveUUID) && !strings.Contains(string(b), "Builder")
+		}
+	}
+	if !found {
+		t.Fatal("export has no known_players.json with Steve")
+	}
+	if n, err := s.EraseKnown(ctx, id); err != nil || n != 1 {
+		t.Fatalf("erase steve: %d %v", n, err)
+	}
+	rows, _ := s.st.KnownPlayers(ctx)
+	if len(rows) != 1 || rows[0].UUID != "77777777-7777-4777-8777-777777777777" {
+		t.Fatalf("left: %+v", rows)
+	}
+}
