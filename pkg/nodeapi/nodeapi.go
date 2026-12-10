@@ -26,6 +26,15 @@
 //	backup.list      nothing             → BackupList (every archive in the backups folder, for the
 //	                                       orphan cleanup; agents before it answer unknown_call)
 //	server.probe     Probe               → serverrt.TickStats (agents before it answer unknown_call)
+//	backup.index     BackupIndex         → backupfs.IndexInfo (builds the archive's index if it has none;
+//	                                       may read the whole archive once)
+//	backup.browse    BackupBrowse        → backupfs.BrowseResult (a folder, a search, one entry or a
+//	                                       restore plan, from the index; CodeNoIndex without one)
+//	backup.restorepaths BackupRestorePaths → backupfs.RestorePathsResult (single files and folders back
+//	                                       into the server folder, in place or below Into)
+//	                                       The three backup.index/browse/restorepaths calls and the
+//	                                       stream kinds backup.read and backup.zip exist in agents
+//	                                       that announce FeatureBackupBrowse.
 //
 // Backups of a server are stored on its node (<data>/backups/<id>, see
 // pkg/backupfs). S3 settings travel with each call that needs them; the agent
@@ -40,7 +49,8 @@
 //	                                     from serverrt.Manager.SampleUsage)
 //	progress         Progress            how far a long call of the panel is
 //	                                     (backup.archive, backup.s3upload,
-//	                                     backup.replace, files.op addons.fetch),
+//	                                     backup.replace, backup.index,
+//	                                     backup.restorepaths, files.op addons.fetch),
 //	                                     at most every
 //	                                     250 ms per call; agents before it send
 //	                                     none and the panel shows the step only
@@ -80,6 +90,10 @@ const (
 	CallBackupRemove  = "backup.remove"
 	CallBackupReplace = "backup.replace"
 	CallBackupList    = "backup.list"
+
+	CallBackupIndex        = "backup.index"
+	CallBackupBrowse       = "backup.browse"
+	CallBackupRestorePaths = "backup.restorepaths"
 )
 
 // Notifications.
@@ -101,6 +115,13 @@ const (
 	CodeNoAnswer         = "no_answer"
 	// CodeBackupMissing: the archive is not on the node (backupfs.ErrMissing).
 	CodeBackupMissing = "backup_missing"
+	// CodeNoIndex: the backup has no index yet (backupfs.ErrNoIndex); the
+	// panel asks for backup.index first.
+	CodeNoIndex = "backup_no_index"
+	// CodeNotInBackup: a path is not in the backup (backupfs.ErrNotInBackup).
+	CodeNotInBackup = "backup_not_in"
+	// CodeTooLarge: a file is too large for a preview (backupfs.ErrTooLarge).
+	CodeTooLarge = "too_large"
 )
 
 type Restore struct {
@@ -218,6 +239,14 @@ const (
 	// may not be read (sftpd.Options.NoRead). Only agents that announce
 	// FeatureSFTP know this kind; older ones fail the call.
 	StreamSFTP = "sftp"
+	// StreamBackupRead: the agent sends one file (Paths[0]) of the backup
+	// Source, at most Size bytes, and closes. StreamBackupZip: the agent
+	// sends the selected Paths of the backup Source as a zip and closes.
+	// Both fail the call before the stream opens when a path is not in the
+	// backup or the backup has no index. Only agents that announce
+	// FeatureBackupBrowse know them.
+	StreamBackupRead = "backup.read"
+	StreamBackupZip  = "backup.zip"
 )
 
 // Features an agent announces in protocol.AgentHello.Features, for calls and
@@ -225,6 +254,9 @@ const (
 const (
 	FeatureSFTP        = "sftp"         // stream kind StreamSFTP
 	FeatureBackupStore = "backup.store" // stream kind StreamBackupStore
+	// FeatureBackupBrowse: backup.index, backup.browse, backup.restorepaths
+	// and the stream kinds StreamBackupRead and StreamBackupZip.
+	FeatureBackupBrowse = "backup.browse"
 )
 
 type StreamOpen struct {
@@ -233,9 +265,12 @@ type StreamOpen struct {
 	Server string   `json:"server"`
 	Path   string   `json:"path,omitempty"`  // upload; backup.download, backup.store: the archive's file name
 	Paths  []string `json:"paths,omitempty"` // download; sftp: files that may not be read
-	// backup.store: the archive's size and hex SHA-256
+	// backup.store: the archive's size and hex SHA-256; backup.read: the
+	// largest file that may be sent
 	Size   int64  `json:"size,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
+	// Source is the backup of backup.read and backup.zip.
+	Source *backupfs.Source `json:"source,omitempty"`
 }
 
 // Progress is how far a long call is. Task is the call's type; ID tells calls of one task on one server apart
@@ -328,6 +363,26 @@ type BackupReplaced struct {
 // BackupList answers backup.list: backupfs.Disk.BackupList on the node.
 type BackupList struct {
 	Files []backupfs.ArchiveFile `json:"files"`
+}
+
+// BackupIndex makes sure a backup has an index (backupfs.Disk.BackupIndex).
+type BackupIndex struct {
+	Server string          `json:"server"`
+	Source backupfs.Source `json:"source"`
+}
+
+// BackupBrowse lists a backup's contents from its index.
+type BackupBrowse struct {
+	Server string `json:"server"`
+	backupfs.BrowseRequest
+}
+
+// BackupRestorePaths restores single files and folders of a backup. With
+// Stopped set the agent holds the server and refuses unless it is stopped,
+// like backup.replace.
+type BackupRestorePaths struct {
+	Server string `json:"server"`
+	backupfs.RestorePathsRequest
 }
 
 // AgentUpdate asks the agent to check for (CheckOnly) or install its newest

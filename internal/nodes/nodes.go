@@ -105,6 +105,15 @@ func (l Local) BackupReplace(ctx context.Context, id string, src backupfs.Source
 	return l.Disk.BackupReplace(ctx, id, src)
 }
 
+// BackupRestorePaths refuses to replace paths of a server that must be
+// stopped (a world) unless it is. The panel holds the server first.
+func (l Local) BackupRestorePaths(ctx context.Context, id string, req backupfs.RestorePathsRequest) (backupfs.RestorePathsResult, error) {
+	if req.Stopped && !l.Manager.Stopped(id) {
+		return backupfs.RestorePathsResult{}, errors.New("the server must be stopped before a world is restored in place")
+	}
+	return l.Disk.BackupRestorePaths(ctx, id, req)
+}
+
 // FreeSpace is the space left on the disk of the panel's data dir (servers
 // and backups).
 func (l Local) FreeSpace(context.Context) (int64, error) {

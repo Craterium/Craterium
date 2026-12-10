@@ -98,6 +98,8 @@ type Service struct {
 	mu    sync.Mutex
 	locks map[string]chan struct{}
 	ops   map[string]*Operation
+	// backups whose file list a node is reading (paths.go)
+	indexJobs map[string]*indexJob
 
 	// waits, shorter in tests
 	saveTimeout   time.Duration // for "Saved the game" after save-all flush
@@ -708,6 +710,7 @@ func (s *Service) remove(ctx context.Context, b *store.Backup) error {
 			_ = s.st.SetBackupLocation(ctx, b.ID, "", b.RemoteKey)
 			return Refusal("could not delete the copy in S3: " + err.Error())
 		}
+		s.dropIndex(ctx, b)
 	}
 	if err := s.st.DeleteBackup(ctx, b.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
