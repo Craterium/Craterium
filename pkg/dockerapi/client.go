@@ -534,6 +534,29 @@ type ContainerSummary struct {
 	Names  []string
 	State  string // created, running, exited, ...
 	Labels map[string]string
+	Ports  []struct {
+		PrivatePort int
+		PublicPort  int    // 0: not published
+		Type        string // tcp, udp
+	}
+	HostConfig struct {
+		NetworkMode string
+	}
+}
+
+// Name is the container's name without Docker's leading slash.
+func (c ContainerSummary) Name() string {
+	if len(c.Names) == 0 {
+		return c.ID[:min(12, len(c.ID))]
+	}
+	return strings.TrimPrefix(c.Names[0], "/")
+}
+
+// ListRunning lists every running container.
+func (c *Client) ListRunning(ctx context.Context) ([]ContainerSummary, error) {
+	var out []ContainerSummary
+	err := c.do(ctx, http.MethodGet, "/containers/json", nil, nil, &out)
+	return out, err
 }
 
 // ListByLabel lists every container (running or not) that has label, given

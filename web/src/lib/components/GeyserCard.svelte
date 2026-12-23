@@ -2,7 +2,7 @@
   // Settings, Bedrock (Geyser): the panel's one Geyser for Bedrock players. Admins only.
   import { onMount } from 'svelte';
   import { get, post, put, message } from '#lib/api.ts';
-  import { firewallPorts, mediaPort, runtimeLabel, statusState, type GeyserStatus, type GeyserTransport } from '#lib/bedrock.ts';
+  import { firewallPorts, mediaPort, runtimeLabel, statusState, type GeyserPlugin, type GeyserStatus, type GeyserTransport } from '#lib/bedrock.ts';
   import Icon from '#lib/components/Icon.svelte';
   import Status from '#lib/components/Status.svelte';
   import ProgressBar from '#lib/components/ProgressBar.svelte';
@@ -21,6 +21,7 @@
   let motd = $state('');
   let memory = $state(1024);
 
+  let plugins = $state<GeyserPlugin[]>([]);
   let showLog = $state(false);
   let log = $state<string[]>([]);
   let logEl = $state<HTMLPreElement | null>(null);
@@ -47,6 +48,15 @@
     if (showLog) loadLog();
   }
 
+  // servers with a Geyser of their own; asks every server's node, so not polled
+  async function loadPlugins() {
+    try {
+      plugins = await get<GeyserPlugin[]>('/settings/geyser/plugins');
+    } catch {
+      plugins = []; // only a hint
+    }
+  }
+
   async function loadLog() {
     try {
       const r = await get<{ lines: string[] }>('/settings/geyser/log');
@@ -65,6 +75,7 @@
       st = await f();
       if (what === 'save') {
         fill(st);
+        loadPlugins();
         saved = true;
         setTimeout(() => (saved = false), 2000);
       }
@@ -103,6 +114,8 @@
         return 'Stopping';
       case 'crashed':
         return 'Crashed';
+      case 'blocked':
+        return 'Port in use';
       default:
         return st.enabled ? 'Not running' : 'Off';
     }
@@ -112,6 +125,7 @@
   const downloading = $derived(busy === 'update' || st?.state === 'downloading');
   onMount(() => {
     load(true);
+    loadPlugins();
   });
   // re-armed when a download starts or ends
   $effect(() => {
@@ -133,112 +147,148 @@
 </script>
 
 <form class="card" onsubmit={save}>
-  <header class="row"><Icon name="phone" size={36} duotone /><h2>Bedrock (Geyser)</h2></header>
+  <header class="top">
+    <div class="row"><Icon name="phone" size={36} duotone /><h2>Bedrock (Geyser)</h2></div>
+    {#if st}<Status state={shown} label={stateLabel} />{/if}
+  </header>
   <p class="small muted">
-    One Geyser on this host lets Bedrock players (phones, tablets, consoles, Windows) join your servers. They type the same hostname as Java players;
-    servers take them once "Bedrock players" is on in the server's settings.
+    One Geyser on this host lets Bedrock players (phones, tablets, consoles, Windows) join your servers with the same hostname as Java players. Turn on "Bedrock
+    players" in the settings of each server that should take them.
   </p>
 
   {#if unavailable}
     <p class="note small"><Icon name="info" /> {unavailable}</p>
   {:else if st}
-    <div class="facts">
-      <div>
-        <span class="small muted">State</span>
-        <Status state={shown} label={stateLabel} />
-      </div>
-      <div>
-        <span class="small muted">Geyser</span>
-        <strong class="mono">{st.version || 'not downloaded'}</strong>
-      </div>
-      <div>
-        <span class="small muted">Newest</span>
-        <strong class="mono">{st.latest || '–'}</strong>
-      </div>
-      {#if st.runtime}
-        <div>
-          <span class="small muted">Runs as</span>
-          <strong>{runtimeLabel(st.runtime)}</strong>
+    {#if st.conflicts?.length}
+      <div class="problem" role="alert">
+        <strong><Icon name="alert" size={24} /> Geyser cannot start: its port is taken</strong>
+        {#each st.conflicts as c (c.port + c.protocol)}
+          <div>
+            <p>{c.text}</p>
+            {#if c.fix}<p class="muted">{c.fix}</p>{/if}
+          </div>
+        {/each}
+        <p class="small muted">The panel looks again every 15 seconds and starts Geyser once the port is free.</p>
+        <div class="row">
+          {#each [...new Map(st.conflicts.filter((c) => c.holder.server_id).map((c) => [c.holder.server_id, c])).values()] as c (c.holder.server_id)}
+            <a class="btn btn--secondary" href="/servers/{c.holder.server_id}"><Icon name="server" /> Open {c.server_name}</a>
+          {/each}
+          {#if st.suggested_port}
+            <button type="button" class="btn btn--ghost" onclick={() => ((port = st!.suggested_port!), (webrtc = 0))}>Fill in free port {st.suggested_port}</button>
+          {/if}
         </div>
-      {/if}
-    </div>
-    {#if st.error}<p class="error"><Icon name="alert" size={24} /> {st.error}</p>{/if}
-    {#if st.next_restart}<p class="small muted">Restarting at {new Date(st.next_restart).toLocaleTimeString()} (attempt {st.restarts}).</p>{/if}
+      </div>
+    {:else if st.error}
+      <p class="error"><Icon name="alert" size={24} /> {st.error}</p>
+      {#if st.next_restart}<p class="small muted">Trying again at {new Date(st.next_restart).toLocaleTimeString()} (attempt {st.restarts}).</p>{/if}
+    {/if}
     {#if st.proxy_off}<p class="note small"><Icon name="info" /> The built-in proxy is off (<code>proxy.enabled = false</code>). Geyser connects through it.</p>{/if}
+
+    {#if plugins.length && enabled}
+      <div class="warn">
+        <strong><Icon name="alert" /> Geyser is also installed on {plugins.length === 1 ? 'a server' : `${plugins.length} servers`}</strong>
+        <p class="small muted">This Geyser already covers all servers, so remove these and restart the server. Keep Floodgate: Bedrock players need it.</p>
+        <ul>
+          {#each plugins as p (p.server_id)}
+            <li>
+              <a href="/servers/{p.server_id}">{p.server_name}</a>
+              <span class="mono small">{p.file}</span>
+              <span class="small" class:muted={!p.conflict}>port {p.port}{p.conflict ? ', same as here' : ''}</span>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
 
     <label class="toggle">
       <input type="checkbox" role="switch" bind:checked={enabled} />
       <span>
         <strong>Run Geyser</strong>
-        <span class="hint block">Downloads Geyser from GeyserMC (checksum verified) and keeps it running; it is restarted if it crashes.</span>
+        <span class="hint block">Downloaded from GeyserMC (checksum verified), kept running and restarted if it crashes.</span>
       </span>
     </label>
 
     <fieldset disabled={!enabled}>
-      <div class="grid2">
-        <label class="field">
-          <span>Bedrock port</span>
-          <input type="number" bind:value={port} min="1" max="65535" required />
-          <span class="hint">What players enter as the port. 19132 is the default every client fills in.</span>
-        </label>
-        <label class="field">
-          <span>RAM</span>
-          <div class="row"><input type="number" bind:value={memory} min="256" max="16384" step="128" required class="num" /><span class="muted">MB</span></div>
-          <span class="hint">About 1 GB is plenty for a few dozen players.</span>
-        </label>
-      </div>
-      <div class="field">
-        <span>Connections</span>
-        <div class="seg narrow" role="radiogroup" aria-label="Connections">
-          <button type="button" role="radio" aria-checked={transport === 'both'} class:on={transport === 'both'} onclick={() => (transport = 'both')}>NetherNet + RakNet</button>
-          <button type="button" role="radio" aria-checked={transport === 'nethernet'} class:on={transport === 'nethernet'} onclick={() => (transport = 'nethernet')}>NetherNet only</button>
-        </div>
-        <span class="hint">
-          NetherNet is how current Bedrock clients connect; RakNet keeps older clients and tools working. Both use the Bedrock port; NetherNet also needs its own UDP port.
-        </span>
-      </div>
       <label class="field">
-        <span>NetherNet port (UDP)</span>
-        <input type="number" bind:value={webrtc} min="0" max="65535" class="num" />
-        <span class="hint">0 = automatic ({autoMedia}).</span>
+        <span>Bedrock port</span>
+        <input type="number" bind:value={port} min="1" max="65535" required class="num" />
+        <span class="hint">19132 is filled in on every Bedrock client. With another port, players have to type it.</span>
       </label>
       <label class="field">
         <span>Server list text</span>
         <textarea bind:value={motd} rows="2" maxlength="160" placeholder="The panel's name"></textarea>
-        <span class="hint">Shown in the Bedrock server list, two lines at most. &amp;a-style color codes work. The player count is the sum over servers with Bedrock players.</span>
+        <span class="hint">Two lines at most; &amp;a-style color codes work. The player count is the sum over servers with Bedrock players.</span>
       </label>
+      <details>
+        <summary>Advanced: connections, NetherNet port, RAM</summary>
+        <div class="adv">
+          <div class="field">
+            <span>Connections</span>
+            <div class="seg narrow" role="radiogroup" aria-label="Connections">
+              <button type="button" role="radio" aria-checked={transport === 'both'} class:on={transport === 'both'} onclick={() => (transport = 'both')}>NetherNet + RakNet</button>
+              <button type="button" role="radio" aria-checked={transport === 'nethernet'} class:on={transport === 'nethernet'} onclick={() => (transport = 'nethernet')}>NetherNet only</button>
+            </div>
+            <span class="hint">NetherNet is how current Bedrock clients connect; RakNet keeps older clients and tools working.</span>
+          </div>
+          <div class="grid2">
+            <label class="field">
+              <span>NetherNet port (UDP)</span>
+              <input type="number" bind:value={webrtc} min="0" max="65535" />
+              <span class="hint">0 = automatic ({autoMedia}).</span>
+            </label>
+            <label class="field">
+              <span>RAM (MB)</span>
+              <input type="number" bind:value={memory} min="256" max="16384" step="128" required />
+              <span class="hint">1024 is plenty for a few dozen players.</span>
+            </label>
+          </div>
+        </div>
+      </details>
     </fieldset>
-
-    <div class="how">
-      <p class="small"><Icon name="firewall" /> Open <strong class="mono">{ports}</strong> in the firewall of this host.</p>
-      <p class="small">
-        <Icon name="console" /> Consoles (Xbox, PlayStation, Switch) cannot add servers: use a BedrockConnect DNS, then enter the server's hostname and port
-        <strong class="mono">{port}</strong>.
-        <a href="/api/v1/bedrock/bedrockconnect.json" download>BedrockConnect server list</a>
-      </p>
-    </div>
 
     {#if error}<p class="error"><Icon name="alert" size={24} /> {error}</p>{/if}
     <div class="row">
       <button class="btn btn--primary" disabled={!!busy || !dirty}>Save</button>
-      {#if st.update_available && st.latest}
-        <button type="button" class="btn btn--secondary" disabled={!!busy} onclick={update}><Icon name="download" /> Update to {st.latest}</button>
-      {/if}
       {#if st.enabled}
-        <button type="button" class="btn btn--ghost" disabled={!!busy} onclick={restart}><Icon name="restart" /> Restart</button>
+        <button type="button" class="btn btn--ghost" disabled={!!busy} onclick={restart}><Icon name="restart" /> {st.state === 'running' ? 'Restart' : 'Try now'}</button>
       {/if}
       <button type="button" class="btn btn--ghost" onclick={() => ((showLog = !showLog), showLog && loadLog())}>
         <Icon name="logs" /> {showLog ? 'Hide log' : 'Log'}
       </button>
-      {#if busy === 'update' && !st.progress}<Status state="starting" label="Downloading and verifying" />{/if}
       {#if busy === 'save'}<Status state="starting" label="Saving" />{/if}
       {#if saved}<Status state="running" label="Saved" />{/if}
     </div>
-    {#if downloading}
-      <div class="dl"><ProgressBar progress={st.progress} label={st.progress?.label ?? 'Downloading Geyser'} /></div>
-    {/if}
     {#if showLog}
       <pre class="log" bind:this={logEl}>{log.length ? log.join('\n') : 'Nothing logged yet.'}</pre>
+    {/if}
+
+    {#if enabled}
+      <div class="how">
+        <strong>So players can join</strong>
+        <p class="small"><Icon name="firewall" /> <span>Open <strong class="mono">{ports}</strong> in the firewall of this host.</span></p>
+        <p class="small">
+          <Icon name="console" />
+          <span>
+            Consoles (Xbox, PlayStation, Switch) cannot add servers: use a BedrockConnect DNS, then enter the server's hostname and port
+            <strong class="mono">{port}</strong>. <a href="/api/v1/bedrock/bedrockconnect.json" download>BedrockConnect server list</a>
+          </span>
+        </p>
+      </div>
+    {/if}
+
+    <div class="version">
+      <span class="small muted">
+        {st.version ? `Geyser ${st.version}` : 'Geyser is not downloaded yet'}{st.version && !st.update_available && st.latest ? ', up to date' : ''}{st.runtime
+          ? `. Runs as: ${runtimeLabel(st.runtime)}.`
+          : ''}
+      </span>
+      {#if st.update_available && st.latest}
+        <button type="button" class="btn btn--secondary" disabled={!!busy} onclick={update}><Icon name="download" /> Update to {st.latest}</button>
+      {/if}
+      {#if busy === 'update' && !st.progress}<Status state="starting" label="Downloading and verifying" />{/if}
+    </div>
+    {#if downloading}
+      <div class="dl"><ProgressBar progress={st.progress} label={st.progress?.label ?? 'Downloading Geyser'} /></div>
     {/if}
   {:else if error}
     <p class="error"><Icon name="alert" size={24} /> {error}</p>
@@ -248,15 +298,68 @@
 </form>
 
 <style>
-  .facts {
+  .top {
     display: flex;
-    gap: 32px;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--crt-space-3);
     flex-wrap: wrap;
   }
-  .facts div {
+  .problem,
+  .warn {
+    display: grid;
+    gap: var(--crt-space-3);
+    padding: var(--crt-space-4);
+    border: 2px solid var(--crt-status-error);
+    border-radius: var(--crt-radius-md);
+    background: color-mix(in srgb, var(--crt-status-error) 12%, transparent);
+    overflow-wrap: anywhere;
+  }
+  .warn {
+    gap: var(--crt-space-2);
+    border-color: var(--crt-status-warning);
+    background: color-mix(in srgb, var(--crt-status-warning) 12%, transparent);
+  }
+  .problem p,
+  .warn p {
+    margin: 0;
+  }
+  .problem > strong,
+  .warn > strong {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    align-items: center;
+    gap: var(--crt-space-2);
+  }
+  .warn ul {
+    display: grid;
+    gap: var(--crt-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .warn li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--crt-space-3);
+  }
+  summary {
+    min-height: 44px;
+    display: list-item;
+    align-content: center;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .adv {
+    display: grid;
+    gap: var(--crt-space-4);
+    padding-top: var(--crt-space-2);
+  }
+  .version {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--crt-space-3);
   }
   .mono {
     font-family: var(--crt-font-mono);
@@ -267,7 +370,7 @@
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   }
   .num {
-    max-width: 120px;
+    max-width: 160px;
   }
   .narrow {
     justify-self: start;
@@ -292,7 +395,13 @@
     border-radius: var(--crt-radius-md);
   }
   .how p {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--crt-space-2);
     margin: 0;
+  }
+  .how p :global(.icon) {
+    flex: none;
   }
   .log {
     margin: 0;

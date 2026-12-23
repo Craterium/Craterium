@@ -100,6 +100,9 @@ type Manager struct {
 	docker     *dockerapi.Client // nil: no Docker runtime on this node
 	dockerHost DockerHost        // see DetectDockerHost
 
+	reserved func(port int, proto string) string // see SetReservedPorts
+	forwards sync.Map                            // "8100/tcp" → id of the server it is forwarded to
+
 	usageMu   sync.Mutex
 	usagePrev map[string]cpuMark // see SampleUsage
 

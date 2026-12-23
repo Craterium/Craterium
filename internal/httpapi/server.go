@@ -435,6 +435,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/settings/geyser/update", s.updateGeyser)
 				r.Post("/settings/geyser/restart", s.restartGeyser)
 				r.Get("/settings/geyser/log", s.geyserLog)
+				r.Get("/settings/geyser/plugins", s.geyserPlugins)
 				r.Put("/servers/{id}/bedrock", s.putServerBedrock)
 				r.Delete("/servers/{id}/backups/{backup}", s.deleteBackup)
 

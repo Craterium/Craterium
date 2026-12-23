@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Craterium/Craterium/internal/gameproxy"
+	"github.com/Craterium/Craterium/internal/geyser"
 	"github.com/Craterium/Craterium/internal/players"
 	"github.com/Craterium/Craterium/internal/store"
 	"github.com/Craterium/Craterium/pkg/fileops"
@@ -88,6 +90,15 @@ func (s *Server) getNotices(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.playersError(w, r, err)
 		return
+	}
+	if set, err := geyser.LoadSettings(ctx, s.store); err == nil && set.Enabled && s.geyser != nil {
+		if p := s.geyserPluginOf(ctx, v, set); p != nil {
+			text := fmt.Sprintf("Geyser is installed on this server (%s, port %d), but the panel already runs one Geyser for all servers. Remove it and restart; Floodgate stays.", p.File, p.Port)
+			if p.Conflict {
+				text = fmt.Sprintf("Geyser is installed on this server (%s) and wants port %d, which the panel's own Geyser uses. Only one of them can have it: remove this one and restart; Floodgate stays.", p.File, p.Port)
+			}
+			n = append(n, players.Notice{ID: "geyser-plugin", Level: "warning", Text: text})
+		}
 	}
 	writeJSON(w, http.StatusOK, n)
 }

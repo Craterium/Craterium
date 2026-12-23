@@ -75,6 +75,7 @@ func (m *Manager) watchPorts(s *Server, i *instance, container string, done <-ch
 		learned: m.loadLearned(s.ID)}
 	defer w.closeAll()
 	start := time.Now()
+	w.started = start
 	t := time.NewTimer(portScanFirst)
 	defer t.Stop()
 	for {
@@ -105,6 +106,8 @@ type portWatch struct {
 	told      map[string]bool      // console notes already given
 	published map[string]bool      // ports Docker publishes for the container
 	learned   []learnedPort        // see learn
+	started   time.Time
+	pruned    bool // see forget
 	saved     time.Time
 	failures  int
 }
@@ -153,6 +156,7 @@ func (w *portWatch) scan(done <-chan struct{}) bool {
 	}
 	w.failures = 0
 	defer w.saveLearned()
+	defer w.forget()
 
 	want := map[string]Listener{}
 	for _, l := range ls {
@@ -160,6 +164,13 @@ func (w *portWatch) scan(done <-chan struct{}) bool {
 			continue
 		}
 		k := portKey(l.Port, l.Protocol)
+		if what := w.m.reservedFor(l.Port, l.Protocol); what != "" && !w.published[k] {
+			if !w.told["reserved "+k] {
+				w.told["reserved "+k] = true
+				w.i.note("\x1b[33mPort %d/%s\x1b[0m, which a plugin opened, is not reachable from outside: the panel keeps it for %s. Pick another port in the plugin's config, or remove the plugin.", l.Port, strings.ToUpper(l.Protocol), what)
+			}
+			continue
+		}
 		if !l.Loopback {
 			w.learn(l)
 		}
@@ -183,6 +194,7 @@ func (w *portWatch) scan(done <-chan struct{}) bool {
 		}
 		if w.gone[k]++; w.gone[k] >= portGoneScans {
 			c.Close()
+			w.m.forwards.Delete(k)
 			delete(w.open, k)
 			delete(w.gone, k)
 			w.m.log.Info("plugin port closed", "server", w.s.Name, "port", k)
@@ -220,6 +232,7 @@ func (w *portWatch) scan(done <-chan struct{}) bool {
 			continue
 		}
 		w.open[k] = c
+		w.m.forwards.Store(k, w.s.ID)
 		w.m.log.Info("plugin port open", "server", w.s.Name, "port", k, "target", target)
 		if !w.told["open "+k] {
 			w.told["open "+k] = true
@@ -244,6 +257,7 @@ func (w *portWatch) failed(err error) bool {
 func (w *portWatch) closeAll() {
 	for k, c := range w.open {
 		c.Close()
+		w.m.forwards.Delete(k)
 		delete(w.open, k)
 	}
 }
@@ -512,6 +526,27 @@ func (w *portWatch) learn(l Listener) {
 	w.saved = time.Time{} // a new one: save now
 }
 
+// forget drops remembered ports nothing opened in this run, once the plugins
+// had time to start: their plugin was removed or uses another port now.
+// Otherwise Docker would keep publishing them, and hold them on the host, at
+// every start for learnedFor.
+func (w *portWatch) forget() {
+	if w.pruned || time.Since(w.started) < portScanFast {
+		return
+	}
+	w.pruned = true
+	n := len(w.learned)
+	w.learned = slices.DeleteFunc(w.learned, func(p learnedPort) bool { return p.Seen.Before(w.started) })
+	if len(w.learned) == n {
+		return
+	}
+	if len(w.learned) == 0 {
+		_ = os.Remove(w.m.learnedPath(w.s.ID))
+		return
+	}
+	w.saved = time.Time{}
+}
+
 // saveLearned writes the learned ports, at most every ten minutes unless one
 // is new.
 func (w *portWatch) saveLearned() {
@@ -533,6 +568,9 @@ func (m *Manager) learnedToPublish(s *Server) []Port {
 		}
 		if !hostPortFree(p.Port, p.Protocol) {
 			continue // another server or program has it; the forwarder will say so
+		}
+		if m.reservedFor(p.Port, p.Protocol) != "" {
+			continue // the panel's Geyser is about to open it
 		}
 		out = append(out, Port{Port: p.Port, Protocol: p.Protocol, Name: "plugin"})
 	}

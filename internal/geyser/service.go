@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,7 +92,8 @@ func ChooseRuntime(javas []protocol.JavaRuntime, docker bool, h serverrt.DockerH
 type Status struct {
 	Settings
 	// State: disabled, stopped, starting, running, stopping, crashed, plus
-	// downloading while the jar is fetched.
+	// downloading while the jar is fetched and blocked while something else
+	// holds one of its ports.
 	State     string     `json:"state"`
 	Error     string     `json:"error,omitempty"`
 	Runtime   string     `json:"runtime,omitempty"` // native, docker:host, docker:container:<id>
@@ -107,6 +109,10 @@ type Status struct {
 	ProxyOff    bool       `json:"proxy_off,omitempty"`
 	// Progress of the jar download while State is downloading.
 	Progress *progress.Progress `json:"progress,omitempty"`
+	// Conflicts are the ports something else holds (State is blocked then),
+	// and SuggestedPort a Bedrock port that is free.
+	Conflicts     []Conflict `json:"conflicts,omitempty"`
+	SuggestedPort int        `json:"suggested_port,omitempty"`
 }
 
 // Service keeps Geyser in the state the settings ask for.
@@ -138,6 +144,11 @@ type Service struct {
 	selfStop   string
 	logErr     string
 	startTimer *time.Timer
+
+	conflicts []Conflict // why the last start was not tried
+
+	// Holder finds what holds a busy port on this host (nil: not looked up).
+	Holder func(ctx context.Context, port int, proto string) serverrt.PortHolder
 
 	// Notify gets geyser.failed when Geyser ends without being asked (nil: none).
 	Notify *notify.Bus
@@ -312,6 +323,10 @@ func (s *Service) onLine(line string) {
 	if i := strings.Index(l, "ERROR] "); i >= 0 {
 		s.logErr = strings.TrimSpace(l[i+len("ERROR] "):])
 	}
+	// a port it could not open: Geyser logs this, and its JVM stays up
+	if strings.Contains(l, startFailed) && s.want && !s.stopping && s.selfStop == "" {
+		s.giveUpLocked("Geyser could not open its port" + strings.TrimSuffix(l[strings.Index(l, startFailed)+len(startFailed):], "!"))
+	}
 	if strings.Contains(l, "Shutting down Geyser") && s.want && !s.stopping && s.selfStop == "" {
 		why := "Geyser shut itself down"
 		if s.logErr != "" {
@@ -320,6 +335,10 @@ func (s *Service) onLine(line string) {
 		s.giveUpLocked(why)
 	}
 }
+
+// startFailed is what Geyser logs when it cannot bind its Bedrock port; the
+// address follows.
+const startFailed = "Failed to start Geyser"
 
 // armStartTimer gives the current start startTimeout to print "Done".
 // Called with s.mu held.
@@ -414,6 +433,7 @@ func (s *Service) reconcile(ctx context.Context) {
 	st, _ := s.rt.Status(ID)
 	running := st == serverrt.StateRunning || st == serverrt.StateStarting
 	if !want {
+		s.setConflicts(nil)
 		if running {
 			s.stop()
 		}
@@ -454,6 +474,11 @@ func (s *Service) reconcile(ctx context.Context) {
 	}
 	s.stopping = false
 	s.mu.Unlock()
+	if c := s.CheckPorts(ctx, set, nil); len(c) > 0 {
+		s.blocked(c)
+		return
+	}
+	s.setConflicts(nil)
 	if err := s.st.SetSettings(ctx, map[string]string{settingApplied: fp}); err != nil {
 		s.setErr(err)
 		return
@@ -616,6 +641,14 @@ func (s *Service) Update(ctx context.Context) (Build, error) {
 	return b, nil
 }
 
+// Apply makes new settings count now, also while a retry is waiting.
+func (s *Service) Apply() {
+	s.mu.Lock()
+	s.failures, s.nextStart = 0, time.Time{}
+	s.mu.Unlock()
+	s.Kick()
+}
+
 // Restart stops a running Geyser and starts it again.
 func (s *Service) Restart(ctx context.Context) {
 	s.opMu.Lock()
@@ -691,7 +724,13 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		out.NextRestart = &t
 	}
 	docker, h := s.docker, s.dockerHost
+	if len(s.conflicts) > 0 && set.Enabled && st != serverrt.StateRunning && st != serverrt.StateStarting && s.busy == "" {
+		out.State, out.Conflicts = StateBlocked, slices.Clone(s.conflicts)
+	}
 	s.mu.Unlock()
+	if len(out.Conflicts) > 0 {
+		out.SuggestedPort = suggestPort(set)
+	}
 	if run, err := ChooseRuntime(s.javas, docker, h); err == nil {
 		out.Runtime = run.String()
 	} else if out.Error == "" && set.Enabled {
@@ -727,4 +766,10 @@ func (s *Service) Log(n int) []string {
 func (s *Service) Running() bool {
 	st, _ := s.rt.Status(ID)
 	return st == serverrt.StateRunning
+}
+
+// Active reports whether Geyser runs or starts, so holds its own ports.
+func (s *Service) Active() bool {
+	st, _ := s.rt.Status(ID)
+	return st == serverrt.StateRunning || st == serverrt.StateStarting
 }

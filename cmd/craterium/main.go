@@ -195,6 +195,9 @@ func run() error {
 			}
 			return "Craterium"
 		})
+		// Geyser's ports stay free of plugin ports, and a busy one gets a name
+		rt.SetReservedPorts(gs.Reserves)
+		gs.Holder = rt.PortHolder
 		if hello.Docker.Available {
 			dc := dockerapi.New(dockerapi.SocketPath(cfg.LocalNode.DockerSocket))
 			dctx, cancel := context.WithTimeout(ctx, 30*time.Second)

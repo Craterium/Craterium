@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -253,6 +255,12 @@ const fakeJava = `#!/bin/sh
 echo "args: $*"
 test -f config.yml && test -f key.pem || { echo "missing config or key"; exit 3; }
 if [ -f hang ]; then while read -r line; do :; done; exit 0; fi
+if [ -f busy ]; then
+  # what real Geyser 2.12 does when its port is taken: it logs it and stays up
+  printf '[12:00:00 \033[31mERROR\033[m] Failed to start Geyser on 0.0.0.0:19660\n'
+  while read -r line; do :; done
+  exit 0
+fi
 if [ -f giveup ]; then
   # what real Geyser does when it cannot reach Microsoft at startup: it says
   # it shuts down, but the JVM keeps running
@@ -391,6 +399,33 @@ func TestServiceRunsAndRestarts(t *testing.T) {
 	svc.timer.Reset(0)
 	svc.mu.Unlock()
 	waitState("running")
+
+	// Geyser cannot open its port: ended at once, not after startTimeout
+	os.WriteFile(filepath.Join(svc.Dir(), "busy"), nil, 0o644)
+	svc.Restart(ctx)
+	waitError("could not open its port on 0.0.0.0:19660")
+	os.Remove(filepath.Join(svc.Dir(), "busy"))
+
+	// something else has the port: Geyser is not started, the holder is
+	// named, and it starts once the port is free
+	svc.rt.WaitStopped(ID, 5*time.Second)
+	pc, err := net.ListenPacket("udp", ":19660")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Holder = func(_ context.Context, port int, proto string) serverrt.PortHolder {
+		return serverrt.PortHolder{Kind: serverrt.HolderContainer, Name: fmt.Sprint("other-", port, proto)}
+	}
+	svc.Restart(ctx)
+	s = waitState(StateBlocked)
+	if len(s.Conflicts) != 1 || !strings.Contains(s.Conflicts[0].Text, "UDP port 19660 is in use by the Docker container other-19660udp") || s.SuggestedPort == 0 {
+		t.Fatalf("blocked: %+v", s)
+	}
+	pc.Close()
+	svc.Apply()
+	if s = waitState("running"); len(s.Conflicts) != 0 {
+		t.Fatalf("conflicts left: %+v", s.Conflicts)
+	}
 
 	// a start that never prints Done is ended after startTimeout
 	old := startTimeout

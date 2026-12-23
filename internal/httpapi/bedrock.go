@@ -228,8 +228,12 @@ func (s *Server) latestFloodgate(ctx context.Context) (geyser.Build, error) {
 // readSmallFile reads a file of at most 4 KB from a server's folder (also on
 // remote nodes). The key is binary, so the text read operation cannot be used.
 func readSmallFile(ctx context.Context, rt nodes.Runtime, id, path string) ([]byte, error) {
+	return readFileUpTo(ctx, rt, id, path, 4096)
+}
+
+func readFileUpTo(ctx context.Context, rt nodes.Runtime, id, path string, max int) ([]byte, error) {
 	var buf limitedBuffer
-	buf.max = 4096
+	buf.max = max
 	if err := rt.Download(ctx, id, []string{path}, &buf); err != nil {
 		return nil, err
 	}
@@ -463,7 +467,7 @@ func (s *Server) putGeyser(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Enabled && (in.Port != cur.Port || in.MediaPort() != cur.MediaPort() || !cur.Enabled) {
 		// a port another program holds would only show in Geyser's log
-		if msg := portsBusy(in, cur.Enabled && s.geyser.Running(), cur); msg != "" {
+		if msg := s.geyserPortsBusy(r.Context(), in, cur); msg != "" {
 			problem(w, http.StatusConflict, msg)
 			return
 		}
@@ -474,45 +478,39 @@ func (s *Server) putGeyser(w http.ResponseWriter, r *http.Request) {
 	}
 	detail := fmt.Sprintf("enabled=%t port=%d transport=%s webrtc_port=%d memory_mb=%d", in.Enabled, in.Port, in.Transport, in.MediaPort(), in.MemoryMB)
 	s.store.Audit(r.Context(), userFrom(r).ID, "geyser.settings", "geyser", detail)
-	s.geyser.Kick()
+	s.geyser.Apply()
 	s.geyserStatus(w, r)
 }
 
-// portsBusy checks that the Bedrock ports are free on this host (TCP and UDP
-// for the Bedrock port, UDP for NetherNet's media port). Ports the running
-// Geyser holds itself are skipped.
-func portsBusy(set geyser.Settings, running bool, cur geyser.Settings) string {
-	mine := map[string]bool{}
-	if running {
-		mine[fmt.Sprint("tcp", cur.Port)], mine[fmt.Sprint("udp", cur.Port)], mine[fmt.Sprint("udp", cur.MediaPort())] = true, true, true
+// geyserPortsBusy says which of the Bedrock ports something else has, or "".
+// cur are the settings Geyser runs with now: the ports it holds itself do not
+// count. A server's extra ports count also while it is stopped.
+func (s *Server) geyserPortsBusy(ctx context.Context, set, cur geyser.Settings) string {
+	list, err := s.store.Servers(ctx)
+	if err != nil {
+		return "Could not check the servers' ports: " + err.Error()
 	}
-	check := func(network string, port int) string {
-		if mine[fmt.Sprint(network, port)] {
-			return ""
+	for _, v := range list {
+		if !s.nodes.IsLocal(v.NodeID) {
+			continue
 		}
-		addr := fmt.Sprintf(":%d", port)
-		if network == "tcp" {
-			ln, err := net.Listen("tcp", addr)
-			if err != nil {
-				return fmt.Sprintf("TCP port %d is in use on this host.", port)
+		for _, p := range set.Ports() {
+			if v.Port == p.Port && p.Protocol == "tcp" {
+				return fmt.Sprintf("Port %d is the game port of %s.", p.Port, v.Name)
 			}
-			ln.Close()
-			return ""
+			for _, x := range v.ExtraPorts {
+				if x.Port == p.Port && x.Protocol == p.Protocol {
+					return fmt.Sprintf("Port %d/%s is an extra port of %s. Remove it there (Settings, Extra ports) and restart that server, or pick another Bedrock port.", p.Port, p.Protocol, v.Name)
+				}
+			}
 		}
-		pc, err := net.ListenPacket("udp", addr)
-		if err != nil {
-			return fmt.Sprintf("UDP port %d is in use on this host.", port)
-		}
-		pc.Close()
-		return ""
 	}
-	for _, c := range []struct {
-		n string
-		p int
-	}{{"tcp", set.Port}, {"udp", set.Port}, {"udp", set.MediaPort()}} {
-		if msg := check(c.n, c.p); msg != "" {
-			return msg
-		}
+	var mine *geyser.Settings
+	if cur.Enabled && s.geyser.Active() {
+		mine = &cur
+	}
+	if c := s.geyser.CheckPorts(ctx, set, mine); len(c) > 0 {
+		return c[0].Text + " " + c[0].Fix
 	}
 	return ""
 }

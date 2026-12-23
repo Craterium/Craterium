@@ -16,7 +16,26 @@ export interface GeyserSettings {
   memory_mb: number;
 }
 
-export type GeyserState = 'disabled' | 'stopped' | 'starting' | 'running' | 'stopping' | 'crashed' | 'downloading' | 'unknown';
+export type GeyserState = 'disabled' | 'stopped' | 'starting' | 'running' | 'stopping' | 'crashed' | 'downloading' | 'blocked' | 'unknown';
+
+/** A port Geyser needs that something else on the host has. */
+export interface GeyserConflict {
+  port: number;
+  protocol: 'tcp' | 'udp';
+  holder: { kind: 'server' | 'container' | 'process' | 'unknown'; server_id?: string; name?: string; pid?: number; idle?: boolean };
+  server_name?: string;
+  text: string;
+  fix?: string;
+}
+
+/** A server with its own Geyser plugin or mod (GET /settings/geyser/plugins). */
+export interface GeyserPlugin {
+  server_id: string;
+  server_name: string;
+  file: string;
+  port: number;
+  conflict: boolean;
+}
 
 export interface GeyserStatus extends GeyserSettings {
   state: GeyserState;
@@ -34,6 +53,9 @@ export interface GeyserStatus extends GeyserSettings {
   proxy_off?: boolean;
   /** the jar download while state is downloading */
   progress?: Progress | null;
+  /** set while state is blocked */
+  conflicts?: GeyserConflict[];
+  suggested_port?: number;
 }
 
 export interface BedrockInfo {
@@ -116,6 +138,7 @@ export function statusState(s: GeyserState): 'running' | 'starting' | 'stopped' 
     case 'stopping':
       return 'starting';
     case 'crashed':
+    case 'blocked':
       return 'error';
     default:
       return 'stopped';

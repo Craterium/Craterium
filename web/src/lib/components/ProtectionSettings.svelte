@@ -195,13 +195,28 @@
     align-items: center;
     gap: var(--crt-space-3);
   }
+  /* selects are 100% wide by default, which would squeeze the name */
+  .plain select {
+    flex: 0 1 240px;
+    width: auto;
+    min-width: 0;
+  }
   .plain .name {
-    flex: 1;
+    flex: 1 1 0;
     min-width: 0;
     overflow-wrap: anywhere;
     font-weight: 600;
   }
   @media (max-width: 560px) {
+    .plain li {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--crt-space-1);
+    }
+    .plain select,
+    .plain .name {
+      flex: none;
+    }
     .grid3 {
       grid-template-columns: minmax(0, 1fr);
     }
