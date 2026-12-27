@@ -17,13 +17,13 @@
     "test": "node --experimental-strip-types --no-warnings --test scripts/*.test.ts"
   },
   "devDependencies": {
-    "@sveltejs/adapter-static": "4.0.1",
-    "@sveltejs/kit": "3.2.0",
-    "@sveltejs/vite-plugin-svelte": "7.3.1",
-    "svelte": "5.57.3",
-    "svelte-check": "4.7.8",
+    "@sveltejs/adapter-static": "4.0.2",
+    "@sveltejs/kit": "3.7.0",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2",
     "typescript": "6.0.3",
-    "vite": "8.3.8"
+    "vite": "8.4.6"
   },
   "engines": {
     "node": ">=22.12.0"
@@ -31,7 +31,7 @@
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "monaco-editor": "0.57.0",
+    "monaco-editor": "0.58.0",
     "uplot": "1.6.32"
   }
 }
