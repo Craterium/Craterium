@@ -142,7 +142,14 @@ func TestOIDCKeyRotation(t *testing.T) {
 	// unknown kid and must fetch again
 	p.Rotate()
 	p.DropOldKeys()
-	if _, err := signIn(t, o, c); err != nil {
+	// go-oidc answers from the fetch of the first sign-in until its goroutine
+	// has cleaned up, so right after it the old keys can come back once
+	_, err := signIn(t, o, c)
+	for i := 0; err != nil && i < 20; i++ {
+		time.Sleep(10 * time.Millisecond)
+		_, err = signIn(t, o, c)
+	}
+	if err != nil {
 		t.Fatalf("after rotation: %v", err)
 	}
 }
