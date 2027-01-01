@@ -148,7 +148,9 @@ func (s *Service) restore(ctx context.Context, n Node, srv *store.Server, b *sto
 func (s *Service) startAgain(ctx context.Context, n Node, id string) {
 	srv, err := s.st.Server(ctx, id)
 	if err == nil {
-		err = n.Start(srv.Spec())
+		spec := srv.Spec()
+		spec.IgnoreMemory = true // it ran before the restore
+		err = n.Start(spec)
 	}
 	if err != nil {
 		n.Note(id, "\x1b[31mCould not start the server again:\x1b[0m %v", err)

@@ -37,7 +37,7 @@ func (m *Manager) pidPath(id string) string { return filepath.Join(m.meta(id), "
 func (m *Manager) logPath(id string) string { return filepath.Join(m.meta(id), "console.log") }
 
 // Start launches an installed server.
-func (m *Manager) Start(s *Server) error {
+func (m *Manager) Start(s *Server) (err error) {
 	if s.InstallState != InstallInstalled {
 		return errors.New("the server is not installed yet")
 	}
@@ -56,6 +56,16 @@ func (m *Manager) Start(s *Server) error {
 		return ErrBusy
 	}
 	i.mu.Unlock()
+
+	release, err := m.claimMemory(s)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
 
 	docker := s.Runtime == "docker"
 	args, err := javaArgs(s, docker)
@@ -476,9 +486,11 @@ func (m *Manager) Restart(s *Server) error {
 		if err := m.Stop(s.ID); err != nil {
 			return err
 		}
+		again := *s
+		again.IgnoreMemory = true // it ran until now: a restart must not leave it down
 		go func() {
 			if m.wait(s.ID, stopTimeout+5*time.Second) {
-				if err := m.Start(s); err != nil {
+				if err := m.Start(&again); err != nil {
 					m.inst(s.ID).note("\x1b[31mRestart failed:\x1b[0m %v", err)
 				}
 			}

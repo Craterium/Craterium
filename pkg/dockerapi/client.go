@@ -209,6 +209,7 @@ type HostConfig struct {
 	MemorySwap     int64                    `json:",omitempty"`
 	NanoCPUs       int64                    `json:"NanoCpus,omitempty"`
 	PidsLimit      int64                    `json:",omitempty"`
+	OomScoreAdj    int                      `json:",omitempty"`
 	ReadonlyRootfs bool                     `json:",omitempty"`
 	Tmpfs          map[string]string        `json:",omitempty"`
 	CapDrop        []string                 `json:",omitempty"`

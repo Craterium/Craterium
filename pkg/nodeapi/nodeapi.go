@@ -109,6 +109,7 @@ const (
 	CodeRunning    = "running"
 	CodeNotRunning = "not_running"
 	CodeBusy       = "busy"
+	CodeMemory     = "memory" // too little free RAM for a start
 	// Probe failures (serverrt.ErrProbeUnsupported, ErrProbeBusy, ErrNoAnswer).
 	CodeProbeUnsupported = "probe_unsupported"
 	CodeProbeBusy        = "probe_busy"

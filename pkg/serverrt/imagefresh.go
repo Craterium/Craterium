@@ -28,6 +28,9 @@ const (
 	DefaultImageMaxAge = 7 * 24 * time.Hour
 	imageRetry         = 6 * time.Hour
 	imagePullTimeout   = 15 * time.Minute
+	// imageRefreshDelay keeps the download and unpacking of an image away
+	// from the start that asked for it: together they strain a small host.
+	imageRefreshDelay = 5 * time.Minute
 	imagesFile         = "images.json"
 )
 
@@ -149,6 +152,11 @@ func (m *Manager) refreshImage(ref string, note func(format string, a ...any)) {
 			delete(m.images.inflight, ref)
 			m.images.mu.Unlock()
 		}()
+		time.Sleep(m.imageDelay)
+		if m.memoryLow() {
+			m.log.Info("image refresh skipped: little free RAM", "image", ref)
+			return // the next start asks again
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), imagePullTimeout)
 		defer cancel()
 		newer := false

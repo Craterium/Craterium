@@ -88,6 +88,9 @@ type LocalNode struct {
 	// background when Craterium pulled it longer ago than this (the start
 	// itself uses the local copy). 0 = never.
 	ImageRefreshDays int `toml:"image_refresh_days"`
+	// MemoryReserveMB: a start is refused unless all the RAM the server may
+	// use plus this much is free. -1 = never refuse.
+	MemoryReserveMB int `toml:"memory_reserve_mb"`
 }
 
 type Server struct {
@@ -161,7 +164,7 @@ func Defaults() Config {
 		Server:       Server{Addr: ":8420"},
 		Data:         Data{Dir: "data"},
 		Auth:         Auth{SessionTTL: Duration{14 * 24 * time.Hour}},
-		LocalNode:    LocalNode{Enabled: true, Name: "local", KeepServersRunning: true, ImageRefreshDays: 7},
+		LocalNode:    LocalNode{Enabled: true, Name: "local", KeepServersRunning: true, ImageRefreshDays: 7, MemoryReserveMB: 512},
 		CrateriumAPI: CrateriumAPI{URL: DefaultCrateriumAPI},
 		Proxy:        Proxy{Enabled: true, Addr: ":25565"},
 		SFTP:         SFTP{Enabled: true, Addr: ":2022"},
@@ -258,6 +261,9 @@ func (c *Config) Validate() error {
 	}
 	if c.LocalNode.ImageRefreshDays < 0 || c.LocalNode.ImageRefreshDays > 3650 {
 		errs = append(errs, errors.New("local_node.image_refresh_days must be 0 (never) to 3650"))
+	}
+	if c.LocalNode.MemoryReserveMB < -1 || c.LocalNode.MemoryReserveMB > 1<<20 {
+		errs = append(errs, errors.New("local_node.memory_reserve_mb must be -1 (off) to 1048576"))
 	}
 	if c.LocalNode.Enabled && (c.LocalNode.Name == "" || len(c.LocalNode.Name) > 48) {
 		errs = append(errs, errors.New("local_node.name must be 1 to 48 characters"))

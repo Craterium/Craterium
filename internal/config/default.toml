@@ -59,6 +59,11 @@ docker_data_dir = ""
 # Java patches); the start itself never waits for the registry. 0 = never.
 image_refresh_days = 7
 
+# A server is only started when all the RAM it may use (its heap plus about a
+# quarter) and this much on top, in MB, are free. Otherwise the machine could run
+# out of memory and freeze. In the panel a start can be forced. -1 = no check.
+memory_reserve_mb = 512
+
 [craterium_api]
 # Where server software (Paper, Fabric, ...) comes from. The public instance by default;
 # point it at your own Craterium API if you run one. Can be changed in the panel.

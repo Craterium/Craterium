@@ -89,3 +89,12 @@ func FreeSpace(path string) (free, total uint64, err error) {
 	}
 	return total - used, total, nil
 }
+
+// FreeMemory is the RAM programs can still get without swapping, in bytes.
+func FreeMemory() (uint64, error) {
+	used, total, err := memory()
+	if err != nil {
+		return 0, err
+	}
+	return total - min(used, total), nil
+}

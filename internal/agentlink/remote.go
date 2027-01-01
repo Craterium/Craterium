@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -289,6 +290,8 @@ func (r *Remote) call(typ string, params any) error {
 			return serverrt.ErrNotRunning
 		case nodeapi.CodeBusy:
 			return serverrt.ErrBusy
+		case nodeapi.CodeMemory:
+			return fmt.Errorf("%w%s", serverrt.ErrMemory, strings.TrimPrefix(re.Message, serverrt.ErrMemory.Error()))
 		}
 	}
 	return err

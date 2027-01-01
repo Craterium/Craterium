@@ -813,8 +813,15 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 		// WarnSeconds: warn players in game this long before a restart or
 		// stop (0 = now); see countdown.go.
 		WarnSeconds int `json:"warn_seconds"`
+		// IgnoreMemory starts it although the machine is short of RAM, after
+		// an answer with code "low_memory". Needs the resources right.
+		IgnoreMemory bool `json:"ignore_memory"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.IgnoreMemory && !s.can(r, v, store.RightResources) {
+		problem(w, http.StatusForbidden, "Starting a server without enough free RAM needs the Resources right.")
 		return
 	}
 	if msg := checkWarn(in.Action, in.WarnSeconds); msg != "" {
@@ -840,7 +847,9 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch in.Action {
 	case "start":
-		err = rt.Start(v.Spec())
+		spec := v.Spec()
+		spec.IgnoreMemory = in.IgnoreMemory
+		err = rt.Start(spec)
 	case "stop":
 		// Stop on a crashed server waiting for its automatic restart keeps it down
 		if st, _ := rt.Status(v.ID); (st == serverrt.StateCrashed || st == serverrt.StateStopped) && s.crash.Cancel(v.ID, u.Username) {
@@ -850,7 +859,9 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 		}
 		err = rt.Stop(v.ID)
 	case "restart":
-		err = rt.Restart(v.Spec())
+		spec := v.Spec()
+		spec.IgnoreMemory = in.IgnoreMemory
+		err = rt.Restart(spec)
 	case "kill":
 		// a kill ends a countdown too: there is nothing left to warn about
 		if s.cd.Cancel(v.ID, actorName(u)) {
@@ -861,6 +872,10 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnprocessableEntity, "Action must be start, stop, restart or kill.")
 		return
 	}
+	if errors.Is(err, serverrt.ErrMemory) {
+		problemCode(w, http.StatusConflict, "low_memory", capitalize(err.Error())+".")
+		return
+	}
 	if err != nil {
 		problem(w, http.StatusConflict, capitalize(err.Error())+".")
 		return
@@ -868,7 +883,11 @@ func (s *Server) powerServer(w http.ResponseWriter, r *http.Request) {
 	if in.Action == "start" || in.Action == "restart" {
 		s.crash.Reset(v.ID) // a start by a user: the crash count starts over
 	}
-	s.store.Audit(r.Context(), u.ID, "server."+in.Action, v.ID, "")
+	detail := ""
+	if in.IgnoreMemory {
+		detail = "despite low RAM"
+	}
+	s.store.Audit(r.Context(), u.ID, "server."+in.Action, v.ID, detail)
 	sv := s.viewServerFor(r, v, s.nodeNames(r.Context()))
 	sv.Notice = out.notice
 	writeJSON(w, http.StatusOK, sv)

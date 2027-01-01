@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { post, message, type Server } from '#lib/api.ts';
+  import { ApiError, post, message, type Server } from '#lib/api.ts';
   import { has } from '#lib/access.ts';
   import { isUp } from '#lib/servers.ts';
   import { WARN_CHOICES, canWarn, clockLeft, confirmLabel, defaultWarn, leftNow, loadWarn, saveWarn, warnLabel } from '#lib/countdown.ts';
@@ -62,14 +62,25 @@
     if (action) await act(action, counting ? 0 : warn);
   }
 
-  async function act(action: string, warnSeconds: number) {
+  // refused because the machine is short of RAM: say so, and let those who may
+  // change a server's RAM start it anyway
+  let lowMemory = $state('');
+  let lowOpen = $state(false);
+
+  async function act(action: string, warnSeconds: number, ignoreMemory = false) {
     busy = true;
     try {
-      const s = await post<Server>(`/servers/${server.id}/power`, warnSeconds > 0 ? { action, warn_seconds: warnSeconds } : { action });
+      const body: Record<string, unknown> = { action };
+      if (warnSeconds > 0) body.warn_seconds = warnSeconds;
+      if (ignoreMemory) body.ignore_memory = true;
+      const s = await post<Server>(`/servers/${server.id}/power`, body);
       onchange?.(s);
       if (s.notice) onnotice?.(s.notice);
     } catch (e) {
-      onerror?.(message(e));
+      if (e instanceof ApiError && e.code === 'low_memory') {
+        lowMemory = e.message;
+        lowOpen = true;
+      } else onerror?.(message(e));
     } finally {
       busy = false;
     }
@@ -138,6 +149,23 @@
       <Icon name={ask === 'stop' ? 'stop' : 'restart'} />
       {confirmLabel(ask ?? 'restart', counting ? 0 : warn)}
     </button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={lowOpen} title={`Not enough free RAM for ${server.name}`} icon="alert">
+  <div class="stack">
+    <p>{lowMemory}</p>
+    {#if has(server, 'resources')}
+      <p class="muted small">
+        If you start it anyway and it fills its RAM, the whole machine can freeze, with everything else that runs on it.
+      </p>
+    {/if}
+  </div>
+  {#snippet actions()}
+    {#if has(server, 'resources')}
+      <button type="button" class="btn btn--danger" disabled={busy} onclick={() => ((lowOpen = false), act('start', 0, true))}>Start anyway</button>
+    {/if}
+    <button type="button" class="btn btn--primary" onclick={() => (lowOpen = false)}>Leave it stopped</button>
   {/snippet}
 </Modal>
 

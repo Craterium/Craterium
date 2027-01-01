@@ -40,6 +40,10 @@ var errNoDocker = errors.New("Docker is not available on this node")
 // while ago; the start does not ask the registry again (see imagefresh.go).
 var errPullFailedRecently = errors.New("not available locally, and pulling it failed recently")
 
+// oomScoreAdj: when the host runs out of RAM the kernel ends a game server
+// before the system's own services, the panel or a database.
+const oomScoreAdj = 500
+
 func containerName(id string) string { return "craterium-" + id }
 
 func (m *Manager) dockerClient() (*dockerapi.Client, DockerHost) {
@@ -172,6 +176,7 @@ func (m *Manager) containerConfig(s *Server, image string, ownImg bool, user str
 		HostConfig: dockerapi.HostConfig{
 			Binds:         []string{m.hostDir(s.ID) + ":/data"},
 			PidsLimit:     pidsLimit,
+			OomScoreAdj:   oomScoreAdj,
 			SecurityOpt:   []string{"no-new-privileges:true"},
 			Init:          &initProc,
 			LogConfig:     &dockerapi.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "20m", "max-file": "2"}},

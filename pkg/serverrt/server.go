@@ -34,6 +34,10 @@ type Server struct {
 	// JVMArgs go after -Xmx: a flag preset and an admin's extra flags (see
 	// jvmflags.go). With -XX:+AlwaysPreTouch the heap starts at full size.
 	JVMArgs []string `json:"jvm_args,omitempty"`
+	// IgnoreMemory starts it although the machine has too little free RAM (see
+	// memguard.go): a person confirmed it, or it ran until a moment ago. Never
+	// stored.
+	IgnoreMemory bool `json:"ignore_memory,omitempty"`
 	// AllowUnverified is set for one install: an admin confirmed downloading
 	// a server jar the Craterium API publishes no sha256 for. Never stored.
 	AllowUnverified bool `json:"allow_unverified,omitempty"`

@@ -86,6 +86,8 @@ func newImageManager(t *testing.T) (*Manager, *fakeRegistry, *time.Time, *sync.W
 
 	m := New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil, nil)
 	m.SetDocker(dockerapi.New(sock), DockerHost{})
+	m.imageDelay = 0
+	m.memFree = func() (uint64, error) { return 8 << 30, nil }
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
 	m.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }

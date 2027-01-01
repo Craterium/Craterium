@@ -197,6 +197,7 @@ func run() error {
 		})
 		// Geyser's ports stay free of plugin ports, and a busy one gets a name
 		rt.SetReservedPorts(gs.Reserves)
+		rt.SetMemoryReserve(cfg.LocalNode.MemoryReserveMB)
 		gs.Holder = rt.PortHolder
 		if hello.Docker.Available {
 			dc := dockerapi.New(dockerapi.SocketPath(cfg.LocalNode.DockerSocket))

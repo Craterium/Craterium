@@ -81,6 +81,7 @@ func tool[In any](read, destructive bool, name, title, desc string, h func(conte
 		mcp.AddTool(srv, &mcp.Tool{Name: name, Title: title, Description: desc, Annotations: ann},
 			func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 				out, err := h(ctx, c, in)
+				c.logCall(name, in, err)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -94,6 +95,28 @@ func tool[In any](read, destructive bool, name, title, desc string, h func(conte
 type mcpCaller struct {
 	s *Server
 	r *http.Request // the MCP request: its token authenticates every call
+}
+
+// logCall writes which tool was used, by whom and on which server, so the log
+// tells what an assistant did. Arguments stay out: they can hold secrets.
+func (c *mcpCaller) logCall(tool string, in any, err error) {
+	var target struct {
+		ServerID string `json:"server_id"`
+	}
+	if b, e := json.Marshal(in); e == nil {
+		_ = json.Unmarshal(b, &target)
+	}
+	attrs := []any{"tool", tool}
+	if u := userFrom(c.r); u != nil {
+		attrs = append(attrs, "user", u.Username)
+	}
+	if target.ServerID != "" {
+		attrs = append(attrs, "server", target.ServerID)
+	}
+	if err != nil {
+		attrs = append(attrs, "err", err)
+	}
+	c.s.log.Info("mcp tool", attrs...)
 }
 
 // apiError is a refused API call; its message is the API's own.
@@ -369,7 +392,7 @@ var mcpTools = []mcpTool{
 		}),
 
 	tool(false, false, "start_server", "Start server",
-		"Starts a stopped server. Needs the power right.", power("start")),
+		"Starts a stopped server. Refused when the machine has too little free RAM for it. Needs the power right.", power("start")),
 	tool(false, true, "stop_server", "Stop server",
 		"Stops a running server: players are disconnected. Needs the power right.", power("stop")),
 	tool(false, true, "restart_server", "Restart server",

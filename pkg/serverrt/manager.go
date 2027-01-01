@@ -103,6 +103,12 @@ type Manager struct {
 	reserved func(port int, proto string) string // see SetReservedPorts
 	forwards sync.Map                            // "8100/tcp" → id of the server it is forwarded to
 
+	// the memory guard (memguard.go); memMu is taken before mu and never under it
+	memMu      sync.Mutex
+	memReserve int
+	memClaims  map[string]memClaim
+	memFree    func() (uint64, error)
+
 	usageMu   sync.Mutex
 	usagePrev map[string]cpuMark // see SampleUsage
 
@@ -110,6 +116,7 @@ type Manager struct {
 	beforeStart func(ctx context.Context, s *Server) error
 	// image refreshes (imagefresh.go)
 	imageMaxAge    time.Duration // under mu
+	imageDelay     time.Duration // see imageRefreshDelay
 	images         imageState
 	now            func() time.Time           // tests
 	imageRefreshed func(done <-chan struct{}) // tests: a background pull started
@@ -156,7 +163,8 @@ func New(st Store, api *craterapi.Client, log *slog.Logger, dataDir string, java
 		st: st, api: api, log: log, dir: filepath.Join(dataDir, "servers"), runDir: filepath.Join(dataDir, "run"),
 		javas: javas, apiURL: apiURL,
 		insts:       map[string]*instance{},
-		imageMaxAge: DefaultImageMaxAge,
+		imageMaxAge: DefaultImageMaxAge, imageDelay: imageRefreshDelay,
+		memReserve: DefaultMemoryReserveMB, memClaims: map[string]memClaim{}, memFree: hostMemFree,
 	}
 	if err := os.MkdirAll(m.runDir, 0o700); err == nil {
 		_ = os.Chmod(m.runDir, 0o700)

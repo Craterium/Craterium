@@ -420,7 +420,9 @@ func (s *Service) act(ctx context.Context, rt Runtime, v *store.Server, action s
 	if err != nil {
 		return err
 	}
-	return rt.Start(fresh.Spec())
+	spec := fresh.Spec()
+	spec.IgnoreMemory = true // it ran until now
+	return rt.Start(spec)
 }
 
 func (s *Service) step(id, step string) {

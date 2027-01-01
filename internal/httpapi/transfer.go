@@ -1073,7 +1073,9 @@ func (s *Server) runMove(ctx context.Context, j *transferJob, v *store.Server, s
 		unhold()
 		if wasRunning {
 			if cur, err := s.store.Server(cctx, v.ID); err == nil {
-				if err := srcRT.Start(cur.Spec()); err != nil {
+				spec := cur.Spec()
+				spec.IgnoreMemory = true // it ran here until now
+				if err := srcRT.Start(spec); err != nil {
 					msg += " It could not be started again: " + err.Error() + "."
 				} else {
 					msg += " It was started again."
