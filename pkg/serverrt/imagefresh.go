@@ -31,7 +31,7 @@ const (
 	// imageRefreshDelay keeps the download and unpacking of an image away
 	// from the start that asked for it: together they strain a small host.
 	imageRefreshDelay = 5 * time.Minute
-	imagesFile         = "images.json"
+	imagesFile        = "images.json"
 )
 
 // imageState remembers when each image was last pulled (persisted in the run
