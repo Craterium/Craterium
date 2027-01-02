@@ -20,6 +20,13 @@ const (
 	keepRaw     = 24 * time.Hour
 )
 
+// Refresh stores what the host offers again, after Docker came up late.
+func Refresh(ctx context.Context, st *store.Store, nodeID, version, dataDir string) error {
+	hello := hostinfo.Describe(ctx, version+" (built-in)", dataDir)
+	info, _ := json.Marshal(hello)
+	return st.NodeSeen(ctx, nodeID, hello.AgentVersion, info)
+}
+
 // Start registers the local node and samples its resources until ctx ends.
 func Start(ctx context.Context, st *store.Store, hub *agentlink.Hub, log *slog.Logger, name, version, dataDir string) (*store.Node, protocol.AgentHello, error) {
 	// the token is never used: local nodes do not connect over the network

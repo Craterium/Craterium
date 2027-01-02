@@ -97,8 +97,9 @@ type Manager struct {
 	behindProxy bool                      // see SetBehindProxy
 	listen      func(id string, ev Event) // see SetListener
 
-	docker     *dockerapi.Client // nil: no Docker runtime on this node
-	dockerHost DockerHost        // see DetectDockerHost
+	docker        *dockerapi.Client // nil: no Docker runtime on this node
+	dockerHost    DockerHost        // see DetectDockerHost
+	dockerPending bool              // see dockerwait.go
 
 	reserved func(port int, proto string) string // see SetReservedPorts
 	forwards sync.Map                            // "8100/tcp" → id of the server it is forwarded to

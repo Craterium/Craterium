@@ -191,6 +191,22 @@ func (s *Service) SetDocker(dc *dockerapi.Client, h serverrt.DockerHost) {
 	s.mu.Unlock()
 }
 
+// ConnectDocker is SetDocker for a Docker that answered only after the panel
+// started: a Geyser still running in it is reconnected first.
+func (s *Service) ConnectDocker(ctx context.Context, dc *dockerapi.Client, h serverrt.DockerHost) {
+	rh := h
+	if rh.DataDir != "" {
+		rh.DataDir = filepath.Join(rh.DataDir, "geyser")
+	}
+	var specs []*serverrt.Server
+	if spec, err := s.specFor(ctx, true, h); err == nil {
+		specs = append(specs, spec)
+	}
+	s.rt.ConnectDocker(dc, rh, specs)
+	s.SetDocker(dc, h)
+	s.Kick()
+}
+
 // Dir is Geyser's folder.
 func (s *Service) Dir() string { return s.rt.Dir(ID) }
 
@@ -381,13 +397,17 @@ func Backoff(n int) time.Duration {
 }
 
 func (s *Service) spec(ctx context.Context) (*serverrt.Server, error) {
+	s.mu.Lock()
+	docker, h := s.docker, s.dockerHost
+	s.mu.Unlock()
+	return s.specFor(ctx, docker, h)
+}
+
+func (s *Service) specFor(ctx context.Context, docker bool, h serverrt.DockerHost) (*serverrt.Server, error) {
 	set, err := LoadSettings(ctx, s.st)
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	docker, h := s.docker, s.dockerHost
-	s.mu.Unlock()
 	run, err := ChooseRuntime(s.javas, docker, h)
 	if err != nil {
 		return nil, err

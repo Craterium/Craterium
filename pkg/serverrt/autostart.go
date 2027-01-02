@@ -24,6 +24,11 @@ func (m *Manager) Autostart(ctx context.Context, servers []*Server) {
 			continue
 		}
 		i := m.inst(s.ID)
+		if s.Runtime == "docker" && m.DockerPending() {
+			// the caller runs Autostart again once Docker is there
+			i.note("Waiting for Docker, which does not answer yet. The server starts once it does (autostart is on).")
+			continue
+		}
 		i.note("Starting with the panel (autostart is on).")
 		if err := m.Start(s); err != nil {
 			i.note("\x1b[31mAutostart failed:\x1b[0m %v", err)

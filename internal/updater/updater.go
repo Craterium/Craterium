@@ -44,7 +44,8 @@ type Updater struct {
 	st      *store.Store
 	log     *slog.Logger
 	src     *selfupdate.Source
-	self    *selfupdate.Self
+	self    *selfupdate.Self // under mu; see me
+	socket  string
 	version string
 
 	// restart gets the path of the new binary; main shuts down and re-execs it
@@ -71,10 +72,26 @@ func New(st *store.Store, log *slog.Logger, version, socket string) *Updater {
 	}
 	self := selfupdate.NewSelf(src, version, serverrt.SelfContainer(), socket)
 	return &Updater{
-		st: st, log: log, version: version, src: src, self: self,
+		st: st, log: log, version: version, src: src, self: self, socket: socket,
 		restart: make(chan string, 1), agentCache: map[string]AgentStatus{},
 		status: Status{Current: version, State: "idle", Mode: self.Mode, Blocked: self.Blocked},
 	}
+}
+
+func (u *Updater) me() *selfupdate.Self {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.self
+}
+
+// Redetect looks again at how the panel can be updated: a panel in a container
+// needs Docker for it, which may answer only after the panel started.
+func (u *Updater) Redetect(ctx context.Context) {
+	self := selfupdate.NewSelf(u.src, u.version, serverrt.SelfContainer(), u.socket)
+	u.mu.Lock()
+	u.self, u.status.Mode, u.status.Blocked = self, self.Mode, self.Blocked
+	u.mu.Unlock()
+	u.helperResult(ctx)
 }
 
 // Restart is where main waits for "re-exec this binary".
@@ -109,7 +126,7 @@ func (u *Updater) Run(ctx context.Context) {
 func (u *Updater) helperResult(ctx context.Context) {
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	why := u.self.FailedUpdate(cctx)
+	why := u.me().FailedUpdate(cctx)
 	if why == "" {
 		return
 	}
@@ -214,8 +231,8 @@ func (u *Updater) Apply(ctx context.Context) error {
 	u.status.State, u.status.Error = "updating", ""
 	u.mu.Unlock()
 
-	u.log.Info("installing update", "from", u.version, "to", rel.Version, "mode", u.self.Mode)
-	exe, err := u.self.Install(ctx, rel)
+	u.log.Info("installing update", "from", u.version, "to", rel.Version, "mode", u.me().Mode)
+	exe, err := u.me().Install(ctx, rel)
 	if err != nil {
 		return u.fail(err)
 	}

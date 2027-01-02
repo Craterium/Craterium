@@ -815,6 +815,10 @@
     overflow-x: auto;
     scrollbar-width: thin;
   }
+  :global(.error) + .tabs,
+  :global(.note) + .tabs {
+    margin-top: var(--crt-space-3);
+  }
   .tabs button {
     flex: none;
     white-space: nowrap;

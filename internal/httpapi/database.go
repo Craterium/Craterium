@@ -112,7 +112,7 @@ func (s *Server) dbRuntime(v *store.Server) (nodes.Databases, string) {
 		return nil, "This node cannot run databases."
 	}
 	if s.nodes.IsLocal(v.NodeID) && !nrt.HasDocker() {
-		return nil, "Databases run in Docker, and Docker is not available on this node. Install Docker and restart the panel."
+		return nil, "Databases run in Docker, and Docker is not available on this node. Install and start Docker; Craterium notices it by itself."
 	}
 	return db, ""
 }

@@ -57,6 +57,9 @@ func (m *Manager) Start(s *Server) (err error) {
 	}
 	i.mu.Unlock()
 
+	if s.Runtime == "docker" && m.DockerPending() {
+		return errDockerWait
+	}
 	release, err := m.claimMemory(s)
 	if err != nil {
 		return err

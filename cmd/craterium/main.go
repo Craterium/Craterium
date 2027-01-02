@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -167,7 +168,8 @@ func run() error {
 	var gs *geyser.Service // the panel's Geyser (Bedrock players), with the local node
 	geyserAPI := geyser.NewClient("Craterium/" + version + " (+https://github.com/Craterium/Craterium)")
 	autostart := func() {}
-	var dq *quota.Service // disk quotas, made once the node registry exists
+	lateDocker := func() {} // Docker answered only after the start
+	var dq *quota.Service   // disk quotas, made once the node registry exists
 	if !cfg.LocalNode.Enabled {
 		srv.SetRuntime(nil, "") // remote nodes only
 	}
@@ -199,23 +201,32 @@ func run() error {
 		rt.SetReservedPorts(gs.Reserves)
 		rt.SetMemoryReserve(cfg.LocalNode.MemoryReserveMB)
 		gs.Holder = rt.PortHolder
+		maxAge := time.Duration(cfg.LocalNode.ImageRefreshDays) * 24 * time.Hour
+		rt.SetImageMaxAge(maxAge)
+		gs.SetImageMaxAge(maxAge)
+		dc := dockerapi.New(dockerapi.SocketPath(cfg.LocalNode.DockerSocket))
+		detect := func(ctx context.Context) (serverrt.DockerHost, error) {
+			dh, err := serverrt.DetectDockerHost(ctx, dc, cfg.Data.Dir, cfg.LocalNode.DockerDataDir, log)
+			if err == nil && dh.Container != "" {
+				log.Info("panel runs in a container", "container", dh.Container[:12], "host_data_dir", cmp.Or(dh.DataDir, cfg.Data.Dir), "server_network", dh.Network, "shared", dh.Shared)
+			}
+			return dh, err
+		}
+		connected := false
 		if hello.Docker.Available {
-			dc := dockerapi.New(dockerapi.SocketPath(cfg.LocalNode.DockerSocket))
 			dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			dh, err := serverrt.DetectDockerHost(dctx, dc, cfg.Data.Dir, cfg.LocalNode.DockerDataDir, log)
+			dh, err := detect(dctx)
 			cancel()
 			if err != nil {
-				log.Error("Docker runtime disabled", "err", err)
+				log.Error("Docker is not usable", "err", err)
 			} else {
-				if dh.Container != "" {
-					log.Info("panel runs in a container", "container", dh.Container[:12], "host_data_dir", cmp.Or(dh.DataDir, cfg.Data.Dir), "server_network", dh.Network, "shared", dh.Shared)
-				}
 				rt.SetDocker(dc, dh)
 				gs.SetDocker(dc, dh)
-				maxAge := time.Duration(cfg.LocalNode.ImageRefreshDays) * 24 * time.Hour
-				rt.SetImageMaxAge(maxAge)
-				gs.SetImageMaxAge(maxAge)
+				connected = true
 			}
+		}
+		if !connected {
+			rt.SetDockerPending()
 		}
 		gs.Notify = bus
 		// finish restores a crash interrupted before servers are reconnected
@@ -227,22 +238,47 @@ func run() error {
 		rt.Restore(store.Specs(servers))
 		srv.SetRuntime(rt, node.ID)
 		// after the proxy (below): a server behind it needs the PROXY header from the start
-		autostart = func() {
-			go func() {
-				// a server over its disk quota does not start (it may be
-				// measured first, so this runs in the background too)
-				var ok []*store.Server
-				for _, v := range servers {
-					if v.Autostart {
-						if err := dq.CheckStart(ctx, v); err != nil {
-							rt.Note(v.ID, "\x1b[31mAutostart refused:\x1b[0m %v.", err)
-							log.Warn("autostart refused", "server", v.ID, "err", err)
-							continue
-						}
+		start := func(servers []*store.Server) {
+			// a server over its disk quota does not start (it may be
+			// measured first, so this runs in the background too)
+			var ok []*store.Server
+			for _, v := range servers {
+				if v.Autostart {
+					if err := dq.CheckStart(ctx, v); err != nil {
+						rt.Note(v.ID, "\x1b[31mAutostart refused:\x1b[0m %v.", err)
+						log.Warn("autostart refused", "server", v.ID, "err", err)
+						continue
 					}
-					ok = append(ok, v)
 				}
-				rt.Autostart(ctx, store.Specs(ok))
+				ok = append(ok, v)
+			}
+			rt.Autostart(ctx, store.Specs(ok))
+		}
+		autostart = func() {
+			go start(servers)
+			if connected {
+				return
+			}
+			// Docker did not answer: after a boot it starts the panel's container
+			// before its API is up. Catch up with everything that needs it.
+			go func() {
+				dh, ok := serverrt.WaitDocker(ctx, dc, detect, log)
+				if !ok {
+					return
+				}
+				log.Info("Docker answers now")
+				servers, err := st.ServersOnNode(ctx, node.ID)
+				if err != nil {
+					log.Error("local node servers", "err", err)
+				}
+				servers = slices.DeleteFunc(servers, func(v *store.Server) bool { return v.Runtime != "docker" })
+				rt.ConnectDocker(dc, dh, store.Specs(servers))
+				gs.ConnectDocker(ctx, dc, dh)
+				if err := localnode.Refresh(ctx, st, node.ID, version, cfg.Data.Dir); err != nil {
+					log.Warn("local node info", "err", err)
+				}
+				lateDocker()
+				start(servers)
 			}()
 		}
 	}
@@ -309,6 +345,7 @@ func run() error {
 	upd.SetAgents(hub)
 	upd.Notify = bus
 	srv.SetUpdater(upd)
+	lateDocker = func() { upd.Redetect(ctx) }
 	go upd.Run(ctx)
 	srv.SetGeyser(gs, geyserAPI)
 	if rt != nil {
